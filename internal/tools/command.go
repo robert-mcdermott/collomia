@@ -138,6 +138,7 @@ func (t RunCommandTool) Assess(raw json.RawMessage) (Action, error) {
 	}
 	analysis := shell.AnalyzeInWorkspace(a.Command, t.Workspace)
 	action := ActionFromAnalysis("run: "+a.Command, a.Command, analysis)
+	action.Sandboxed = t.confinesWrites()
 	verification, err := ParseCommandVerification(raw)
 	if err != nil {
 		return action, err
@@ -250,6 +251,13 @@ func (t RunCommandTool) run(ctx context.Context, raw json.RawMessage, onOutput f
 		argv = prepared.Argv
 		sandboxed = prepared.Active
 		sandboxWarning = prepared.Degraded
+	}
+	// A command approved because the sandbox would confine it must not run
+	// without one. Under "auto" a failed setup otherwise continues with a
+	// warning, which is right for a command a person or a rule approved and
+	// wrong for one nobody looked at.
+	if sandboxRequired(ctx) && !sandboxed {
+		return "", errors.New("this command was approved only because the OS sandbox would confine it, and the sandbox could not be applied, so it was not run; approve it explicitly or fix the sandbox (collo doctor)")
 	}
 	if plan.degraded != "" {
 		sandboxWarning = strings.TrimSpace(plan.degraded + "\n" + sandboxWarning)
@@ -398,6 +406,33 @@ func (t RunCommandTool) resolvedRoots(configured []string) []string {
 		roots = append(roots, root)
 	}
 	return roots
+}
+
+// confinesWrites reports whether a command run now would be wrapped by a
+// backend that confines its writes. It mirrors what Prepare will do, so the
+// permission layer can be told before the decision what the run will get.
+func (t RunCommandTool) confinesWrites() bool {
+	if t.SandboxMode != sandbox.ModeAuto && t.SandboxMode != sandbox.ModeRequire {
+		return false
+	}
+	if t.Backend == nil || t.Backend.Available() != nil {
+		return false
+	}
+	return t.Backend.Capabilities().WriteIsolation
+}
+
+type sandboxRequiredKey struct{}
+
+// RequireSandbox marks ctx so that a command run under it refuses to start
+// unless the OS sandbox is actually applied. The agent sets it for a command
+// whose approval rested on that sandbox.
+func RequireSandbox(ctx context.Context) context.Context {
+	return context.WithValue(ctx, sandboxRequiredKey{}, true)
+}
+
+func sandboxRequired(ctx context.Context) bool {
+	required, _ := ctx.Value(sandboxRequiredKey{}).(bool)
+	return required
 }
 
 // sandboxPolicy builds the OS policy for one command. When a broker is in

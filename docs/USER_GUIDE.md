@@ -1091,6 +1091,7 @@ get `standard`, which is exactly what earlier releases did.
 | `command_env` | `full` | `minimal` | `minimal` |
 | `protect_credentials` | `off` | `prompt` | `deny` |
 | `publication` | `off` | `prompt` | `deny` |
+| `unanalyzed_commands` | `sandbox` | `sandbox` | `prompt` |
 
 No preset sets `sandbox_egress`. Scoped egress is enforceable on macOS only,
 so folding it into a cross-platform bundle would make one preset name mean
@@ -1141,7 +1142,8 @@ ambiguous.
 **Rule 2 — a project file can tighten containment, never weaken it.** This
 applies to `sandbox`, `sandbox_allow_network`, `sandbox_egress`,
 `sandbox_allow_read_outside_workspace`, `command_env`, `network`, `commands`,
-`allow_outside_workspace`, `protect_credentials`, and `publication`, and it
+`allow_outside_workspace`, `protect_credentials`, `publication`, and
+`unanalyzed_commands`, and it
 applies the same way to an explicit field and to a preset:
 
 | global (`~/.collomia/config.json`) | project (`.collomia.json`) | effective |
@@ -1193,6 +1195,7 @@ layer is read at all; these rules decide what it may do once it is trusted.
 | `sandbox_writable_roots` | string list | Additional narrowly scoped read/write roots for sandboxed commands, resolved from the workspace when relative. Every writable root is implicitly readable. |
 | `protect_credentials` | string | `off`, `prompt` (default), or `deny`. Protects recognized credential-store locations from file tools and commands; a matching operation-scoped rule may authorize `prompt`, while `deny` cannot be overridden by a session grant. See [Credential files](#credential-files). |
 | `publication` | string | `off`, `prompt` (default), or `deny`. Decides what happens when an action puts something outside this machine: publishing a package or image, opening a pull request or release, applying infrastructure, pushing to a Git remote, or running a command on another host. Under `prompt` it is not covered by autopilot or a tool-wide "always allow"; a rule naming the operation is. See [Publishing outside this machine](#publishing-outside-this-machine). |
+| `unanalyzed_commands` | string | `sandbox` (default) or `prompt`. What `autopilot` does with a command whose effect could not be read from its text: inline code, command substitution, or a program piped into an interpreter. `sandbox` runs it without asking when the OS sandbox will confine its writes; `prompt` always asks. Destructive, credential-reaching and publishing commands keep their own prompts. See [Commands the analyzer cannot read](#commands-the-analyzer-cannot-read). |
 | `command_env` | string | `full` or `minimal`; if omitted while sandboxing is enabled, minimal is used. |
 | `reviewer_command` | string | Optional external policy reviewer for otherwise auto-approved non-read actions. |
 
@@ -2116,10 +2119,14 @@ The following constraints hold in every mode:
   approval option.
 - A destructive command classified for one-time confirmation always prompts;
   autopilot, allow rules, and session grants cannot skip it.
-- A command the static analyzer cannot fully understand always prompts.
+- A command the static analyzer cannot fully understand prompts, except in
+  `autopilot` when the OS sandbox will confine it. See
+  [Commands the analyzer cannot read](#commands-the-analyzer-cannot-read).
 - An “always allow” choice never sticks for an uninspectable or mandatory
   one-time-confirmation command.
-- MCP/external actions do not inherit autopilot approval.
+- MCP actions do not inherit autopilot approval. The built-in `web_search`
+  and `web_fetch` do: `autopilot` approves them, and a
+  `{"action": "prompt", "tool": "web_fetch"}` rule restores the prompt.
 - `denied_tools` and matching deny rules remain denials.
 
 ### Tool lists
@@ -2501,13 +2508,48 @@ The current setting is shown in the Session tab's Security block and in
 Before a shell action reaches approval, Collomia extracts executables and
 declared network endpoints, and looks for command substitutions, `eval`,
 inline interpreter payloads, variable commands, and other constructs it cannot
-fully analyze. An uninspectable command always requires a human in the
-interactive TUI. In headless mode it fails because no approver is available.
+fully analyze. Outside `autopilot`, an uninspectable command requires a human
+in the interactive TUI, and in headless mode it fails because no approver is
+available.
 
 An interpreter that takes its program from a pipe — the `curl … | sh` install
 pattern — is uninspectable by the same rule: the code that will run is not in
 the command text and does not exist yet. The endpoint the pipeline fetches
 from is still reported, so a `deny` host rule applies to it.
+
+#### Commands the analyzer cannot read
+
+In `autopilot`, a command the analyzer cannot read runs without a prompt when
+the OS sandbox will confine it:
+
+```jsonc
+"permissions": {
+  "unanalyzed_commands": "sandbox"   // sandbox | prompt
+}
+```
+
+- **What it covers.** `python3 -c "…"`, `bash -c "…"`, `node -e "…"`,
+  `$(…)` and backticks, and `curl … | sh`.
+- **When it applies.** Only in `autopilot`, only when the status bar shows the
+  sandbox as enforcing (`⛨`), and only while `permissions.network` and
+  `permissions.commands` are `open`. In `ask` and `workspace` the prompt is
+  unchanged.
+- **What still asks.** A credential store or a publishing operation named
+  anywhere in the command text, and a destructive operation. These are read
+  out of `bash -c` payloads, substitutions, and inline Python, Node, Perl and
+  Ruby code. `osascript -e` always asks.
+- **What the sandbox does and does not do.** It confines writes to the
+  workspace and temporary directories. With default settings it does not
+  limit network access or reads elsewhere on the machine, so such a command
+  can read files and reach the network as any command in `autopilot` can.
+- **If the sandbox cannot be applied** the command is refused, not run
+  without it.
+- **To get the prompt back** set `"unanalyzed_commands": "prompt"`. The
+  `hardened` preset does.
+
+`collo policy check <command>` shows which of these a command would get, and
+the audit record's source is `sandbox`. The reasoning and limits are in the
+[security model](SECURITY.md#unanalyzed-commands-in-autopilot).
 
 Collomia uses an outcome-aware built-in classifier in addition to regex
 denials. It tracks common wrappers and literal shell payloads, resolves paths
@@ -2870,6 +2912,7 @@ complete set is worth having:
 | `implicit-read` | the always-available in-workspace read path |
 | `denied-tool` | the tool is disabled by configuration |
 | `analysis` | command analysis, e.g. an uninspectable command |
+| `sandbox` | an unanalyzed command allowed in `autopilot` because the OS sandbox confines it |
 | `safety` | a built-in catastrophic denial or one-time confirmation |
 | `credentials` | `permissions.protect_credentials` |
 | `publication` | `permissions.publication` — the action puts something outside this machine |
@@ -4249,8 +4292,9 @@ collo run --autopilot "Fix the failing tests and verify the result"
 collo run --mode work --autopilot "Create and validate status.md"
 ```
 
-Uninspectable commands still require interactive approval even in autopilot,
-so they fail headlessly. This is intentional.
+An uninspectable command runs in autopilot when the OS sandbox will confine
+it. Where the sandbox is off or unavailable, or `unanalyzed_commands` is
+`prompt`, it still requires interactive approval and so fails headlessly.
 
 ### Quality evaluations
 
@@ -6764,9 +6808,9 @@ occurs. Prefer a narrow fix over globally disabling controls.
 ### A headless run says interactive approval is required
 
 Headless mode has no approver. Use `--plan` for read-only work, add a narrowly
-scoped allow rule, or explicitly select autopilot. If the command is
-uninspectable, redesign it into a direct inspectable command; autopilot does
-not bypass that prompt.
+scoped allow rule, or explicitly select autopilot. An uninspectable command
+needs autopilot and an enforcing OS sandbox; without the sandbox, redesign it
+into a direct inspectable command.
 
 ### `collo audit` or `collo doctor` reports an INCOMPLETE record
 

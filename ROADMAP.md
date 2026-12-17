@@ -323,9 +323,14 @@ are in [docs/AUTONOMY_PLAN.md](docs/AUTONOMY_PLAN.md).
 - **Wave G — controls you can click: implemented on `wave41-autonomy`,
   awaiting user testing.** Status-bar badges open menus for model and
   autonomy; `✿ ▾` and `/controls` open a menu of every session control.
-- Waves B (sandbox as the permission boundary), C (Work as a general-purpose
-  agent), D (speed), E (long tasks) and F (measure, then delete) are not
-  started. B and C each need a decision recorded in the plan.
+- **Wave B — the sandbox as the permission boundary: partly implemented on
+  `wave41-autonomy`, awaiting user testing.** In autopilot, a command the
+  analyzer cannot read runs under the OS sandbox without a prompt
+  (`permissions.unanalyzed_commands`), and the built-in web tools are
+  approved. The rest of the wave is not started.
+- Waves C (Work as a general-purpose agent), D (speed), E (long tasks) and F
+  (measure, then delete) are not started. C needs a decision recorded in the
+  plan.
 
 ## Completed wave — Work as a general-purpose task profile
 

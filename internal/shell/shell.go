@@ -1,9 +1,10 @@
 // Package shell statically analyzes shell commands so the permission engine
 // can reason about what would run. The analysis is deliberately
 // conservative: anything it cannot prove — substitutions, variable commands,
-// nested interpreters, eval — marks the command uninspectable, and
-// uninspectable commands always require interactive approval. Analysis is a
-// policy aid, never the security boundary.
+// nested interpreters, eval — marks the command uninspectable. An
+// uninspectable command requires interactive approval unless the permission
+// layer lets an enforcing OS sandbox stand in for it. Analysis is a policy
+// aid, never the security boundary.
 package shell
 
 import (
@@ -34,7 +35,8 @@ type Analysis struct {
 	// HostReasons explains every undetermined endpoint.
 	HostReasons []string
 	// Inspectable is false when the command's effects cannot be determined
-	// statically. Uninspectable commands must be interactively approved.
+	// statically. What an uninspectable command then needs is the permission
+	// layer's decision, not this package's.
 	Inspectable bool
 	// Reasons explains every inspectability failure.
 	Reasons []string

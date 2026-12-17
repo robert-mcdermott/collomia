@@ -563,3 +563,62 @@ func TestMinimalEnvKeepsExplicitGoSDK(t *testing.T) {
 		t.Fatal("minimal environment leaked credential")
 	}
 }
+
+func TestAssessReportsWhetherTheRunWillBeSandboxed(t *testing.T) {
+	cases := []struct {
+		name    string
+		mode    sandbox.Mode
+		backend sandbox.Backend
+		want    bool
+	}{
+		{"auto with a working backend", sandbox.ModeAuto, &recordingBackend{}, true},
+		{"require with a working backend", sandbox.ModeRequire, &recordingBackend{}, true},
+		{"off", sandbox.ModeOff, &recordingBackend{}, false},
+		{"auto with no backend available", sandbox.ModeAuto, failingBackend{}, false},
+	}
+	for _, tc := range cases {
+		tool, err := NewRunCommandTool(t.TempDir(), nil, 1024)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tool.SandboxMode, tool.Backend = tc.mode, tc.backend
+		action, err := tool.Assess([]byte(`{"command":"python3 -c \"print(1)\""}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !action.Uninspectable || action.Sandboxed != tc.want {
+			t.Errorf("%s: uninspectable=%v sandboxed=%v, want sandboxed=%v", tc.name, action.Uninspectable, action.Sandboxed, tc.want)
+		}
+	}
+}
+
+// A command approved on the strength of the sandbox must not fall back to
+// running without one, which is what "auto" does for everything else.
+func TestSandboxRequiredByApprovalFailsClosed(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX fixture")
+	}
+	dir := t.TempDir()
+	tool, err := NewRunCommandTool(dir, nil, 4096)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tool.SandboxMode, tool.Backend = sandbox.ModeAuto, failingBackend{}
+	command := []byte(`{"command":"touch ran.txt"}`)
+	_, err = tool.Execute(RequireSandbox(t.Context()), command)
+	if err == nil || !strings.Contains(err.Error(), "sandbox could not be applied") {
+		t.Fatalf("ran, or failed for another reason: %v", err)
+	}
+	if _, statErr := os.Stat(filepath.Join(dir, "ran.txt")); statErr == nil {
+		t.Fatal("the command ran without the sandbox its approval depended on")
+	}
+	// The same command with an ordinary approval keeps auto's behavior.
+	if _, err := tool.Execute(t.Context(), command); err != nil {
+		t.Fatal(err)
+	}
+	// And with a working backend the requirement is simply met.
+	tool.Backend = &recordingBackend{}
+	if _, err := tool.Execute(RequireSandbox(t.Context()), []byte(`{"command":"touch contained.txt"}`)); err != nil {
+		t.Fatal(err)
+	}
+}

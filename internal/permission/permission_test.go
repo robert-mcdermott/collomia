@@ -117,7 +117,9 @@ func TestAllowRuleDoesNotCoverUninspectableCommand(t *testing.T) {
 	}
 }
 
-func TestUninspectableCommandPromptsEvenInAutopilot(t *testing.T) {
+// Without a sandbox to confine it, an unread command reaches a person in
+// every mode. unanalyzed_test.go covers the sandboxed case.
+func TestUninspectableCommandPromptsInAutopilotWithoutASandbox(t *testing.T) {
 	prompted := false
 	m := New(appconfig.Permissions{Mode: "autopilot"}, func(_ context.Context, r Request) (Decision, error) {
 		prompted = true
@@ -131,7 +133,7 @@ func TestUninspectableCommandPromptsEvenInAutopilot(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !prompted {
-		t.Fatal("autopilot must still prompt for uninspectable commands")
+		t.Fatal("autopilot must still prompt for an unsandboxed uninspectable command")
 	}
 }
 

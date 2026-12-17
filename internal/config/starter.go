@@ -451,6 +451,15 @@ const configReferenceJSONC = `
     //
     //   { "action": "allow", "path": "/work/repo/.env", "reason": "app config" }
     "protect_credentials": "prompt",
+    // sandbox | prompt. What autopilot does with a command whose effect could
+    // not be read from its text: inline code (python3 -c, bash -c), command
+    // substitution, or a program piped into an interpreter. sandbox (the
+    // default) runs it without asking when the OS sandbox will confine its
+    // writes; prompt always asks. A destructive, credential-reaching or
+    // publishing command keeps its own prompt either way. The sandbox
+    // confines writes; it limits network and outside reads only if the
+    // sandbox_allow_* settings above say so.
+    "unanalyzed_commands": "sandbox",
     // off | prompt | deny. Decides what happens when an action puts something
     // outside this machine: a package version, a container image, a pull
     // request or release, an infrastructure apply, a push to a Git remote, a

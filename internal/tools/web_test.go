@@ -36,7 +36,7 @@ func TestWebActionsDeclareExternalRiskAndTheirEndpoints(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if action.Risk != RiskExternal || !action.Network {
+	if action.Risk != RiskExternal || !action.Network || !action.PublicRead {
 		t.Fatalf("web_search action = %+v; it leaves the machine and must say so", action)
 	}
 	if len(action.Hosts) < 2 {
@@ -53,7 +53,7 @@ func TestWebActionsDeclareExternalRiskAndTheirEndpoints(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if action.Risk != RiskExternal || !action.Network {
+	if action.Risk != RiskExternal || !action.Network || !action.PublicRead {
 		t.Fatalf("web_fetch action = %+v", action)
 	}
 	if len(action.Hosts) != 1 || action.Hosts[0] != "docs.example.com" {

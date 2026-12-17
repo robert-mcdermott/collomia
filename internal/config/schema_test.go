@@ -110,6 +110,7 @@ func TestSchemaEnumsAreTheValidatorsOwnVocabularies(t *testing.T) {
 		"MCPTransports":         MCPTransports(),
 		"PresetNames":           PresetNames(),
 		"ProtectCredentials":    ProtectCredentialsSettings(),
+		"UnanalyzedCommands":    UnanalyzedCommandSettings(),
 		"PublicationSettings":   PublicationSettings(),
 	}
 	for defName, definition := range schemaDefinitions(t) {

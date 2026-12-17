@@ -46,6 +46,8 @@ func enumFor(key fieldKey) []string {
 		return CommandEnvModes()
 	case fieldKey{"Permissions", "protect_credentials"}:
 		return ProtectCredentialsSettings()
+	case fieldKey{"Permissions", "unanalyzed_commands"}:
+		return UnanalyzedCommandSettings()
 	case fieldKey{"Permissions", "publication"}:
 		return PublicationSettings()
 	case fieldKey{"Rule", "action"}:
@@ -232,6 +234,7 @@ var fieldDescriptions = map[fieldKey]string{
 	{"Permissions", "sandbox_allow_read_outside_workspace"}: "Keep the compatibility default of broad filesystem reads inside the sandbox. Set false to confine reads to the workspace, system paths, temp directories, and sandbox_readable_roots.",
 	{"Permissions", "sandbox_readable_roots"}:               "Extra roots a sandboxed command may read when outside-workspace reads are confined. Relative paths resolve from the workspace.",
 	{"Permissions", "sandbox_writable_roots"}:               "Extra roots a sandboxed command may write, such as a package-manager cache. Writable roots are always readable.",
+	{"Permissions", "unanalyzed_commands"}:                  "What autopilot does with a command whose effect could not be read from its text (inline code, command substitution, a program piped into an interpreter). sandbox (default) runs it without asking when the OS sandbox will confine its writes; prompt always asks. Destructive, credential-reaching and publishing commands keep their own prompts either way.",
 	{"Permissions", "protect_credentials"}:                  "What happens when an action reaches a well-known credential store — an SSH or GPG private key, a cloud token cache, a registry auth file, an environment file. Under prompt this is not coverable by a blanket allow rule, a tool-wide grant, or autopilot; a rule naming the path still is.",
 	{"Permissions", "publication"}:                          "What happens when an action puts something outside this machine — a package version, a container image, a pull request, a release, an infrastructure apply, a push, a command on another host. Under prompt this is not coverable by autopilot or a tool-wide grant; a rule naming the operation is.",
 	{"Permissions", "command_env"}:                          "Environment passed to agent commands: full inherits everything, minimal passes PATH, HOME, and other basics only, keeping parent secrets out of child processes.",

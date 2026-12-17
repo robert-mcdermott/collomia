@@ -15,13 +15,17 @@ import (
 // that cannot look anything up is guessing about every library newer than its
 // training data. They need no API key and no configuration.
 //
-// Both carry RiskExternal, which is the same classification MCP tool calls
-// get and means autopilot does not silently approve them. That is deliberate
-// twice over: the request leaves the machine, and the response comes back into
-// the context as text the user never chose. Every result is framed as external
-// data for the second reason, and both tools declare their endpoints so a
-// host-scoped rule or a session grant can make ordinary use frictionless
-// without making it invisible.
+// Both carry RiskExternal, the classification MCP tool calls get, because the
+// request leaves the machine and the response comes back into the context as
+// text the user never chose. Every result is framed as external data for the
+// second reason, and both tools declare their endpoints so a host rule can
+// deny, scope or prompt for them.
+//
+// Both are also marked PublicRead. In ask and workspace modes they prompt
+// like any external action. In autopilot they are approved: autopilot already
+// runs `curl` without asking, and these tools do the same read with an
+// address guard and no redirect-following that curl does not have. Prompting
+// for the safer of the two only taught people to approve it.
 
 // WebSearchTool searches the public web.
 type WebSearchTool struct{ Client *web.Client }
@@ -48,10 +52,11 @@ func (t WebSearchTool) Assess(raw json.RawMessage) (Action, error) {
 	// first one tried. A host-scoped allow rule that covered only the primary
 	// would otherwise stop covering the action the moment it failed over.
 	return Action{
-		Risk:    RiskExternal,
-		Summary: "web search: " + a.Query,
-		Network: true,
-		Hosts:   web.SearchHosts(),
+		Risk:       RiskExternal,
+		Summary:    "web search: " + a.Query,
+		Network:    true,
+		Hosts:      web.SearchHosts(),
+		PublicRead: true,
 	}, nil
 }
 
@@ -120,10 +125,11 @@ func (t WebFetchTool) Assess(raw json.RawMessage) (Action, error) {
 	// The declared host stays accurate because cross-site redirects are not
 	// followed; a chain that leaves this host stops and reports instead.
 	return Action{
-		Risk:    RiskExternal,
-		Summary: "fetch " + target.String(),
-		Network: true,
-		Hosts:   []string{strings.ToLower(target.Hostname())},
+		Risk:       RiskExternal,
+		Summary:    "fetch " + target.String(),
+		Network:    true,
+		Hosts:      []string{strings.ToLower(target.Hostname())},
+		PublicRead: true,
 	}, nil
 }
 

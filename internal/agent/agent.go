@@ -1217,6 +1217,10 @@ func (a *Agent) executeTool(ctx context.Context, call provider.ToolCall, plan bo
 		hookTool = identity.HookToolName()
 	}
 	grant, err := a.permissions.Authorize(ctx, permissionTool, action)
+	if err == nil && grant.Source == permission.SandboxGrant {
+		// The approval rests on the sandbox, so the run must too.
+		ctx = tools.RequireSandbox(ctx)
+	}
 	if hasItem {
 		if observer, ok := item.(tools.AuthorizationObserver); ok {
 			observer.ObserveAuthorization(call.Arguments, err)

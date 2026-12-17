@@ -63,11 +63,12 @@ non-Git folder.
 - Commands classified as publication always prompt (or are refused) under
   `permissions.publication`, whose default is `prompt`.
 - Commands the static analyzer cannot fully read (substitutions, `eval`,
-  inline interpreter payloads, variable commands) always require an
-  interactive approval.
+  inline interpreter payloads, variable commands) require an interactive
+  approval, with one exception described under
+  [Unanalyzed commands in autopilot](#unanalyzed-commands-in-autopilot).
 
 Allow rules, tool/session grants, autopilot, and an interactive "always allow"
-choice cannot bypass these constraints. "Always allow" never sticks for an
+choice cannot bypass these constraints, apart from that one exception. "Always allow" never sticks for an
 uninspectable or one-time-confirmation command.
 
 Command denials are monotonic across configuration scopes. Built-in
@@ -76,7 +77,56 @@ and trusted project patterns append to the combined set. A lower scope cannot
 remove inherited patterns, including by specifying an empty list.
 
 MCP tool calls (`external` risk) always prompt unless a rule or session
-grant allows them; they never ride along with autopilot.
+grant allows them; they never ride along with autopilot. The built-in
+`web_search` and `web_fetch` are external too, and are the one exception:
+`autopilot` approves them, as described under
+[Built-in web tools](#built-in-web-tools-a-real-address-boundary).
+
+### Unanalyzed commands in autopilot
+
+`permissions.unanalyzed_commands` decides what `autopilot` does with a command
+the analyzer could not read. Under `sandbox` (the default) it runs without a
+prompt when the OS sandbox will confine it. Under `prompt` it always asks, as
+every release before this setting did.
+
+The sandbox stands in only when all of these hold:
+
+- the mode is `autopilot` (a delegated agent's stricter mode counts);
+- the command will actually be wrapped by a backend that confines writes; if
+  the wrap then fails, the command is refused, not run unconfined;
+- `permissions.network` and `permissions.commands` are both `open`, since an
+  unread command cannot show that its endpoints or executables were granted;
+- the command stays inside the workspace, unless `allow_outside_workspace`;
+- the unread code is not AppleScript (`osascript -e`), which acts by driving
+  other applications that the sandbox does not contain.
+
+What still prompts or is refused, because the analyzer reads it out of the
+command text before this rule is reached:
+
+- a catastrophic outcome is refused;
+- a credential store named anywhere in the text, including inside
+  `bash -c "…"`, `$(…)`, and Python, Node, Perl or Ruby inline code;
+- a publishing operation named in the text, including inside `bash -c "…"`
+  and `$(…)`;
+- a destructive operation that needs one-time confirmation.
+
+What this does **not** give you. The default sandbox confines writes. It does
+not deny network access or reads outside the workspace unless
+`sandbox_allow_network` and `sandbox_allow_read_outside_workspace` are `false`.
+So under default settings an unanalyzed command can read any file your user
+can read and can reach the network, without a prompt, provided its text does
+not name a credential store or a publishing operation. Code that builds such a
+path or runs such an operation at run time is not caught.
+
+That is the exposure `autopilot` already had: a script the agent writes to a
+file and then runs has always been approved without a prompt, and can do the
+same things. The prompt this setting removes did not close that path; it asked
+about one spelling of it. If you rely on that prompt, set `"prompt"`, or deny
+network and outside reads in the sandbox so the boundary is the operating
+system's.
+
+The decision is recorded with source `sandbox`, and the rule text names why
+the command could not be analyzed.
 
 ### What the checks can and cannot stop
 
@@ -473,9 +523,22 @@ become approval for wherever a redirector points. `web_search` symmetrically
 declares *every* endpoint it may fail over to, so a host-scoped `allow` rule
 that covers only the primary endpoint does not cover the action at all.
 
-Both tools carry external risk, so autopilot never approves them silently, and
-both are subject to `permissions.network: "scoped"` like any other
-network-bearing action. `options.disabled_tools` removes them entirely.
+Both tools carry external risk. In `ask` and `workspace` they prompt. In
+`autopilot` they are approved without a prompt: that mode already runs `curl`
+without asking, and these tools make the same kind of request with the address
+guard above and without following cross-site redirects. Two things follow that
+a reader should know:
+
+- A request leaves the machine carrying whatever the model put in the query
+  or URL. That is true of any command `autopilot` runs with network access.
+- The response is untrusted text entering the context. It is framed as
+  external data, and nothing in it is treated as an instruction.
+
+To keep the prompt in `autopilot`, add a rule:
+`{"action": "prompt", "tool": "web_fetch"}` (and the same for `web_search`),
+or a `deny` rule for hosts that should never be contacted. Both tools remain
+subject to `permissions.network: "scoped"` like any other network-bearing
+action, and `options.disabled_tools` removes them entirely.
 
 ### Configuration denials remain additive
 

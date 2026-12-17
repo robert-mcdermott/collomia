@@ -32,6 +32,26 @@ The model now decides when a turn is finished. This is the first wave of the
   continues. `/recovery acknowledge` is only needed under `strict`.
 - **The plan is a task list.** Outside `strict`, a done step needs no evidence,
   steps need no dependency order, and a goal is optional.
+- **In autopilot, the sandbox answers for commands that cannot be read.**
+  `python3 -c "…"`, `bash -c "…"`, `$(…)` and `curl … | sh` always stopped
+  for approval, even in autopilot, and failed outright in headless runs. They
+  now run without a prompt when the OS sandbox will confine them.
+  - A credential store or a publishing operation named anywhere in the
+    command, and a destructive operation, still prompt. Credential names are
+    now read out of inline Python, Node, Perl and Ruby code as well as shell
+    payloads.
+  - Nothing changes in `ask` or `workspace`, when the sandbox is off or
+    unavailable, under the `allowlist` or `scoped` postures, or for
+    `osascript`.
+  - If the sandbox cannot be applied, the command is refused.
+  - The sandbox confines writes. Unless you have turned off
+    `sandbox_allow_network` and `sandbox_allow_read_outside_workspace`, such a
+    command can still reach the network and read files outside the workspace,
+    as any script run in autopilot already could.
+  - `"permissions": {"unanalyzed_commands": "prompt"}` restores the prompt.
+- **Autopilot approves `web_search` and `web_fetch`.** They prompt in `ask`
+  and `workspace` as before. A `{"action": "prompt", "tool": "web_fetch"}`
+  rule restores the prompt in autopilot.
 - **The prompt is under half the size.** Outside `strict` the system prompt is
   3 KB instead of 7 to 8 KB, and the `run_command` and `update_plan`
   descriptions no longer teach the evidence protocol.
@@ -63,6 +83,9 @@ The model now decides when a turn is finished. This is the first wave of the
 ### Upgrade notes
 
 - To keep the previous behavior, set `"options": {"completion": "strict"}`.
+- To keep the approval prompt for unanalyzed commands in autopilot, set
+  `"permissions": {"unanalyzed_commands": "prompt"}`. The `hardened` preset
+  already does.
 - A `stop` hook that exits `2` used to be reported as a failed hook and
   ignored. It now continues the turn with the hook's output as feedback.
 - Headless consumers: outside `strict`, `run.result.outcome` is no longer

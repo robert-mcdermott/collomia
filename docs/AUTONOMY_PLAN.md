@@ -5,7 +5,7 @@
 | Wave | State |
 | --- | --- |
 | A — the model decides when it is done | Implemented, measured ([results](#wave-a-as-built-and-measured)). Awaiting your testing. |
-| B — the sandbox is the permission boundary | Not started |
+| B — the sandbox is the permission boundary | Partly implemented ([notes](#wave-b-as-built-so-far)): unanalyzed commands and web tools in autopilot. Awaiting your testing. The rest is not started. |
 | C — Work as a general-purpose agent | Not started |
 | D — speed | Not started (the shorter prompt and streamed answer landed with A) |
 | E — long tasks without supervision | Not started |
@@ -420,6 +420,73 @@ Two live runs outside the suite, same model:
 the new policy offline. Report how many of the 173 prompts remain, and
 confirm every destructive, credential and publication case still asks.
 
+#### Wave B as built so far
+
+Decision 3 was answered "yes, skip it" on 2026-12-17. Two items are done.
+
+**Unanalyzed commands in autopilot.** A command the analyzer cannot read
+runs without a prompt when the OS sandbox will confine it.
+`permissions.unanalyzed_commands` is `sandbox` (default) or `prompt`.
+
+- What I found when I checked the sandbox, which the decision was waiting
+  on: with default settings it confines writes only. Network is allowed and
+  reads are broad (`sandbox_allow_network` and
+  `sandbox_allow_read_outside_workspace` both default to `true`). So such a
+  command can read files outside the workspace and reach the network without
+  a prompt.
+- Why that did not stop the change: autopilot already runs any script the
+  agent writes to a file, and a heredoc script is already treated as
+  readable. The prompt covered one spelling of something autopilot allowed
+  in another. Measured on this machine: a v0.6.0 headless autopilot run asked
+  to execute `python3 -c "print(2**64)"` is refused twice and ends `blocked`;
+  the new build runs it under Seatbelt and returns the number.
+- What still asks. The analyzer already read credential stores, publishing
+  operations and destructive operations out of `bash -c` payloads and
+  substitutions, and those prompts are checked first. I added the same
+  reading for inline Python, Node, Perl and Ruby code, which was a gap.
+- Where the sandbox does not stand in: `ask` and `workspace`; sandbox off or
+  unavailable; the `allowlist` or `scoped` postures; outside the workspace;
+  `osascript`.
+- If the sandbox cannot be applied at run time, the command is refused.
+- The `hardened` preset keeps the prompt. A project file can restore the
+  prompt and cannot remove it.
+
+**Web tools in autopilot.** `web_search` and `web_fetch` are approved in
+`autopilot`. This differs from the bullet above in one way: they still prompt
+in `workspace`. That mode asks before every command, so it has no automatic
+way to send anything out today, and approving fetches there would add one.
+
+**Replay of your saved sessions** (173 prompts answered since 2026-08-25, 172
+approved), through the new policy in autopilot:
+
+| Prompts | What they were | Now |
+| ---: | --- | --- |
+| 34 | Commands the analyzer could not read | Run under the sandbox |
+| 51 | Readable commands, asked because the session was in `ask` or `workspace` | Unchanged; autopilot never asked about these |
+| 28 | `web_fetch` (19) and `web_search` (9) | Approved in autopilot |
+| 37 | File writes and reads (`write_file`, `edit_file`, `apply_patch`, `read_file`) | Unchanged |
+| 22 | MCP tool calls (17 of them one server, across 9 tools) | Unchanged |
+| 1 | `start_process` | Unchanged |
+
+None of the 85 command prompts involved a credential store, a publishing
+operation or a destructive operation, so the history cannot show those still
+asking. The tests do: each is a case in
+`internal/permission/unanalyzed_test.go`.
+
+**Not started**, in the order the replay suggests:
+
+- MCP: a session-wide "allow this server" answer. One server produced 17
+  prompts across 9 tools because "always" is per tool. A rule already does
+  it in configuration: `{"action": "allow", "server": "NAME"}`.
+- A read-only command list for `ask` and `workspace` (`ls`, `grep`,
+  `git status`, …). About 20 of the 51 readable command prompts.
+- Sandbox defaults: tool caches writable, and a fuller environment. Both live
+  runs in Wave A spent calls working around a cache directory. This one has
+  a real trade-off (a writable build or package cache can be poisoned from
+  inside the sandbox and used later outside it), so it needs your decision.
+- Edit-first and deny-with-guidance in the approval dialog; careful scopes;
+  the single preset.
+
 ### Wave C — Work as a general-purpose agent
 
 *Makes Work a different product from Developer, not Developer with different
@@ -611,8 +678,10 @@ golden screens updated on all three platforms.
 
 Decisions 1, 2 and 5 were taken as accepted, with the recommended options,
 when you asked for work to begin on 2026-12-17. Decision 2 is one config value
-if you would rather have `trust` for both profiles. Decisions 3 and 4 are
-still open and are needed before waves B and C.
+if you would rather have `trust` for both profiles. Decision 3 was answered
+yes the same day. Decision 4 is still open and is needed before Wave C. A new
+one came out of Wave B: whether sandboxed commands may write to tool caches
+(see [Wave B as built so far](#wave-b-as-built-so-far)).
 
 1. **Reverse the "evidence-gated completion" decision for the default path.**
    The roadmap records it as a completed wave and the guiding principle is
