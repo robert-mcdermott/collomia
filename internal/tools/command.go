@@ -44,6 +44,9 @@ type RunCommandTool struct {
 	// ExtraWritableRoots grants explicit additional write locations to the OS
 	// sandbox, commonly for build or package-manager caches.
 	ExtraWritableRoots []string
+	// ToolCaches additionally grants write access to the per-user cache
+	// directories that ordinary toolchains need; see sandbox.ToolCacheRoots.
+	ToolCaches bool
 	// MinimalEnv strips the parent environment down to basics so parent
 	// secrets are not inherited by agent commands.
 	MinimalEnv bool
@@ -360,7 +363,7 @@ func uvSandboxCacheHint(command, workspace string) string {
 	if !usesUV {
 		return ""
 	}
-	return "uv sandbox cache recovery: retry with UV_CACHE_DIR=\"$PWD/.uv-cache\" before the uv command so downloads and package metadata stay in the writable workspace (for example, UV_CACHE_DIR=\"$PWD/.uv-cache\" uv run --with <package> …)."
+	return "uv sandbox cache recovery (the sandbox is not granting uv's cache; permissions.sandbox_tool_caches may be false): retry with UV_CACHE_DIR=\"$PWD/.uv-cache\" before the uv command so downloads and package metadata stay in the writable workspace (for example, UV_CACHE_DIR=\"$PWD/.uv-cache\" uv run --with <package> …)."
 }
 
 // checkCommandSafety repeats non-overridable checks immediately before
@@ -380,7 +383,11 @@ func (t RunCommandTool) checkCommandSafety(command string) error {
 }
 
 func (t RunCommandTool) resolvedWritableRoots() []string {
-	return t.resolvedRoots(t.ExtraWritableRoots)
+	roots := t.resolvedRoots(t.ExtraWritableRoots)
+	if t.ToolCaches {
+		roots = append(roots, sandbox.ToolCacheRoots()...)
+	}
+	return roots
 }
 
 func (t RunCommandTool) resolvedReadableRoots() []string {

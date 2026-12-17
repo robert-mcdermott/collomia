@@ -1085,6 +1085,7 @@ get `standard`, which is exactly what earlier releases did.
 | `sandbox` | `off` | `auto` | `require` |
 | `sandbox_allow_network` | `true` | `true` | `true` |
 | `sandbox_allow_read_outside_workspace` | `true` | `true` | `false` |
+| `sandbox_tool_caches` | `true` | `true` | `false` |
 | `allow_outside_workspace` | `false` | `false` | `false` |
 | `network` | `open` | `open` | `scoped` |
 | `commands` | `open` | `open` | `allowlist` |
@@ -1142,8 +1143,8 @@ ambiguous.
 **Rule 2 — a project file can tighten containment, never weaken it.** This
 applies to `sandbox`, `sandbox_allow_network`, `sandbox_egress`,
 `sandbox_allow_read_outside_workspace`, `command_env`, `network`, `commands`,
-`allow_outside_workspace`, `protect_credentials`, `publication`, and
-`unanalyzed_commands`, and it
+`sandbox_tool_caches`, `allow_outside_workspace`, `protect_credentials`,
+`publication`, and `unanalyzed_commands`, and it
 applies the same way to an explicit field and to a preset:
 
 | global (`~/.collomia/config.json`) | project (`.collomia.json`) | effective |
@@ -1192,6 +1193,7 @@ layer is read at all; these rules decide what it may do once it is trusted.
 | `sandbox_egress` | `off` \| `scoped` | Narrows the switch above from all-or-nothing to per-host. Under `scoped`, the OS sandbox denies direct remote traffic and commands are routed through a Collomia-owned loopback broker that dials only the hosts named by `allow` rules. macOS only; refused under `sandbox: "require"` elsewhere and visibly degraded under `auto`. See [Scoped egress](#scoped-egress-macos-only). |
 | `sandbox_allow_read_outside_workspace` | boolean | Allows broad user-data reads inside sandboxed commands. Defaults to `true` for toolchain compatibility; set `false` to request OS-enforced workspace-scoped user-data reads. Windows AppContainer remains read-confined either way. |
 | `sandbox_readable_roots` | string list | Additional narrowly scoped read/execute roots used when reads are confined, resolved from the workspace when relative. Useful for dependency stores and read-only SDKs. |
+| `sandbox_tool_caches` | boolean | Lets sandboxed commands write the per-user tool caches, so `go`, `uv`, `npm` and `cargo` work without a per-tool cache variable. Defaults to `true` on macOS and Linux; no effect on Windows. Set `false` to keep writes to the workspace and temporary directories. See [Tool caches](#tool-caches). |
 | `sandbox_writable_roots` | string list | Additional narrowly scoped read/write roots for sandboxed commands, resolved from the workspace when relative. Every writable root is implicitly readable. |
 | `protect_credentials` | string | `off`, `prompt` (default), or `deny`. Protects recognized credential-store locations from file tools and commands; a matching operation-scoped rule may authorize `prompt`, while `deny` cannot be overridden by a session grant. See [Credential files](#credential-files). |
 | `publication` | string | `off`, `prompt` (default), or `deny`. Decides what happens when an action puts something outside this machine: publishing a package or image, opening a pull request or release, applying infrastructure, pushing to a Git remote, or running a command on another host. Under `prompt` it is not covered by autopilot or a tool-wide "always allow"; a rule naming the operation is. See [Publishing outside this machine](#publishing-outside-this-machine). |
@@ -2730,6 +2732,38 @@ directory. Read [Security model](SECURITY.md) for the precise platform
 boundary—including macOS metadata/system-runtime visibility and Linux
 pseudo-filesystem limits—before using autopilot with untrusted repositories or
 instructions.
+
+#### Tool caches
+
+On macOS and Linux, sandboxed commands can write these per-user caches by
+default:
+
+| Directory | Used by |
+| --- | --- |
+| `~/Library/Caches` (macOS) | Go build cache, pip, Homebrew downloads, and most macOS tools |
+| `~/.cache`, or `$XDG_CACHE_HOME` | uv, pip, and most Linux tools |
+| `~/.npm` | npm |
+| `~/.cargo/registry`, `~/.cargo/git` | Cargo downloads |
+| `$GOCACHE` when set | Go build cache |
+| `$GOMODCACHE`, or `<GOPATH>/pkg/mod`, or `~/go/pkg/mod` | Go modules |
+
+- **Why.** Without them the first write of `go test`, `uv run` or
+  `npm install` is denied, and the agent spends requests finding a
+  workspace-local cache variable for each tool.
+- **What it costs.** A cache is trusted by the tool that reads it. A command
+  inside the sandbox could replace a cached build object or package, and a
+  later build outside the sandbox could use it.
+- **What is never included.** Directories that hold programs on `PATH`
+  (`~/.cargo/bin`, `~/go/bin`, `~/.local/bin`), configuration directories,
+  and any environment-supplied path that is the home directory or a parent
+  of it.
+- **Windows.** No caches are granted, because a writable root there is made
+  by changing the directory's access-control list.
+- **To turn it off** set `"sandbox_tool_caches": false` and name the caches
+  you need in `sandbox_writable_roots`. The `hardened` preset does. A project
+  file can turn it off and cannot turn it on.
+
+`collo doctor` lists the caches in effect.
 
 ### Command environment
 
@@ -6751,7 +6785,9 @@ always confines user-data reads). Set `sandbox_allow_network: true` when the
 command genuinely needs package registries or online documentation. When read
 confinement is enabled, add immutable dependencies or SDKs to
 `sandbox_readable_roots`; add only caches that must change to
-`sandbox_writable_roots`. Avoid granting the whole home directory.
+`sandbox_writable_roots`. Avoid granting the whole home directory. The common
+tool caches are already writable unless `sandbox_tool_caches` is `false`; see
+[Tool caches](#tool-caches).
 If `command_env` is minimal, proxy, registry, compiler, cloud, or package
 credentials may be absent; select `full` deliberately when those values are
 required. Windows AppContainer also blocks loopback to ordinary unpackaged

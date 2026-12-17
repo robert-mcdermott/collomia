@@ -422,7 +422,8 @@ confirm every destructive, credential and publication case still asks.
 
 #### Wave B as built so far
 
-Decision 3 was answered "yes, skip it" on 2026-12-17. Two items are done.
+Decision 3 was answered "yes, skip it" on 2026-12-17, and tool caches were
+approved the same day. Three items are done.
 
 **Unanalyzed commands in autopilot.** A command the analyzer cannot read
 runs without a prompt when the OS sandbox will confine it.
@@ -456,6 +457,28 @@ runs without a prompt when the OS sandbox will confine it.
 in `workspace`. That mode asks before every command, so it has no automatic
 way to send anything out today, and approving fetches there would add one.
 
+**Tool caches writable in the sandbox.** `permissions.sandbox_tool_caches`
+defaults to `true` on macOS and Linux.
+
+- Granted: `~/Library/Caches` (macOS), `~/.cache` or `$XDG_CACHE_HOME`,
+  `~/.npm`, `~/.cargo/registry`, `~/.cargo/git`, `$GOCACHE` when set, and
+  the Go module cache.
+- Never granted: directories of programs on `PATH` (`~/.cargo/bin`,
+  `~/go/bin`, `~/.local/bin`), configuration, and any environment-supplied
+  path that is the home directory or a parent of it.
+- Windows grants none. A writable root there is made by changing the
+  directory's access-control list, which I did not want to do to cache
+  directories by default or ship untested.
+- The `hardened` preset turns it off, and a project file can turn it off but
+  not on.
+- Checked on this Mac against Seatbelt: a cache write succeeds, and a write
+  beside the cache or into `~/.cargo/bin` is denied. The Clamp task then ran
+  `go test ./...` directly in 6 requests with no failed tool call, where the
+  earlier runs took 7 to 10 and set `GOCACHE` by hand.
+- Not done from the same bullet: the fuller command environment
+  (`SSH_AUTH_SOCK`, `AWS_PROFILE`, `KUBECONFIG`, virtualenvs). That passes
+  credentials-adjacent variables into commands and is a separate decision.
+
 **Replay of your saved sessions** (173 prompts answered since 2026-08-25, 172
 approved), through the new policy in autopilot:
 
@@ -480,10 +503,7 @@ asking. The tests do: each is a case in
   it in configuration: `{"action": "allow", "server": "NAME"}`.
 - A read-only command list for `ask` and `workspace` (`ls`, `grep`,
   `git status`, …). About 20 of the 51 readable command prompts.
-- Sandbox defaults: tool caches writable, and a fuller environment. Both live
-  runs in Wave A spent calls working around a cache directory. This one has
-  a real trade-off (a writable build or package cache can be poisoned from
-  inside the sandbox and used later outside it), so it needs your decision.
+- A fuller command environment for sandboxed commands, described above.
 - Edit-first and deny-with-guidance in the approval dialog; careful scopes;
   the single preset.
 
@@ -679,9 +699,9 @@ golden screens updated on all three platforms.
 Decisions 1, 2 and 5 were taken as accepted, with the recommended options,
 when you asked for work to begin on 2026-12-17. Decision 2 is one config value
 if you would rather have `trust` for both profiles. Decision 3 was answered
-yes the same day. Decision 4 is still open and is needed before Wave C. A new
-one came out of Wave B: whether sandboxed commands may write to tool caches
-(see [Wave B as built so far](#wave-b-as-built-so-far)).
+yes the same day, and so was a question that came out of Wave B: sandboxed
+commands may write to tool caches. Decision 4 is still open and is needed
+before Wave C.
 
 1. **Reverse the "evidence-gated completion" decision for the default path.**
    The roadmap records it as a completed wave and the guiding principle is

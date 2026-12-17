@@ -434,6 +434,16 @@ const configReferenceJSONC = `
     // Optional extra write locations for build/package caches. Relative paths
     // resolve from the workspace. Keep this list narrow.
     "sandbox_writable_roots": [],
+    // The default is true: on macOS and Linux, sandboxed commands may write
+    // the per-user tool caches (~/Library/Caches, ~/.cache, ~/.npm, the Cargo
+    // registry and Git caches, and the Go build and module caches), so go,
+    // uv, npm and cargo work without a per-tool cache variable. No effect on
+    // Windows. This reference shows the stricter override: false keeps writes
+    // to the workspace and temporary directories. A cache is trusted by the
+    // tool that reads it, so a sandboxed command could plant something a
+    // later build outside the sandbox would use; false closes that at the
+    // cost of naming each cache you need in sandbox_writable_roots.
+    "sandbox_tool_caches": false,
     // full | minimal. Sandboxed commands default to minimal when omitted;
     // choose full deliberately when a command needs inherited credentials,
     // proxy settings, or other toolchain variables.

@@ -279,6 +279,16 @@ type Permissions struct {
 	// additional explicit roots (for example a package-manager cache). Relative
 	// paths are resolved from the workspace.
 	SandboxWritableRoots []string `json:"sandbox_writable_roots,omitempty"`
+	// SandboxToolCaches lets sandboxed commands write the per-user cache
+	// directories ordinary toolchains use on every run: the platform cache
+	// directory, npm's, and the Go and Cargo download and build caches. It
+	// defaults to true on macOS and Linux and has no effect on Windows.
+	//
+	// A cache is trusted by the tool that reads it, so a command inside the
+	// sandbox could plant something a later build outside it would use. Set
+	// false to keep writes to the workspace and temporary directories, and
+	// name individual caches in SandboxWritableRoots.
+	SandboxToolCaches bool `json:"sandbox_tool_caches,omitempty"`
 	// UnanalyzedCommands decides what an autopilot session does with a
 	// command whose effect could not be read from its text, such as inline
 	// code, command substitution, or a program piped into an interpreter:
@@ -516,6 +526,7 @@ func Defaults() Config {
 			Sandbox:                          "auto",
 			SandboxAllowNetwork:              true,
 			SandboxAllowReadOutsideWorkspace: true,
+			SandboxToolCaches:                true,
 			ProtectCredentials:               ProtectCredentialsPrompt,
 			Publication:                      PublicationPrompt,
 			UnanalyzedCommands:               UnanalyzedSandbox,
@@ -734,6 +745,7 @@ type preset struct {
 	Sandbox                          string
 	SandboxAllowNetwork              bool
 	SandboxAllowReadOutsideWorkspace bool
+	SandboxToolCaches                bool
 	Network                          string
 	Commands                         string
 	CommandEnv                       string
@@ -759,6 +771,7 @@ var presets = map[string]preset{
 		Sandbox:                          "auto",
 		SandboxAllowNetwork:              true,
 		SandboxAllowReadOutsideWorkspace: true,
+		SandboxToolCaches:                true,
 		Network:                          "open",
 		Commands:                         "open",
 		CommandEnv:                       "minimal",
@@ -775,6 +788,7 @@ var presets = map[string]preset{
 		Sandbox:                          "require",
 		SandboxAllowNetwork:              true,
 		SandboxAllowReadOutsideWorkspace: false,
+		SandboxToolCaches:                false,
 		Network:                          "scoped",
 		Commands:                         "allowlist",
 		CommandEnv:                       "minimal",
@@ -789,6 +803,7 @@ var presets = map[string]preset{
 		Sandbox:                          "off",
 		SandboxAllowNetwork:              true,
 		SandboxAllowReadOutsideWorkspace: true,
+		SandboxToolCaches:                true,
 		Network:                          "open",
 		Commands:                         "open",
 		CommandEnv:                       "full",
@@ -829,6 +844,7 @@ func (c *Config) applyPreset(name, layer string, declared map[string]bool) {
 	set("sandbox_allow_read_outside_workspace", func() {
 		c.Permissions.SandboxAllowReadOutsideWorkspace = bundle.SandboxAllowReadOutsideWorkspace
 	})
+	set("sandbox_tool_caches", func() { c.Permissions.SandboxToolCaches = bundle.SandboxToolCaches })
 	set("allow_outside_workspace", func() { c.Permissions.AllowOutsideWorkspace = bundle.AllowOutsideWorkspace })
 	set("network", func() { c.Permissions.Network = bundle.Network })
 	set("commands", func() { c.Permissions.Commands = bundle.Commands })
@@ -874,7 +890,7 @@ func ContainmentFields() []string {
 		fields = append(fields, field)
 	}
 	// The boolean switches are clamped too, but carry no rank table.
-	fields = append(fields, "sandbox_allow_network", "sandbox_allow_read_outside_workspace", "allow_outside_workspace")
+	fields = append(fields, "sandbox_allow_network", "sandbox_allow_read_outside_workspace", "sandbox_tool_caches", "allow_outside_workspace")
 	sort.Strings(fields)
 	return fields
 }
@@ -919,6 +935,7 @@ func tightenContainment(inherited, declared Permissions) (Permissions, []Clamped
 	boolean("sandbox_allow_read_outside_workspace", inherited.SandboxAllowReadOutsideWorkspace, declared.SandboxAllowReadOutsideWorkspace, func(v bool) {
 		result.SandboxAllowReadOutsideWorkspace = v
 	})
+	boolean("sandbox_tool_caches", inherited.SandboxToolCaches, declared.SandboxToolCaches, func(v bool) { result.SandboxToolCaches = v })
 	boolean("allow_outside_workspace", inherited.AllowOutsideWorkspace, declared.AllowOutsideWorkspace, func(v bool) { result.AllowOutsideWorkspace = v })
 	return result, clamped
 }

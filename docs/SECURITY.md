@@ -352,12 +352,14 @@ a hidden mode:
 | `sandbox` | `off` | `auto` | `require` |
 | `sandbox_allow_network` | `true` | `true` | `true` |
 | `sandbox_allow_read_outside_workspace` | `true` | `true` | `false` |
+| `sandbox_tool_caches` | `true` | `true` | `false` |
 | `allow_outside_workspace` | `false` | `false` | `false` |
 | `network` | `open` | `open` | `scoped` |
 | `commands` | `open` | `open` | `allowlist` |
 | `command_env` | `full` | `minimal` | `minimal` |
 | `protect_credentials` | `off` | `prompt` | `deny` |
 | `publication` | `off` | `prompt` | `deny` |
+| `unanalyzed_commands` | `sandbox` | `sandbox` | `prompt` |
 
 - Fields you set explicitly always win over the preset in the same layer,
   whichever is stricter.
@@ -372,9 +374,10 @@ a hidden mode:
   unchanged.
 - **A repository can tighten containment but never weaken it.** This is one
   rule with no exceptions, covering `sandbox`, `sandbox_allow_network`,
-  `sandbox_egress`, `sandbox_allow_read_outside_workspace`, `command_env`,
-  `network`, `commands`, `allow_outside_workspace`, `protect_credentials`, and
-  `publication`, and applying identically to an explicit field and to a preset.
+  `sandbox_egress`, `sandbox_allow_read_outside_workspace`,
+  `sandbox_tool_caches`, `command_env`, `network`, `commands`,
+  `allow_outside_workspace`, `protect_credentials`, `publication`, and
+  `unanalyzed_commands`, and applying identically to an explicit field and to a preset.
   A project file's `frictionless` cannot undo
   a global `hardened`, and neither can a project file's explicit
   `"sandbox": "off"`. Refusals are listed by `collo config show` and
@@ -566,8 +569,25 @@ the inherited mode is kept — a repository can tighten containment but never
 weaken it.
 `sandbox_allow_network` and `sandbox_allow_read_outside_workspace` both
 default to `true`, preserving the network and dependency reads used by package
-installation and developer toolchains. Write confinement can still require a
-narrow external cache grant, and the sandbox's implicit minimal command
+installation and developer toolchains. `sandbox_tool_caches` also defaults to
+`true`: on macOS and Linux, write confinement admits the per-user tool caches
+(the platform cache directory, `~/.cache`, `~/.npm`, the Cargo registry and
+Git caches, and the Go build and module caches) in addition to the workspace
+and temporary directories.
+
+That is a deliberate weakening of write confinement, made because a sandbox
+that fails the first write of every `go test` and `uv run` gets turned off. Its
+cost is cache poisoning: a tool trusts its cache, so a command inside the
+sandbox can replace a cached build object or package that a later build
+outside the sandbox will use. Directories holding programs on `PATH`
+(`~/.cargo/bin`, `~/go/bin`, `~/.local/bin`) and configuration are never
+granted, and an environment variable cannot widen the grant to the home
+directory or a parent of it. Set `sandbox_tool_caches` to `false` to keep
+writes to the workspace and temporary directories; the `hardened` preset does.
+Windows grants no caches.
+
+A cache outside that list can still require a narrow grant in
+`sandbox_writable_roots`, and the sandbox's implicit minimal command
 environment can require a deliberate environment override. Users opt into
 network denial or user-data read confinement by setting the corresponding
 value to `false` explicitly.
@@ -577,8 +597,9 @@ process and are not blocked by command-sandbox read/network policy.
 
 **macOS: Seatbelt** (`sandbox-exec`):
 
-- File writes are confined to the workspace, the temp directories, and
-  `/dev`; everything else is deny-by-default.
+- File writes are confined to the workspace, the temp directories, `/dev`,
+  the tool caches described above unless `sandbox_tool_caches` is `false`,
+  and `sandbox_writable_roots`; everything else is deny-by-default.
 - With `sandbox_allow_read_outside_workspace: false`, file-content reads from
   user homes and mounted volumes are denied except for the workspace,
   temporary directories, executable directories from `PATH`, explicit

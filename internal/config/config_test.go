@@ -1340,3 +1340,24 @@ func TestUnanalyzedCommandsDefaultsToSandboxAndOnlyTightens(t *testing.T) {
 		t.Fatalf("a project could not ask for the prompt: %q %+v", tightened.Permissions.UnanalyzedCommands, tightened.Clamped)
 	}
 }
+
+// sandbox_tool_caches defaults on, and like every containment switch a
+// repository can turn it off and cannot turn it on.
+func TestSandboxToolCachesDefaultsOnAndOnlyTightens(t *testing.T) {
+	if cfg := loadWithGlobal(t, `{}`, ""); !cfg.Permissions.SandboxToolCaches {
+		t.Fatal("tool caches should be writable by default")
+	}
+	if cfg := loadWithGlobal(t, `{}`, `{"permissions":{"mode":"workspace"}}`); !cfg.Permissions.SandboxToolCaches {
+		t.Fatal("a project file that does not mention the setting turned it off")
+	}
+	if cfg := loadWithGlobal(t, `{"permissions":{"preset":"hardened"}}`, ""); cfg.Permissions.SandboxToolCaches {
+		t.Fatal("the hardened preset should keep writes to the workspace")
+	}
+	if cfg := loadWithGlobal(t, `{}`, `{"permissions":{"sandbox_tool_caches":false}}`); cfg.Permissions.SandboxToolCaches || len(cfg.Clamped) != 0 {
+		t.Fatalf("a project could not turn caches off: %+v", cfg.Clamped)
+	}
+	widened := loadWithGlobal(t, `{"permissions":{"sandbox_tool_caches":false}}`, `{"permissions":{"sandbox_tool_caches":true}}`)
+	if widened.Permissions.SandboxToolCaches || len(widened.Clamped) != 1 || widened.Clamped[0].Field != "sandbox_tool_caches" {
+		t.Fatalf("a project turned caches on: %v %+v", widened.Permissions.SandboxToolCaches, widened.Clamped)
+	}
+}

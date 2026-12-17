@@ -622,3 +622,87 @@ func TestSandboxRequiredByApprovalFailsClosed(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestToolCachesReachTheSandboxPolicyOnlyWhenEnabled(t *testing.T) {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		t.Skip("tool caches are granted on macOS and Linux only")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	backend := &recordingBackend{}
+	tool, err := NewRunCommandTool(t.TempDir(), nil, 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tool.SandboxMode, tool.Backend = sandbox.ModeRequire, backend
+	if _, err := tool.Execute(t.Context(), []byte(`{"command":"true"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if len(backend.policy.ExtraWritableRoots) != 0 {
+		t.Fatalf("caches granted without the setting: %v", backend.policy.ExtraWritableRoots)
+	}
+	tool.ToolCaches = true
+	if _, err := tool.Execute(t.Context(), []byte(`{"command":"true"}`)); err != nil {
+		t.Fatal(err)
+	}
+	granted := false
+	for _, root := range backend.policy.ExtraWritableRoots {
+		granted = granted || root == filepath.Join(home, ".cache")
+	}
+	if !granted {
+		t.Fatalf("~/.cache not granted: %v", backend.policy.ExtraWritableRoots)
+	}
+}
+
+// The real boundary, on the platform sandbox: with tool caches on, a command
+// can write a cache and still cannot write beside it.
+func TestSandboxAdmitsToolCachesAndNothingBesideThem(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("exercised against Seatbelt; Landlock is covered in internal/sandbox")
+	}
+	if sandbox.ForPlatform().Available() != nil {
+		t.Skip("sandbox-exec unavailable")
+	}
+	realHome, err := os.UserHomeDir()
+	if err != nil {
+		t.Skip("no home directory")
+	}
+	// A stand-in home outside the temp root, which the sandbox always
+	// allows, so that a denial here is the sandbox's and not an accident.
+	home, err := os.MkdirTemp(realHome, ".collomia-sandbox-caches-*")
+	if err != nil {
+		t.Skip(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(home) })
+	for _, dir := range []string{".cache", filepath.Join(".cargo", "bin")} {
+		if err := os.MkdirAll(filepath.Join(home, dir), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("HOME", home)
+	tool, err := NewRunCommandTool(t.TempDir(), nil, 64*1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tool.SandboxMode = sandbox.ModeRequire
+	write := func(path string) error {
+		_, err := tool.Execute(t.Context(), []byte(fmt.Sprintf(`{"command":"echo x > %s"}`, filepath.Join(home, path))))
+		return err
+	}
+
+	if err := write(filepath.Join(".cache", "probe")); err == nil {
+		t.Fatal("a cache write succeeded with sandbox_tool_caches off")
+	}
+	tool.ToolCaches = true
+	if err := write(filepath.Join(".cache", "probe")); err != nil {
+		t.Fatalf("a cache write was denied with sandbox_tool_caches on: %v", err)
+	}
+	for _, path := range []string{"beside-the-cache", filepath.Join(".cargo", "bin", "planted")} {
+		if err := write(path); err == nil {
+			t.Fatalf("writing %s succeeded; only caches should be writable", path)
+		}
+		if _, statErr := os.Stat(filepath.Join(home, path)); statErr == nil {
+			t.Fatalf("%s was created despite the sandbox", path)
+		}
+	}
+}

@@ -17,8 +17,8 @@ boundaries, and non-goals. These waves do not reopen completed milestones.
   decides when a turn is finished; `options.completion`) is implemented and
   committed on the branch, with its before-and-after evaluation recorded in
   the plan. Wave G (clickable controls) and the first two items of Wave B
-  (unanalyzed commands under the sandbox, web tools in autopilot) are also
-  committed. All three await user testing. The plan's status table and its
+  (unanalyzed commands under the sandbox, web tools in autopilot, writable
+  tool caches) are also committed. All three await user testing. The plan's status table and its
   "as built" sections say what is left and which decisions are open.
 
 - **Completed wave (2026-09-30): [W10 — provider setup and configuration](#w10--provider-setup-and-configuration-without-hand-editing).**

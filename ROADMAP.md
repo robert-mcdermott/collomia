@@ -326,8 +326,9 @@ are in [docs/AUTONOMY_PLAN.md](docs/AUTONOMY_PLAN.md).
 - **Wave B — the sandbox as the permission boundary: partly implemented on
   `wave41-autonomy`, awaiting user testing.** In autopilot, a command the
   analyzer cannot read runs under the OS sandbox without a prompt
-  (`permissions.unanalyzed_commands`), and the built-in web tools are
-  approved. The rest of the wave is not started.
+  (`permissions.unanalyzed_commands`), the built-in web tools are approved,
+  and sandboxed commands can write the usual tool caches
+  (`permissions.sandbox_tool_caches`). The rest of the wave is not started.
 - Waves C (Work as a general-purpose agent), D (speed), E (long tasks) and F
   (measure, then delete) are not started. C needs a decision recorded in the
   plan.

@@ -191,6 +191,11 @@ func runDoctorCommand(opts options) error {
 			add("sandbox", "ok", detail)
 		} else {
 			detail += "; command user-data reads are " + caps.ReadPolicySummary(policy)
+			if caches := sandbox.ToolCacheRoots(); cfg.Permissions.SandboxToolCaches && len(caches) > 0 {
+				detail += "; tool caches writable: " + strings.Join(caches, ", ")
+			} else if !cfg.Permissions.SandboxToolCaches {
+				detail += "; tool caches not writable (sandbox_tool_caches=false)"
+			}
 			missing := caps.Missing(policy)
 			if len(missing) > 0 {
 				status := "warn"

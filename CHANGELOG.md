@@ -49,6 +49,17 @@ The model now decides when a turn is finished. This is the first wave of the
     command can still reach the network and read files outside the workspace,
     as any script run in autopilot already could.
   - `"permissions": {"unanalyzed_commands": "prompt"}` restores the prompt.
+- **Sandboxed commands can write the usual tool caches.** On macOS and
+  Linux the sandbox now admits `~/Library/Caches`, `~/.cache`, `~/.npm`, the
+  Cargo registry and Git caches, and the Go build and module caches, so
+  `go test`, `uv run` and `npm install` work without a per-tool cache
+  variable.
+  - Directories holding programs on `PATH` (`~/.cargo/bin`, `~/go/bin`,
+    `~/.local/bin`) and configuration are not included.
+  - The cost is that a sandboxed command could tamper with a cache a later
+    build outside the sandbox uses.
+  - `"permissions": {"sandbox_tool_caches": false}` turns it off; the
+    `hardened` preset does. No change on Windows.
 - **Autopilot approves `web_search` and `web_fetch`.** They prompt in `ask`
   and `workspace` as before. A `{"action": "prompt", "tool": "web_fetch"}`
   rule restores the prompt in autopilot.
@@ -83,6 +94,8 @@ The model now decides when a turn is finished. This is the first wave of the
 ### Upgrade notes
 
 - To keep the previous behavior, set `"options": {"completion": "strict"}`.
+- To keep sandboxed writes to the workspace and temporary directories only,
+  set `"permissions": {"sandbox_tool_caches": false}`.
 - To keep the approval prompt for unanalyzed commands in autopilot, set
   `"permissions": {"unanalyzed_commands": "prompt"}`. The `hardened` preset
   already does.
