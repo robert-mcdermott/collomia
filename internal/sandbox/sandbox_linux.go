@@ -106,8 +106,12 @@ func ApplyLandlock(policy Policy) error {
 	if policy.ConstrainReads {
 		handledAccess |= readAccess
 	}
-	attr := unix.LandlockRulesetAttr{Access_fs: handledAccess}
-	attr.Access_net = landlockHandledNetwork(abi, policy.AllowNetwork)
+	// Only the handled-access fields are set. The struct also carries the
+	// scope and quiet fields newer kernels understand; they stay zero, and
+	// landlock_create_ruleset accepts a struct longer than the running
+	// kernel knows as long as the part it does not know is zero.
+	attr := unix.LandlockRulesetAttr{Handled_access_fs: handledAccess}
+	attr.Handled_access_net = landlockHandledNetwork(abi, policy.AllowNetwork)
 	fd, _, errno := unix.Syscall(unix.SYS_LANDLOCK_CREATE_RULESET, uintptr(unsafe.Pointer(&attr)), unsafe.Sizeof(attr), 0)
 	if errno != 0 {
 		return fmt.Errorf("landlock_create_ruleset: %w", errno)
@@ -152,14 +156,12 @@ func ApplyLandlock(policy Policy) error {
 	return nil
 }
 
-// Landlock ABI v10 added UDP rights after the Linux headers used to generate
-// the pinned x/sys version. The ruleset struct already exposes Access_net, and
-// these stable UAPI values come directly from linux/landlock.h. Keeping them
-// local lets one binary use the newer kernel capability without dropping
-// compatibility with older kernels, where the bits are never sent.
+// Landlock ABI v10 added UDP rights. The bits are named here so the one
+// binary can use the newer kernel capability without dropping compatibility
+// with older kernels, where they are never sent.
 const (
-	landlockAccessNetBindUDP        = uint64(1 << 2)
-	landlockAccessNetConnectSendUDP = uint64(1 << 3)
+	landlockAccessNetBindUDP        = uint64(unix.LANDLOCK_ACCESS_NET_BIND_UDP)
+	landlockAccessNetConnectSendUDP = uint64(unix.LANDLOCK_ACCESS_NET_CONNECT_SEND_UDP)
 )
 
 func landlockNetworkIsolation(abi int) NetworkIsolation {

@@ -294,7 +294,7 @@ the two-task smoke test and repeated baseline workflow.
 
 ## Build from source
 
-Building requires the Go version declared in `go.mod` (currently Go 1.26.8):
+Building requires the Go version declared in `go.mod` (currently Go 1.26.12):
 
 ```sh
 git clone https://github.com/robert-mcdermott/collomia.git

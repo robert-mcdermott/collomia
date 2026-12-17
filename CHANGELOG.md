@@ -85,6 +85,16 @@ The model now decides when a turn is finished. This is the first wave of the
 
 ### Fixed
 
+- **The Go baseline moves from 1.26.8 to 1.26.12, and `golang.org/x/net`
+  from v0.59.0 to v0.64.0.** `govulncheck` had started reporting 19 reachable
+  advisories in the Go standard library (mostly `net/http`) and
+  `golang.org/x/net`, published since the scan last passed on `main` on
+  2026-10-01. It now reports none.
+  - `golang.org/x/crypto`, `sys`, `term`, `text` and `sync` move with it.
+  - The newer `golang.org/x/sys` renames the Landlock ruleset fields and
+    lengthens the struct; the Linux sandbox is updated to match, and its
+    tests pass on a 6.15 kernel.
+  - Building from source needs Go 1.26.12; `GOTOOLCHAIN=auto` fetches it.
 - **Menus fit the terminal.** A picker whose rows or hint were wider than the
   terminal wrapped, and one with more rows than the terminal had room for was
   drawn anyway. Either pushed the screen past its height and scrolled the
