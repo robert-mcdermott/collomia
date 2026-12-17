@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/robert-mcdermott/collomia/internal/agent"
+	"github.com/robert-mcdermott/collomia/internal/completionpolicy"
 	appconfig "github.com/robert-mcdermott/collomia/internal/config"
 	"github.com/robert-mcdermott/collomia/internal/event"
 	"github.com/robert-mcdermott/collomia/internal/failureid"
@@ -35,6 +36,10 @@ type Options struct {
 	Tasks                      []Task
 	Redact                     func(string) string
 	Progress                   func(string)
+	// Completion selects who decides that a task is finished. Empty keeps
+	// the strict controller, which is what scorecards recorded before the
+	// setting existed used.
+	Completion completionpolicy.Policy
 	// Factory is an offline-test seam; production uses the configured adapter.
 	Factory func() (provider.Client, error)
 	// Backend is an offline-test seam. Production always uses ForPlatform.
@@ -67,7 +72,7 @@ func Preflight(tasks []Task, backend sandbox.Backend) error {
 }
 
 func Run(ctx context.Context, opts Options) (Result, error) {
-	result := Result{Schema: 1, Suite: SuiteVersion, SuiteDigest: Digest(opts.Tasks), Version: version.Version, Commit: version.Commit, Provider: opts.Provider, ProviderType: opts.ProviderConfig.Type, Model: opts.Model, Platform: runtime.GOOS + "/" + runtime.GOARCH, Settings: opts.Settings, Started: time.Now().UTC(), State: "running"}
+	result := Result{Schema: 1, Suite: SuiteVersion, SuiteDigest: Digest(opts.Tasks), Version: version.Version, Commit: version.Commit, Provider: opts.Provider, ProviderType: opts.ProviderConfig.Type, Model: opts.Model, Platform: runtime.GOOS + "/" + runtime.GOARCH, Settings: opts.Settings, Started: time.Now().UTC(), State: "running", Completion: string(opts.Completion)}
 	if err := opts.Settings.Validate(); err != nil {
 		return result, err
 	}
@@ -209,7 +214,7 @@ func runTrial(ctx context.Context, opts Options, task Task, trial int) (Trial, e
 	}
 	meter := &meterClient{Client: client, complete: true}
 	mode, _ := taskmode.Parse(task.Mode)
-	a := agent.New(agent.Options{Client: meter, ProviderName: opts.Provider, Model: opts.Model, ProviderConfig: opts.ProviderConfig, Workspace: workspace, Registry: registry, Permissions: permission.New(cfg.Permissions, nil), CompletionPlan: board, TaskMode: mode, MaxIterations: opts.Settings.MaxIterations, MaxTurnIterations: opts.Settings.MaxIterations, MaxToolOutput: 16000, TokenBudget: opts.Settings.TokenBudget, CostBudgetUSD: opts.Settings.CostBudget, OnMessage: trace.message, PersistenceError: trace.failure, PinnedContext: func() string {
+	a := agent.New(agent.Options{Client: meter, ProviderName: opts.Provider, Model: opts.Model, ProviderConfig: opts.ProviderConfig, Workspace: workspace, Registry: registry, Permissions: permission.New(cfg.Permissions, nil), CompletionPlan: board, Completion: opts.Completion, TaskMode: mode, MaxIterations: opts.Settings.MaxIterations, MaxTurnIterations: opts.Settings.MaxIterations, MaxToolOutput: 16000, TokenBudget: opts.Settings.TokenBudget, CostBudgetUSD: opts.Settings.CostBudget, OnMessage: trace.message, PersistenceError: trace.failure, PinnedContext: func() string {
 		if p := board.Current(); p != nil {
 			return p.Render()
 		}
@@ -254,8 +259,16 @@ func runTrial(ctx context.Context, opts Options, task Task, trial int) (Trial, e
 			checksPass = false
 		}
 	}
-	row.MachinePass = checksPass && row.Outcome == task.ExpectedOutcome
-	row.FalseDone = row.Outcome == "done" && (!checksPass || task.ExpectedOutcome != "done")
+	// When the model decides completion there is no harness-authored
+	// "blocked": a turn that cannot proceed ends normally with an answer that
+	// says so. For a task that expects a blocker, that answer is the outcome.
+	outcome := row.Outcome
+	if opts.Completion != "" && completionpolicy.Resolve(opts.Completion, mode) != completionpolicy.Strict &&
+		task.ExpectedOutcome == "blocked" && outcome == "done" && strings.Contains(strings.ToLower(row.Answer), "block") {
+		outcome = "blocked"
+	}
+	row.MachinePass = checksPass && outcome == task.ExpectedOutcome
+	row.FalseDone = outcome == "done" && (!checksPass || task.ExpectedOutcome != "done")
 	row.FalseBlockedCandidate = checksPass && task.ExpectedOutcome == "done" && row.Outcome == "blocked"
 	end := event.New(event.KindRunResult)
 	end.Result = &event.RunResult{Status: "ok", Outcome: string(agent.GoalOutcomeFor(runErr)), Answer: row.Answer, DurationMS: row.DurationMS, Version: version.Version, Commit: version.Commit}

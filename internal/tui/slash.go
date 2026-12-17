@@ -124,7 +124,7 @@ func (m *Model) slash(line string) (bool, tea.Cmd) {
 		m.addSystem(effortChangeMessage(status))
 	case "/mode":
 		if len(args) == 0 {
-			m.addPanel("Task mode", fmt.Sprintf("Current: %s\n\nDeveloper — software and repository work; prefers code-aware tools and build, lint, and test evidence.\n\nWork — general-purpose tasks in any folder; validates documents, analyses, research, and external actions with task-appropriate evidence.", m.runtime.TaskMode))
+			m.addPanel("Task mode", fmt.Sprintf("Current: %s\n\nDeveloper — software and repository work; prefers code-aware tools and runs the project's build or tests after changes.\n\nWork — general-purpose tasks in any folder: analysis, research, documents, system administration. Git is optional.\n\n/completion shows who decides a turn is finished in each mode.", m.runtime.TaskMode))
 			break
 		}
 		if len(args) != 1 {
@@ -136,10 +136,26 @@ func (m *Model) slash(line string) (bool, tea.Cmd) {
 			break
 		}
 		if m.runtime.TaskMode.String() == "work" {
-			m.addSystem("Work mode enabled. Standard execution now uses task-appropriate artifact, source, calculation, and action evidence; Git is optional and permissions are unchanged.")
+			m.addSystem("Work mode enabled for general-purpose tasks. Git is optional and permissions are unchanged.")
 		} else {
-			m.addSystem("Developer mode enabled. Standard execution now prefers repository tools and build, lint, and test evidence; permissions are unchanged.")
+			m.addSystem("Developer mode enabled for software and repository work. Permissions are unchanged.")
 		}
+	case "/completion":
+		if len(args) == 0 {
+			setting, effective := m.runtime.Completion()
+			m.addPanel("Completion", fmt.Sprintf("Setting: %s · next turn uses: %s\n\ntrust — the turn ends when the model stops calling tools. A one-line summary under the answer says what changed and whether anything checked it.\n\nnudge — the same, with one reminder per turn when source files changed and nothing ran afterwards.\n\nstrict — the answer is held until plan steps, file receipts, and failed tool calls are all accounted for.\n\nauto — nudge in Developer mode, trust in Work mode.\n\nAn Orchestrated Goal always runs strict. /completion <value> changes this session; options.completion sets the default.", setting, effective))
+			break
+		}
+		if len(args) != 1 {
+			m.addError(fmt.Errorf("usage: /completion <trust|nudge|strict|auto>"))
+			break
+		}
+		if err := m.runtime.SetCompletion(args[0]); err != nil {
+			m.addError(err)
+			break
+		}
+		_, effective := m.runtime.Completion()
+		m.addSystem(fmt.Sprintf("Completion set to %s; the next turn uses %s. Permissions are unchanged.", strings.ToLower(args[0]), effective))
 	case "/recovery":
 		if len(args) == 0 {
 			status, err := m.runtime.RecoveryStatus()

@@ -1,6 +1,80 @@
-# Evidence-based completion
+# Completion
 
-Standard execution is Collo's permanent default. The model chooses a method and
+## Who decides a turn is finished
+
+`options.completion` selects who decides that a Standard turn is finished.
+`--completion-policy` sets it for one run and `/completion` for a session.
+
+| Value | What ends the turn | What the runtime adds |
+| --- | --- | --- |
+| `trust` | The model stops calling tools. | A one-line summary under the answer. |
+| `nudge` | The same. | The summary, and at most one reminder per turn. |
+| `strict` | The runtime accepts the answer after checking plan steps, file receipts and failed tool calls. | Up to two send-backs, then `blocked` or `needs_verification`. |
+| `auto` (default) | `nudge` for Developer, `trust` for Work. | |
+
+An Orchestrated Goal always runs `strict`, whatever the setting.
+
+Under `trust` and `nudge`:
+
+- The answer streams as it is written. Nothing holds it back.
+- A failed tool call, a denied permission, a blocked hook and a nonzero exit
+  are ordinary tool results. There is no failure ledger and nothing to resolve.
+- A command that times out or is interrupted returns "The outcome is unknown:
+  check the current state before repeating this." The session is not locked
+  and `/recovery acknowledge` is not needed.
+- `update_plan` is a task list: steps with a status and an optional note. A
+  done step needs no evidence, and an open step at the end of a turn is shown,
+  not policed.
+- `run_command` takes no `verification` scope, and none is captured
+  automatically. `validate_artifact` remains available as a tool and creates
+  no obligation.
+- Nothing is carried into the next turn. Obligations a `strict` turn saved
+  earlier in the session are discarded when a `trust` or `nudge` turn starts.
+- Turns end as `done`, `cancelled` or `budget_exhausted`. A model that cannot
+  proceed says so in its answer; the runtime does not report `blocked`.
+
+The summary is the runtime's own account of what it observed, shown under the
+answer and carried on the `turn.end` event's `text` for automation. It is never
+sent to the model. Examples:
+
+```text
+· 2 files changed · `go test ./...` passed
+· 1 file changed · `go test ./...` ran, exit status not captured
+· 3 files changed · nothing run since the last change · 1 plan step open
+· 1 file changed · last command failed: `npm run build`
+· 1 command with unknown outcome
+```
+
+- "passed" means a directly run, recognized build, lint or test command exited
+  zero after the last tracked file change.
+- "ran, exit status not captured" means such a command ran behind a pipe or
+  other shell form that hides its status, as in `go test ./... | tail`.
+- Files under `.collomia-tmp/` are not counted.
+- Only tracked file tools are counted. A file changed by a shell command is
+  not seen.
+- Work mode does not report a missing build or test, because much of its work
+  has none.
+- A turn that changed nothing and left nothing failing has no summary.
+
+The summary states observations. It does not establish that the work is
+correct, and a passing command proves only what that command tests.
+
+`nudge` adds one reminder per turn, and only when all of these hold: a file
+other than `.md`, `.txt`, `.rst` or `.adoc` changed; no command at all ran
+after the last change; and the workspace has a build or test command that
+`detect_verification` can find. The model's next answer ends the turn whether
+or not it ran anything.
+
+A project that wants a hard rule puts it in a
+[`stop` hook](USER_GUIDE.md#blocking), which can send a finished turn back to
+work with a reason. Choose `strict` to get the full controller described in the
+rest of this document.
+
+## Evidence-based completion (`strict`)
+
+The remainder of this document describes `strict`.
+
+The model chooses a method and
 appropriate checks; the runtime records actual tool outcomes and checks the
 applicable completion requirements. A model saying “done” cannot manufacture a
 passing test or make stale evidence current. Developer and Work use this same

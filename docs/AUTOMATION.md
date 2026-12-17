@@ -70,7 +70,7 @@ applicable public subset; rows below identify internal or TUI-only events:
 
 | Kind | Payload | Meaning |
 |---|---|---|
-| `turn.start`, `turn.end` | — | Agent-turn boundaries. |
+| `turn.start`, `turn.end` | `text` on `turn.end` (optional) | Agent-turn boundaries. Under the `trust` and `nudge` completion policies, `turn.end.text` is the runtime's one-line summary of the turn, such as ``2 files changed · `go test ./...` passed``. It is absent when there is nothing to report and under `strict`. Treat it as display text, not as a contract to parse. |
 | `text.delta` | `text` | Incremental visible answer text. |
 | `reasoning.delta` | `text` | Provider-exposed reasoning text, when supported. |
 | `tool.call.delta` | `tool_call` | Incomplete provider tool-call fragments; never execute these directly. |
@@ -207,7 +207,11 @@ readability):
 `needs_verification`, and `budget_exhausted` pair with `error`. Use `outcome`
 to distinguish unfinished work, apparently complete work still missing
 accepted proof, and work stopped by its configured iteration, token, or cost
-ceiling. Unexpected provider/runtime failures report `blocked` at the goal
+ceiling. `needs_verification`, and `blocked` for a turn the model ended itself,
+are produced only by the `strict` completion policy and by an Orchestrated
+Goal. Under the default policies the model decides when a turn is finished, so
+such a turn reports `done` and says in its answer what it could not do; pass
+`--completion-policy strict` when automation depends on the runtime's verdict. Unexpected provider/runtime failures report `blocked` at the goal
 level while `failure.kind` preserves the specific cause.
 
 `usage` fields:

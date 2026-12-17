@@ -60,6 +60,8 @@ func enumFor(key fieldKey) []string {
 		return AgentAvailabilities()
 	case fieldKey{"Options", "agent_integration"}:
 		return AgentIntegrationModes()
+	case fieldKey{"Options", "completion"}:
+		return CompletionModes()
 	case fieldKey{"Options", "notifications"}:
 		return NotificationModes()
 	case fieldKey{"MCPServer", "transport"}:
@@ -294,6 +296,7 @@ var fieldDescriptions = map[fieldKey]string{
 	{"Options", "orchestration_max_active_wall_seconds"}: "Active execution seconds one approved Orchestrated Goal may use before pausing for the user. Zero uses 1800.",
 	{"Options", "delegate_provider_concurrency"}:         "Tighter concurrency limit for named providers. Providers omitted here inherit the session-wide limit.",
 	{"Options", "agent_integration"}:                     "Who may publish retained delegated-worktree changes into the parent workspace: manual exposes only /agents apply, reviewed additionally gives the primary agent bounded inspect and apply tools.",
+	{"Options", "completion"}:                            "Who decides that a Standard turn is finished. trust ends the turn when the model stops calling tools and shows a one-line summary of what was and was not checked. nudge adds one reminder per turn when source files changed and nothing ran afterwards. strict holds the answer until plan steps, file receipts and failed tool calls are all accounted for. auto uses nudge for Developer and trust for Work.",
 	{"Options", "disabled_tools"}:                        "Built-in tools removed from the model's catalog entirely.",
 	{"Options", "transcript_directory"}:                  "Where /transcript writes. Defaults to the workspace.",
 	{"Options", "theme"}:                                 "TUI colour theme. NO_COLOR selects the plain theme whatever this says.",

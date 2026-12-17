@@ -915,6 +915,13 @@ func (m *Model) handleEvent(e runtimeevent.Event) {
 		} else {
 			m.blocks = append(m.blocks, block{role: "system", content: e.Text})
 		}
+	case runtimeevent.KindTurnEnd:
+		// The runtime's one-line account of a finished turn: what changed and
+		// whether anything checked it. It is an observation for the reader,
+		// shown under the answer, and was never sent to the model.
+		if strings.TrimSpace(e.Text) != "" {
+			m.blocks = append(m.blocks, block{role: "system", content: "· " + e.Text})
+		}
 	}
 	if m.transcript != nil {
 		atBottom := m.transcript.viewport.AtBottom()
@@ -1286,6 +1293,11 @@ func (m *Model) sessionSections(width int) string {
 	}
 	b.WriteString(kv("provider", providerName+"/"+model) + "\n")
 	b.WriteString(kv("task mode", m.runtime.TaskMode.String()) + "\n")
+	if setting, effective := m.runtime.Completion(); setting == effective {
+		b.WriteString(kv("completion", effective) + "\n")
+	} else {
+		b.WriteString(kv("completion", effective+" ("+setting+")") + "\n")
+	}
 	b.WriteString(kv("agent", activeProfile) + "\n")
 	b.WriteString(kv("reasoning", reasoningEffort) + "\n")
 	b.WriteString(kv("autonomy", m.runtime.Permissions.Mode()) + "\n")

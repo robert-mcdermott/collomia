@@ -130,6 +130,7 @@ func FromEvent(e event.Event) (Item, bool) {
 		item.Category, item.Status, item.Title = CategoryTurn, StatusActive, turnTitle("Turn started", e.Turn)
 	case event.KindTurnEnd:
 		item.Category, item.Status, item.Title = CategoryTurn, StatusSuccess, turnTitle("Turn completed", e.Turn)
+		item.Detail = e.Text
 	case event.KindToolStart:
 		if e.Tool == nil {
 			return Item{}, false

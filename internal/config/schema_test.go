@@ -105,6 +105,7 @@ func TestSchemaEnumsAreTheValidatorsOwnVocabularies(t *testing.T) {
 		"AgentAvailabilities":   AgentAvailabilities(),
 		"ReasoningEfforts":      ReasoningEfforts(),
 		"AgentIntegrationModes": AgentIntegrationModes(),
+		"CompletionModes":       CompletionModes(),
 		"NotificationModes":     NotificationModes(),
 		"MCPTransports":         MCPTransports(),
 		"PresetNames":           PresetNames(),

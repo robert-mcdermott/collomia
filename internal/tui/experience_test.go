@@ -84,13 +84,38 @@ func TestModeCommandSwitchesAndExplainsTaskProfile(t *testing.T) {
 	if m.runtime.TaskMode.String() != "work" || m.runtime.Agent.TaskMode().String() != "work" || m.runtime.Session.Meta.TaskMode != "work" {
 		t.Fatalf("live=%q agent=%q persisted=%q", m.runtime.TaskMode, m.runtime.Agent.TaskMode(), m.runtime.Session.Meta.TaskMode)
 	}
-	if got := m.blocks[len(m.blocks)-1].content; !strings.Contains(got, "task-appropriate") || !strings.Contains(got, "permissions are unchanged") {
+	if got := m.blocks[len(m.blocks)-1].content; !strings.Contains(got, "general-purpose") || !strings.Contains(got, "permissions are unchanged") {
 		t.Fatalf("switch notice=%q", got)
 	}
 	(&m).slash("/mode")
 	last := m.blocks[len(m.blocks)-1]
 	if last.role != "panel" || last.title != "Task mode" || !strings.Contains(last.content, "Developer") || !strings.Contains(last.content, "Work") {
 		t.Fatalf("mode panel=%+v", last)
+	}
+}
+
+func TestCompletionCommandShowsAndChangesThePolicy(t *testing.T) {
+	m := newTestModel(t)
+	(&m).slash("/completion")
+	last := m.blocks[len(m.blocks)-1]
+	if last.role != "panel" || last.title != "Completion" || !strings.Contains(last.content, "trust") || !strings.Contains(last.content, "strict") {
+		t.Fatalf("completion panel=%+v", last)
+	}
+	(&m).slash("/completion strict")
+	if setting, effective := m.runtime.Completion(); setting != "strict" || effective != "strict" {
+		t.Fatalf("setting=%q effective=%q", setting, effective)
+	}
+	if got := m.blocks[len(m.blocks)-1].content; !strings.Contains(got, "strict") || !strings.Contains(got, "Permissions are unchanged") {
+		t.Fatalf("notice=%q", got)
+	}
+	(&m).slash("/completion auto")
+	(&m).slash("/mode work")
+	if setting, effective := m.runtime.Completion(); setting != "auto" || effective != "trust" {
+		t.Fatalf("auto in Work: setting=%q effective=%q", setting, effective)
+	}
+	(&m).slash("/completion sideways")
+	if got := m.blocks[len(m.blocks)-1]; got.role != "error" || !strings.Contains(got.content, "unknown completion policy") {
+		t.Fatalf("bad value was accepted: %+v", got)
 	}
 }
 

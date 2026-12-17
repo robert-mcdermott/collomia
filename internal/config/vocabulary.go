@@ -68,6 +68,10 @@ func ReasoningEfforts() []string { return slices.Clone(reasoningEfforts) }
 // changes into the parent workspace.
 func AgentIntegrationModes() []string { return slices.Clone(agentIntegrationModes) }
 
+// CompletionModes decide who judges that a Standard turn is finished. auto
+// picks the task profile's default: nudge for Developer, trust for Work.
+func CompletionModes() []string { return slices.Clone(completionModes) }
+
 // NotificationModes are the TUI attention settings.
 func NotificationModes() []string { return slices.Clone(notificationModes) }
 
@@ -86,6 +90,7 @@ var (
 	agentAvailabilities   = []string{"delegate", "primary", "both"}
 	reasoningEfforts      = []string{"none", "minimal", "low", "medium", "high", "xhigh", "max"}
 	agentIntegrationModes = []string{"manual", "reviewed"}
+	completionModes       = []string{"auto", "trust", "nudge", "strict"}
 	notificationModes     = []string{"on", "bell", "off"}
 	mcpTransports         = []string{"stdio", "http", "streamable-http"}
 

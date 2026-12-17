@@ -392,9 +392,10 @@ type AgentPermissions struct {
 }
 
 // Hook is one lifecycle-hook command. The event it observes is the key of
-// Config.Hooks. Gating events (user_prompt, tool_start) may block the action
-// by exiting 2 or printing {"decision":"block"}; hooks can only tighten —
-// they never bypass the permission engine or sandbox.
+// Config.Hooks. Gating events (user_prompt, tool_start, stop) may block the
+// action by exiting 2 or printing {"decision":"block"}; hooks can only
+// tighten — they never bypass the permission engine or sandbox. A blocking
+// stop hook sends a finished turn back to work with its reason.
 type Hook struct {
 	// Command and Args form the argv; no shell is involved.
 	Command string   `json:"command"`
@@ -428,6 +429,13 @@ type Options struct {
 	// /agents apply; "reviewed" additionally gives the primary agent bounded
 	// inspect/apply tools backed by the same guarded integration path.
 	AgentIntegration string `json:"agent_integration,omitempty"`
+	// Completion decides who judges that a Standard turn is finished. "trust"
+	// ends the turn when the model stops calling tools. "nudge" is the same
+	// with one reminder per turn when source files changed and nothing ran
+	// afterwards. "strict" holds the answer until plan steps, file receipts
+	// and failed tool calls are all accounted for. "auto" (the default) uses
+	// nudge for the Developer profile and trust for Work.
+	Completion string `json:"completion,omitempty"`
 	// The four orchestration bounds below size the whole-graph execution
 	// envelope of an approved Orchestrated Goal. Each is a speed bump rather
 	// than a wall: reaching one stops the graph and asks the user, who can
@@ -511,6 +519,7 @@ func Defaults() Config {
 			MaxTurnIterations:  256,
 			MaxToolOutputBytes: 64 * 1024,
 			AgentIntegration:   "manual",
+			Completion:         "auto",
 			AlternateScreen:    true,
 			Mouse:              true,
 			DimBackground:      true,
@@ -969,6 +978,10 @@ func (c *Config) normalizeWithOptions(skipEnvironmentExpansion bool) {
 		c.Options.AgentIntegration = "manual"
 	}
 	c.Options.AgentIntegration = strings.ToLower(strings.TrimSpace(c.Options.AgentIntegration))
+	if c.Options.Completion == "" {
+		c.Options.Completion = "auto"
+	}
+	c.Options.Completion = strings.ToLower(strings.TrimSpace(c.Options.Completion))
 	if c.Options.Keybindings == nil {
 		c.Options.Keybindings = DefaultKeybindings()
 	}
@@ -1380,6 +1393,7 @@ func (c Config) ValidateFields() []FieldError {
 	}
 	errs = appendEnumErrors(errs,
 		enumField{field: "options.agent_integration", value: c.Options.AgentIntegration, allowed: AgentIntegrationModes(), optional: true},
+		enumField{field: "options.completion", value: c.Options.Completion, allowed: CompletionModes(), optional: true},
 		enumField{field: "options.notifications", value: c.Options.Notifications, allowed: NotificationModes(), optional: true, fold: true},
 	)
 	if c.Options.Editor.Command == "" && len(c.Options.Editor.Args) > 0 {

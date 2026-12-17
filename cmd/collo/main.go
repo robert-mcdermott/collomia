@@ -15,6 +15,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/robert-mcdermott/collomia/internal/agent"
 	"github.com/robert-mcdermott/collomia/internal/app"
+	"github.com/robert-mcdermott/collomia/internal/completionpolicy"
 	appconfig "github.com/robert-mcdermott/collomia/internal/config"
 	"github.com/robert-mcdermott/collomia/internal/event"
 	"github.com/robert-mcdermott/collomia/internal/failureid"
@@ -107,6 +108,7 @@ func exitCode(err error) int {
 
 type options struct {
 	command, cwd, provider, model, agent, autonomy, taskMode string
+	completionPolicy                                         string
 	output                                                   string
 	resume                                                   string
 	mcpURL                                                   string
@@ -307,7 +309,7 @@ func run(args []string) error {
 		}
 	}
 	broker := tui.NewApprovalBroker()
-	runtime, err := app.New(ctx, app.Options{Workspace: opts.cwd, Provider: opts.provider, Model: opts.model, ProviderCredential: setupCredential, Agent: opts.agent, Autonomy: opts.autonomy, TaskMode: opts.taskMode, MaxIterations: opts.maxIterations, MaxTurnIterations: opts.maxTurns, Plan: opts.plan, Debug: opts.debug, Resume: opts.resume, Continue: opts.cont, Approver: broker.Approve, Asker: func(ctx context.Context, question string, options []string) (string, error) {
+	runtime, err := app.New(ctx, app.Options{Workspace: opts.cwd, Provider: opts.provider, Model: opts.model, ProviderCredential: setupCredential, Agent: opts.agent, Autonomy: opts.autonomy, TaskMode: opts.taskMode, Completion: opts.completionPolicy, MaxIterations: opts.maxIterations, MaxTurnIterations: opts.maxTurns, Plan: opts.plan, Debug: opts.debug, Resume: opts.resume, Continue: opts.cont, Approver: broker.Approve, Asker: func(ctx context.Context, question string, options []string) (string, error) {
 		return broker.Ask(ctx, tui.Question{Text: question, Options: options})
 	}})
 	if err != nil {
@@ -459,7 +461,7 @@ func runNonInteractive(ctx context.Context, opts options) (runErr error) {
 	}
 
 	var err error
-	runtime, err = app.New(ctx, app.Options{Workspace: opts.cwd, Provider: opts.provider, Model: opts.model, Agent: opts.agent, Autonomy: opts.autonomy, TaskMode: opts.taskMode, MaxIterations: opts.maxIterations, MaxTurnIterations: opts.maxTurns, Plan: opts.plan, Debug: opts.debug, Ephemeral: opts.ephemeral, Resume: opts.resume, Continue: opts.cont})
+	runtime, err = app.New(ctx, app.Options{Workspace: opts.cwd, Provider: opts.provider, Model: opts.model, Agent: opts.agent, Autonomy: opts.autonomy, TaskMode: opts.taskMode, Completion: opts.completionPolicy, MaxIterations: opts.maxIterations, MaxTurnIterations: opts.maxTurns, Plan: opts.plan, Debug: opts.debug, Ephemeral: opts.ephemeral, Resume: opts.resume, Continue: opts.cont})
 	if err != nil {
 		return classifyCommandError(err)
 	}
@@ -496,6 +498,12 @@ func runNonInteractive(ctx context.Context, opts options) (runErr error) {
 		case event.KindToolResult:
 			if e.Tool != nil && e.Tool.IsError {
 				fmt.Fprintf(os.Stderr, "  ✗ %s failed\n", e.Tool.Name)
+			}
+		case event.KindTurnEnd:
+			// The runtime's own account of the turn, kept off stdout so a
+			// script that captures the answer gets only the answer.
+			if e.Text != "" {
+				fmt.Fprintf(os.Stderr, "\n· %s\n", e.Text)
 			}
 		}
 	})
@@ -821,7 +829,9 @@ func parse(args []string) (options, error) {
 			opts.taskMode = strings.TrimPrefix(arg, "--mode=")
 		case strings.HasPrefix(arg, "--autonomy="):
 			opts.autonomy = strings.TrimPrefix(arg, "--autonomy=")
-		case arg == "--cwd" || arg == "--provider" || arg == "--model" || arg == "--agent" || arg == "--autonomy" || arg == "--mode":
+		case strings.HasPrefix(arg, "--completion-policy="):
+			opts.completionPolicy = strings.TrimPrefix(arg, "--completion-policy=")
+		case arg == "--cwd" || arg == "--provider" || arg == "--model" || arg == "--agent" || arg == "--autonomy" || arg == "--mode" || arg == "--completion-policy":
 			if i+1 >= len(args) {
 				return opts, fmt.Errorf("%s requires a value", arg)
 			}
@@ -838,6 +848,8 @@ func parse(args []string) (options, error) {
 				opts.agent = value
 			case "--mode":
 				opts.taskMode = value
+			case "--completion-policy":
+				opts.completionPolicy = value
 			case "--autonomy":
 				opts.autonomy = value
 			}
@@ -851,6 +863,9 @@ func parse(args []string) (options, error) {
 		return opts, fmt.Errorf("--web is only available for the interactive TUI")
 	}
 	if _, err := taskmode.Parse(opts.taskMode); err != nil {
+		return opts, err
+	}
+	if _, err := completionpolicy.Parse(opts.completionPolicy); err != nil {
 		return opts, err
 	}
 	if !opts.web && (opts.webPortSet || opts.noOpen) {
@@ -899,6 +914,9 @@ func tuiChildArgs(opts options) []string {
 	}
 	if opts.taskMode != "" {
 		args = append(args, "--mode", opts.taskMode)
+	}
+	if opts.completionPolicy != "" {
+		args = append(args, "--completion-policy", opts.completionPolicy)
 	}
 	if opts.plan {
 		args = append(args, "--plan")
@@ -964,6 +982,7 @@ Flags:
   --model <id>                         model or deployment ID
   --agent <name>                       named primary agent profile
   --mode developer|work                task profile (default: developer; persisted per session)
+  --completion-policy trust|nudge|strict|auto  who decides a turn is finished (default: auto = nudge for developer, trust for work)
   --max-turns N                      Standard provider cycles per user turn (default 256)
   --max-no-progress N                 consecutive cycles without novel progress (default 24)
   --autonomy ask|workspace|autopilot   permission policy

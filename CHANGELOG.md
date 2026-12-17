@@ -5,6 +5,57 @@ reconstructing them after the fact would produce a plausible account rather than
 an accurate one; their history is in the Git log and in
 [docs/ROADMAP_HISTORY.md](docs/ROADMAP_HISTORY.md).
 
+## Unreleased
+
+The model now decides when a turn is finished. This is the first wave of the
+[autonomy plan](docs/AUTONOMY_PLAN.md).
+
+### Changed
+
+- **A turn ends when the model stops calling tools.** The completion
+  controller that held each answer and sent the model back to repair plan
+  steps, file receipts and failed tool calls is no longer the default. It
+  remains available as `options.completion: "strict"`, and an Orchestrated
+  Goal still always uses it.
+  - `trust` (the Work default) adds nothing to the turn.
+  - `nudge` (the Developer default) adds at most one reminder, when source
+    files changed, nothing ran afterwards, and the project has a build or test
+    to run.
+  - `--completion-policy` sets it for a run and `/completion` for a session.
+- **Answers stream as they are written.** They were held until the controller
+  accepted them.
+- **A failed tool call is a tool result.** Failures, permission denials and
+  hook blocks are no longer debts to be resolved through
+  `update_plan.resolved_failures`.
+- **A timed-out command no longer locks the session.** It returns "The outcome
+  is unknown: check the current state before repeating this." and work
+  continues. `/recovery acknowledge` is only needed under `strict`.
+- **The plan is a task list.** Outside `strict`, a done step needs no evidence,
+  steps need no dependency order, and a goal is optional.
+- **The prompt is under half the size.** Outside `strict` the system prompt is
+  3 KB instead of 7 to 8 KB, and the `run_command` and `update_plan`
+  descriptions no longer teach the evidence protocol.
+
+### Added
+
+- **A one-line summary under each answer** says what the runtime observed:
+  files changed, and whether a build or test passed, ran, failed or was not
+  run afterwards. It is on the `turn.end` event's `text` for automation and is
+  never sent to the model.
+- **A `stop` hook can send a finished turn back to work.** Exit `2` with a
+  reason, as for `tool_start`. One turn can be sent back at most three times.
+- `collo eval run --completion-policy` records which policy a scorecard used.
+  Scorecards that differ only in this can still be compared.
+
+### Upgrade notes
+
+- To keep the previous behavior, set `"options": {"completion": "strict"}`.
+- A `stop` hook that exits `2` used to be reported as a failed hook and
+  ignored. It now continues the turn with the hook's output as feedback.
+- Headless consumers: outside `strict`, `run.result.outcome` is no longer
+  `blocked` or `needs_verification` for a turn the model ended itself, and
+  `text.delta` events for the answer now precede that response's `usage` event.
+
 ## v0.6.0
 
 This release makes provider and model configuration something you do inside

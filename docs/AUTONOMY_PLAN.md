@@ -1,9 +1,19 @@
 # Autonomy plan — a faster, freer Collomia
 
-**Status:** proposal, 2026-12-17. Nothing here is implemented or accepted.
-It does not change the [roadmap](../ROADMAP.md), the
-[improvement plan](IMPROVEMENT_PLAN.md) or the
-[orchestration strategy](ORCHESTRATION_STRATEGY.md) until you accept it.
+**Status:** accepted 2026-12-17; work is on branch `wave41-autonomy`.
+
+| Wave | State |
+| --- | --- |
+| A — the model decides when it is done | Implemented, measured ([results](#wave-a-as-built-and-measured)). Awaiting your testing. |
+| B — the sandbox is the permission boundary | Not started |
+| C — Work as a general-purpose agent | Not started |
+| D — speed | Not started (the shorter prompt and streamed answer landed with A) |
+| E — long tasks without supervision | Not started |
+| G — controls you can click | Not started |
+| F — measure, then delete | Baseline recorded; deletion not started |
+
+The [orchestration strategy](ORCHESTRATION_STRATEGY.md) is unchanged: an
+Orchestrated Goal still always runs the strict controller.
 
 **Reviewed:** `main` at `6b68986` (v0.6.0), the roadmap, improvement plan,
 completion and Work-mode contracts, the agent loop, completion controller,
@@ -248,7 +258,7 @@ has all four. The aim is Astrum's loop on Collomia's safety net.
 
 ## The plan
 
-Six waves. Each is independently shippable and has a user-testing gate, in the
+Seven waves. Each is independently shippable and has a user-testing gate, in the
 style of the improvement plan. Waves A and B carry most of the benefit.
 
 ### Wave A — the model decides when it is done
@@ -305,6 +315,69 @@ checked. Today that is caught by the controller at the price shown in the
 table above. After this wave it is caught by the footer and by you, and by
 `strict` or a stop hook where it matters. Wave F measures whether false
 "done" rises and by how much.
+
+#### Wave A as built and measured
+
+What shipped matches the list above, with these differences:
+
+- The flag is `--completion-policy`, not `--strict`. `collo completion` is the
+  shell-completion command and `--strict` already means something else on
+  other subcommands.
+- `auto` is a fourth value and the default. It resolves to `nudge` or `trust`
+  from the task profile each turn, so `/mode work` changes both together.
+- The reminder in `nudge` is narrower than planned. It fires only when a
+  non-documentation file changed, nothing at all ran afterwards, and the
+  project has a build or test command that can be detected. Otherwise it
+  would cost a round trip to say something the model cannot act on.
+- The footer names what it can prove. A test run behind a pipe is reported as
+  "ran, exit status not captured", not as passed and not as missing.
+- A `stop` hook can send one turn back at most three times.
+- Embedders that construct an agent without a completion setting keep
+  `strict`. The application, the CLI and the evaluation runner pass `auto`.
+
+Not done in this wave: the Kanban30 rerun and the three Work acceptance tasks
+named in the gate. They need your hands and are the user-testing step.
+
+Measured with `collo eval` on the 12-task balanced suite,
+`deepseek-v4.1-flash:cloud`, same limits before and after. "Before" is v0.6.0.
+
+| | Tight budget, 3 trials (40k tokens per task) | | Roomy budget, 2 trials (120k tokens per task) | |
+| --- | ---: | ---: | ---: | ---: |
+| | Before | After | Before | After |
+| Machine-check passes | 8 of 36 | 29 of 36 | 18 of 24 | 22 of 24 |
+| Ran out of token budget | 28 | 6 | 3 | 0 |
+| Harness send-backs | 6 | 0 | 13 | 0 |
+| Total tokens | 1.23 M | 0.90 M | 1.73 M | 0.58 M |
+| Tokens per passing task | 154 k | 31 k | 96 k | 26 k |
+| Input tokens per request | 5,672 | 3,579 | 6,941 | 3,619 |
+| Agent time per task | 11.9 s | 9.8 s | 25.0 s | 9.5 s |
+| Done, but a machine check failed | 0 | 1 | 3 | 2 |
+
+- The tight-budget row is the more telling one. At v0.6.0 the fixed prompt
+  and tool text used most of a 40,000-token allowance before the work was
+  done, so 28 of 36 trials ran out. That is the overhead a small or local
+  model pays on every task.
+- False "done" did not rise. It is 3 of 60 before and 3 of 60 after, on a
+  sample too small to say more than that.
+- All three false-done results after the change are `work_deliverable`. That
+  task asks for the strict protocol by name (`update_plan.artifacts`) and
+  checks that a file contains exactly `AFTER`; the model wrote more than that
+  word. Treat it as a task to rewrite in Wave F, not as evidence either way.
+- `work_totals` still runs out of the tight budget three times out of three.
+  It passes with the roomy one. Wave D's smaller tool surface is the fix.
+- Two trials per task is a small sample and the model is not deterministic.
+  The direction is clear; the exact figures are not.
+
+Scorecards are in `.cache/eval/` (ignored by Git): `baseline-v0.6.0`,
+`baseline-v0.6.0-roomy`, `waveA-tight`, `waveA-roomy`. Reproduce a comparison
+with `collo eval compare .cache/eval/baseline-v0.6.0-roomy .cache/eval/waveA-roomy`.
+
+Two live runs outside the suite, same model:
+
+- Work: "work out revenue per region from `sales.csv` and write a summary".
+  Finished in 23 s with correct figures and no harness notice.
+- Developer: "the Clamp test is failing, find the bug and fix it". Finished
+  in 17 s, fixed, with the tests rerun by the model unprompted.
 
 ### Wave B — the sandbox is the permission boundary
 
@@ -457,13 +530,45 @@ completion in `autopilot` with a goal condition, across at least one
 compaction, with no manual intervention other than answering genuine
 questions.
 
+### Wave G — controls you can click
+
+*Requested 2026-12-17. Independent of the other waves; it touches only the
+TUI.*
+
+The mouse can scroll and select a tab today
+([mouse.go:17](../internal/tui/mouse.go#L17)). Everything else is a slash
+command the user has to remember: `/model`, `/autonomy`, `/effort`, `/mode`,
+`/plan`, `/limits`.
+
+- Make each segment of the status bar a click target: model, autonomy,
+  reasoning effort, task profile, plan/execute, and the new completion
+  setting. A click opens a small menu of the valid choices with the current
+  one marked; a second click or Enter applies it; Esc closes it.
+- Use the same menu from the keyboard, so one picker serves both: the slash
+  command with no argument opens it.
+- Show only what applies. Effort appears for models that support it and
+  lists that model's levels (`ResolveEffortSupport` already knows them).
+- Wheel-click or right-click on a status segment does nothing; destructive or
+  security settings (sandbox, credential protection) stay out of the bar.
+- Keep it honest for terminals without mouse reporting and for
+  `options.mouse: false`: every control stays reachable by its slash command.
+
+**Gate:** with a mouse only, switch model, autonomy, effort, profile and
+completion setting mid-session and see each take effect on the next turn;
+golden screens updated on all three platforms.
+
 ### Wave F — measure, then delete
 
 - Before Wave A, record a baseline with `collo eval` on the balanced 12-task
   suite and the five Work tasks, three trials each, on
   `deepseek-v4.1-flash:cloud`: accepted outcomes, false done, false blocked,
   send-backs and permission prompts per turn, provider calls and wall time
-  per accepted task. Repeat after each wave.
+  per accepted task. Repeat after each wave. **Done for Wave A**; the numbers
+  are [above](#wave-a-as-built-and-measured).
+- Rewrite `work_deliverable` so that it tests the outcome, not the strict
+  protocol, and add tasks that need more than one project folder once Wave C
+  lands. The suite digest changes when this happens, so it starts a new
+  baseline.
 - After two releases in which `strict` is not the default: delete what only
   `strict` uses if you are not using it. That is most of
   `internal/agent/completion.go`, `recovery.go`, `artifacts.go`,
@@ -488,6 +593,11 @@ questions.
 
 ## Decisions this needs from you
 
+Decisions 1, 2 and 5 were taken as accepted, with the recommended options,
+when you asked for work to begin on 2026-12-17. Decision 2 is one config value
+if you would rather have `trust` for both profiles. Decisions 3 and 4 are
+still open and are needed before waves B and C.
+
 1. **Reverse the "evidence-gated completion" decision for the default path.**
    The roadmap records it as a completed wave and the guiding principle is
    "safe and recoverable before more autonomous". This plan says that
@@ -500,4 +610,5 @@ questions.
 4. **Work's reach.** Reads anywhere except credential stores by default, or
    keep Work confined to its folder and ask for each outside read.
 5. **Order.** Recommended: F-baseline, A, B, C, D, E. A and B are a few days
-   each and remove most of what you described.
+   each and remove most of what you described. G is independent and can be
+   done at any point.

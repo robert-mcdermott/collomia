@@ -1443,6 +1443,7 @@ with the brackets removed: `http://[2001:db8::1]/x` declares `2001:db8::1`.
 | `delegate_max_concurrency` | Session-wide delegated-task limit, `1`–`6`; defaults to `4`. It applies across simultaneous `delegate` calls. |
 | `delegate_provider_concurrency` | Optional map of provider name to a tighter `1`–`6` task limit. Omitted providers use the global limit. |
 | `agent_integration` | `manual` (default) keeps publication behind `/agents apply`; `reviewed` additionally gives the primary freshness-bound inspect, child-worktree verification, candidate comparison, and selective publication tools. Verification still uses ordinary command policy and never authorizes publication. |
+| `completion` | Who decides that a Standard turn is finished. `trust` ends the turn when the model stops calling tools and shows a one-line summary of what changed and whether anything checked it. `nudge` adds one reminder per turn when source files changed and nothing ran afterwards. `strict` holds the answer until plan steps, file receipts and failed tool calls are accounted for. `auto` (default) uses `nudge` for Developer and `trust` for Work. Override with `--completion-policy` or `/completion`. |
 | `orchestration_max_iterations` | Provider iterations one approved Orchestrated Goal may use before it stops and asks you; defaults to `96`, and `0` keeps that default. Reaching it is a speed bump, not a failure: accepted nodes and retained candidates are kept and `/orchestrate extend` grants another envelope of the same size. |
 | `orchestration_max_tokens` | Charged tokens one approved Orchestrated Goal may use before it stops and asks you; defaults to `1000000`, and `0` keeps that default. Charged means new input plus output — prompt tokens the provider served from its cache are reported in `/orchestrate status` but not charged. |
 | `orchestration_max_cost_usd` | Estimated spend one approved Orchestrated Goal may reach before it stops and asks you; defaults to `5`, and `0` keeps that default. It is enforced only when the selected provider has complete pricing, and is an estimate rather than a billing guarantee. |
@@ -3106,6 +3107,7 @@ configuration are merged. See [Terminal behavior and keybindings](#terminal-beha
 | `/model [provider[/model]]` | Pick or switch the provider/model. A bare provider selects its configured model. |
 | `/agent [name]` | Pick or switch a primary profile. `default` restores the ordinary primary; context and cumulative accounting are preserved. |
 | `/mode [developer\|work]` | Show or switch the task profile. The choice is persisted with the session and changes neither provider nor permissions. |
+| `/completion [trust\|nudge\|strict\|auto]` | Show or set who decides that a turn is finished, for this session. See [Who decides a turn is finished](COMPLETION.md#who-decides-a-turn-is-finished). |
 | `/providers [name\|save-ceiling]` (alias `/setup`) | Run provider setup inside the session. Add a provider, or open a configured one's menu to re-verify, make it the default, switch or add a model, edit its connection, temperature, or headers, rename it, or remove it. Changes are saved to your user configuration and applied to this session from the next turn, without a restart. `save-ceiling` saves an output ceiling a provider stated when it rejected `max_tokens`. Unavailable while a turn is running. |
 | `/effort [level\|default\|reset]` | Show the reasoning effort the next request carries, which setting decided it, and the levels the model accepts; or change it for the rest of this session. `default` sends no effort, `reset` returns to configuration. A level the model is known not to accept is refused. Never written to configuration. See [Reasoning effort](#reasoning-effort). |
 | `/models` | Inspect configured provider defaults, capabilities, constraints, and live catalog availability. |
@@ -4458,6 +4460,7 @@ Common flags:
 --model <id>                         model/deployment override
 --agent <name>                       named primary-agent profile
 --mode developer|work               task profile; default developer, persisted per session
+--completion-policy trust|nudge|strict|auto  who decides a turn is finished; default auto
 --autonomy ask|workspace|autopilot   permission policy override
 --autopilot                          shorthand for autopilot
 --workspace                          shorthand for workspace mode
@@ -4535,6 +4538,11 @@ ordinary truncation marker. In either case, omitted output is not evidence
 that an unseen operation succeeded—narrow the request or inspect the reference.
 
 ### Evidence-gated completion
+
+This section describes `options.completion: "strict"`. By default the model
+decides when a turn is finished (`trust` for Work, `nudge` for Developer) and
+none of the gating below applies; see
+[Who decides a turn is finished](COMPLETION.md#who-decides-a-turn-is-finished).
 
 `update_plan` progress updates merge by step ID. Omitted steps, acceptance
 criteria and other fields remain in the plan; existing steps may supply just
@@ -5635,7 +5643,7 @@ audit/metrics system, notify another process, or block selected prompts/tools.
 | `compaction` | After active context is summarized | replaced-message count |
 | `subagent_start` | Before a delegated task | name as subject; task/write/profile, normalized write scopes, and budgets in detail |
 | `subagent_end` | After a delegated task | name, changed paths, normalized write scopes, any scope violations, usage, and terminal state |
-| `stop` | A turn completes normally | iteration count |
+| `stop` | A turn is about to complete normally | iteration count, outcome, and how many times this turn was already sent back; can send the turn back |
 | `session_end` | Runtime closes | session ID |
 
 Every hook receives one compact JSON object on stdin:
@@ -5663,7 +5671,7 @@ script when shell composition is intentional. Hook stdout/stderr is capped at
 
 ### Blocking
 
-Only `user_prompt` and `tool_start` are gating events. A matching hook blocks by:
+`user_prompt`, `tool_start` and `stop` are gating events. A matching hook blocks by:
 
 - Exiting with status `2`; its stdout (or stderr if stdout is empty) is the
   reason.
@@ -5675,6 +5683,21 @@ permission denial, bypass an approval, or weaken a sandbox. A timeout, missing
 executable, unreadable response, or non-block failure becomes a logged warning
 and does not brick the session; the ordinary permission boundary remains.
 Block-shaped output on observational events has no control effect.
+
+A `stop` hook that blocks does not fail the turn. Its reason is given to the
+model as feedback and the turn continues, so a project can say "do not finish
+until `make test` passes" without that rule living in every task:
+
+```json
+"hooks": {
+  "stop": [{ "command": "./scripts/require-tests.sh", "timeout_seconds": 120 }]
+}
+```
+
+The script exits `0` to let the turn end, or exits `2` and prints what is
+missing. One turn can be sent back at most three times; after that it ends
+normally. The payload's `detail.continuation` counts the times so far. A hook
+that observes `stop` and never blocks behaves as before.
 
 Hook programs are not run through `run_command`, `command_env`, or the OS
 sandbox. They are trusted code. Keep them in global config or a reviewed,

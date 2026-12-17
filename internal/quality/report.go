@@ -14,6 +14,9 @@ func cell(value string) string {
 func Report(result Result) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Collo quality scorecard\n\nSuite: `%s` · build: `%s` (`%s`) · model: `%s/%s`\n\nState: **%s**. Recorded %d of %d scheduled trials.\n", cell(result.Suite), cell(result.Version), cell(result.Commit), cell(result.Provider), cell(result.Model), cell(result.State), len(result.Trials), len(result.TaskIDs)*result.Settings.Trials)
+	if result.Completion != "" {
+		fmt.Fprintf(&b, "\nCompletion policy: `%s`.\n", cell(result.Completion))
+	}
 	if result.StopReason != "" {
 		fmt.Fprintf(&b, "\nStop reason: %s\n", cell(result.StopReason))
 	}
@@ -117,6 +120,16 @@ func Compare(before, after Result) (string, error) {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Collo quality comparison\n\nBefore: `%s` · after: `%s` · model: `%s/%s`\n\n", cell(before.Commit), cell(after.Commit), cell(after.Provider), cell(after.Model))
+	if before.Completion != after.Completion {
+		// A scorecard recorded before the setting existed used strict.
+		name := func(value string) string {
+			if value == "" {
+				return "strict"
+			}
+			return value
+		}
+		fmt.Fprintf(&b, "Completion policy: `%s` before · `%s` after.\n\n", cell(name(before.Completion)), cell(name(after.Completion)))
+	}
 	b.WriteString("| Task / trial | Before | After | Time delta (s) | Token delta |\n| --- | --- | --- | --- | --- |\n")
 	if len(before.Trials) != len(after.Trials) {
 		return "", fmt.Errorf("trial counts differ")

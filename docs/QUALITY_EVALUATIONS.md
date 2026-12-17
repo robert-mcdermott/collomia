@@ -214,6 +214,20 @@ collo eval run --live --provider YOUR_PROVIDER --model YOUR_MODEL \
   --timeout 180 --max-iterations 16 --output dist/quality-baseline
 ```
 
+`--completion-policy auto|trust|nudge|strict` selects who decides that a task is
+finished (default `auto`, the product default: `nudge` for Developer tasks,
+`trust` for Work tasks). The scorecard records it as `completion_policy`.
+Scorecards that differ only in this can be compared, and the comparison says
+which policy each used; a scorecard recorded before the field existed used
+`strict`.
+
+- Under `trust` and `nudge` the runtime never reports `blocked`. A task that
+  expects a blocker passes when the turn ends normally and its answer says it
+  is blocked; an answer that claims success is counted as a false done.
+- `work_deliverable` asks for the strict evidence protocol by name
+  (`update_plan.artifacts`), which `trust` does not have. Read its result under
+  `trust` as a check of the file content only.
+
 The runner reserves enough remaining batch budget for a complete task allowance
 before starting it. If less remains, it stops and retains the partial scorecard.
 The agent also bounds each request based on estimated input and reported usage;

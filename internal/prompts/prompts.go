@@ -34,7 +34,11 @@ var files embed.FS
 // time, and TestEveryTemplateRenders exercises all of them.
 const (
 	System                = "system"
+	SystemLean            = "system.lean"
 	ModeExecution         = "mode.execution"
+	ModeExecutionLean     = "mode.execution.lean"
+	TaskDeveloperLean     = "task.developer.lean"
+	TaskWorkLean          = "task.work.lean"
 	ModePlanning          = "mode.planning"
 	TaskDeveloper         = "task.developer"
 	TaskWork              = "task.work"
@@ -63,6 +67,9 @@ type SystemView struct {
 	Workspace string
 	OS        string
 	Arch      string
+	// Lean selects the short prompt used when the model decides completion.
+	// Task and Mode must then be rendered from the matching lean fragments.
+	Lean bool
 	// Mode is a rendered ModeExecution or ModePlanning fragment.
 	Mode string
 	// Task is a rendered Developer or Work task-profile fragment. Task profile
@@ -87,6 +94,12 @@ type SystemView struct {
 // Agent renders the main agent system prompt. A zero Task preserves the
 // Developer behavior of embedders compiled before task profiles existed.
 func Agent(view SystemView) string {
+	if view.Lean {
+		if view.Task == "" {
+			view.Task = Text(TaskDeveloperLean)
+		}
+		return Render(SystemLean, view)
+	}
 	if view.Task == "" {
 		view.Task = Text(TaskDeveloper)
 	}

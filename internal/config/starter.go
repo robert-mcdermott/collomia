@@ -36,6 +36,7 @@ func WriteStarter(path string, global bool) error {
 		DelegateMaxConcurrency      int               `json:"delegate_max_concurrency"`
 		DelegateProviderConcurrency map[string]int    `json:"delegate_provider_concurrency"`
 		AgentIntegration            string            `json:"agent_integration"`
+		Completion                  string            `json:"completion"`
 		AlternateScreen             bool              `json:"alternate_screen"`
 		Mouse                       bool              `json:"mouse"`
 		ReducedMotion               bool              `json:"reduced_motion"`
@@ -74,6 +75,7 @@ func WriteStarter(path string, global bool) error {
 			DelegateMaxConcurrency:      4,
 			DelegateProviderConcurrency: map[string]int{},
 			AgentIntegration:            "manual",
+			Completion:                  "auto",
 			AlternateScreen:             true,
 			Mouse:                       true,
 			ReducedMotion:               false,
@@ -522,6 +524,13 @@ const configReferenceJSONC = `
     // accepted hunks. A child pass never grants permission or proves the
     // combined parent workspace. Nothing commits, merges, or pushes.
     "agent_integration": "manual",
+    // Who decides that a turn is finished. trust: the model does, and the
+    // runtime shows one line saying what was and was not checked. nudge: the
+    // same, with one reminder per turn when source files changed and nothing
+    // ran afterwards. strict: the runtime holds the answer until plan steps,
+    // file receipts and failed tool calls are all accounted for. auto uses
+    // nudge for the Developer profile and trust for Work.
+    "completion": "auto",
     // The Orchestrated Goal execution envelope. Each bound is a speed bump,
     // not a wall: reaching one stops the graph, keeps every accepted node and
     // retained candidate, and asks you — /orchestrate extend grants another
@@ -628,9 +637,10 @@ const configReferenceJSONC = `
   // JSON payload on stdin. Events: session_start, user_prompt,
   // permission_decision, tool_start, tool_end, file_change, compaction,
   // subagent_start, subagent_end, stop, session_end. The gating events
-  // (user_prompt, tool_start) may block by exiting 2 or printing
+  // (user_prompt, tool_start, stop) may block by exiting 2 or printing
   // {"decision":"block","reason":"..."}; hooks only ever tighten — they
-  // cannot approve what the permission engine denies. "matcher" is a
+  // cannot approve what the permission engine denies. A blocking stop hook
+  // sends the turn back to work with its reason, at most three times. "matcher" is a
   // regular expression tested against the tool name (tool events) or event
   // name; "timeout_seconds" defaults to 10. Hook failures are logged
   // warnings, never fatal. Project-configured hooks require collo trust.

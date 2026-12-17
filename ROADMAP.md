@@ -306,6 +306,24 @@ experimental. See the
 [Orchestrated Goal strategy](docs/ORCHESTRATION_STRATEGY.md) for the contract,
 the clause-by-clause verdict, and the reasoning behind that ordering.
 
+## Active wave — autonomy: the model decides when it is done
+
+**Goal:** make Collomia faster and harder to get stuck, and make Work a
+general-purpose agent, by moving the default from a runtime that decides
+completion to a model that does. The plan, its measurements and the wave order
+are in [docs/AUTONOMY_PLAN.md](docs/AUTONOMY_PLAN.md).
+
+- **Wave A — the model decides done: implemented on `wave41-autonomy`,
+  awaiting user testing.** `options.completion` (`trust`, `nudge`, `strict`,
+  `auto`), a one-line turn summary in place of completion gating, failures and
+  timeouts as ordinary tool results with no session lock, a lenient plan, a
+  3 KB prompt, and a `stop` hook that can send a turn back. The strict
+  controller is unchanged behind `strict` and always governs an Orchestrated
+  Goal, so no orchestration authority boundary moved.
+- Waves B (sandbox as the permission boundary), C (Work as a general-purpose
+  agent), D (speed), E (long tasks), G (controls you can click) and F (measure,
+  then delete) are not started.
+
 ## Completed wave — Work as a general-purpose task profile
 
 **Goal:** make non-software outcomes first-class without forcing documents,

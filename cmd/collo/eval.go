@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/robert-mcdermott/collomia/internal/app"
+	"github.com/robert-mcdermott/collomia/internal/completionpolicy"
 	appconfig "github.com/robert-mcdermott/collomia/internal/config"
 	"github.com/robert-mcdermott/collomia/internal/provider"
 	"github.com/robert-mcdermott/collomia/internal/quality"
@@ -37,6 +38,8 @@ Run options:
   --cost-budget USD      estimated per-task cost cap; requires configured pricing
   --timeout SECONDS      per-task agent timeout (default: 180)
   --max-iterations N     provider turns per task turn (default: 16)
+  --completion-policy P  who decides a task is finished: auto, trust, nudge, or
+                         strict (default: auto, the product default)
 
 Only run --live makes provider requests. Each trial uses a fresh synthetic
 workspace and required OS command containment. No configured hooks, MCP, skills,
@@ -106,6 +109,8 @@ func evalCommand(args []string, out, errOut io.Writer) error {
 		flags.IntVar(&settings.TimeoutSeconds, "timeout", settings.TimeoutSeconds, "seconds per task")
 		flags.IntVar(&settings.MaxIterations, "max-iterations", settings.MaxIterations, "iterations per task turn")
 		flags.Float64Var(&settings.CostBudget, "cost-budget", 0, "estimated USD per task")
+		var completionValue string
+		flags.StringVar(&completionValue, "completion-policy", "auto", "auto, trust, nudge, or strict")
 		if err := flags.Parse(args[1:]); err != nil {
 			if errors.Is(err, flag.ErrHelp) {
 				return nil
@@ -119,6 +124,10 @@ func evalCommand(args []string, out, errOut io.Writer) error {
 			return errors.New("eval run requires --live, --provider, and --output; use eval list to inspect tasks without model calls")
 		}
 		if err := settings.Validate(); err != nil {
+			return err
+		}
+		completion, err := completionpolicy.Parse(completionValue)
+		if err != nil {
 			return err
 		}
 		tasks, err := quality.Select(ids)
@@ -147,8 +156,8 @@ func evalCommand(args []string, out, errOut io.Writer) error {
 		redactor := app.NewRedactor(cfg)
 		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 		defer cancel()
-		fmt.Fprintf(out, "Running %d tasks x %d trial(s) with %s/%s; per-task %d tokens, %ds; total %d tokens.\n", len(tasks), settings.Trials, name, model, settings.TokenBudget, settings.TimeoutSeconds, settings.TotalTokens)
-		result, err := quality.Run(ctx, quality.Options{Directory: directory, Provider: name, Model: model, ProviderConfig: p, Settings: settings, Tasks: tasks, Redact: redactor.Redact, Progress: func(message string) { fmt.Fprintln(out, message) }})
+		fmt.Fprintf(out, "Running %d tasks x %d trial(s) with %s/%s; completion %s; per-task %d tokens, %ds; total %d tokens.\n", len(tasks), settings.Trials, name, model, completion, settings.TokenBudget, settings.TimeoutSeconds, settings.TotalTokens)
+		result, err := quality.Run(ctx, quality.Options{Directory: directory, Provider: name, Model: model, ProviderConfig: p, Settings: settings, Completion: completion, Tasks: tasks, Redact: redactor.Redact, Progress: func(message string) { fmt.Fprintln(out, message) }})
 		if err != nil {
 			return errors.New(redactor.Redact(err.Error()))
 		}

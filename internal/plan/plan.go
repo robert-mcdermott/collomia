@@ -93,6 +93,10 @@ type Board struct {
 	mu       sync.Mutex
 	current  *Plan
 	revision uint64
+	// lenient makes the plan a plain task list: no evidence requirement, no
+	// dependency ordering, no goal requirement. The agent sets it each turn
+	// from the completion policy; see SetLenient.
+	lenient bool
 	// OnUpdate observes every plan change, for session persistence.
 	OnUpdate func(Plan)
 }
@@ -143,13 +147,26 @@ func (b *Board) Restore(p Plan) {
 	b.mu.Unlock()
 }
 
+// SetLenient selects how much a plan update must prove. Under the strict
+// completion controller a plan is a contract: done steps need evidence and
+// dependencies must be satisfied in order. When the model decides completion
+// the plan is only a task list for the user to follow, and the same rules
+// would be bookkeeping with nothing behind them.
+func (b *Board) SetLenient(lenient bool) {
+	b.mu.Lock()
+	b.lenient = lenient
+	b.mu.Unlock()
+}
+
 // Validate checks the complete plan contract without mutating a board. It is
 // shared by new plan writes and completion assessment of restored legacy data.
-func Validate(p Plan) error {
+func Validate(p Plan) error { return validate(p, false) }
+
+func validate(p Plan, lenient bool) error {
 	if err := validateArtifacts(p.Artifacts); err != nil {
 		return err
 	}
-	if strings.TrimSpace(p.Goal) == "" {
+	if !lenient && strings.TrimSpace(p.Goal) == "" {
 		return fmt.Errorf("goal must not be empty")
 	}
 	if len(p.Steps) == 0 {
@@ -196,7 +213,7 @@ func Validate(p Plan) error {
 		default:
 			return fmt.Errorf("steps[%d] has invalid status %q", i, step.Status)
 		}
-		if (step.Status == "done" || step.Status == "blocked" || step.Status == "skipped") && strings.TrimSpace(step.Evidence) == "" {
+		if !lenient && (step.Status == "done" || step.Status == "blocked" || step.Status == "skipped") && strings.TrimSpace(step.Evidence) == "" {
 			return fmt.Errorf("steps[%d] with status %q needs evidence or a reason", i, step.Status)
 		}
 	}
@@ -253,7 +270,7 @@ func Validate(p Plan) error {
 		states[step.ID] = step.Status
 	}
 	for i, step := range p.Steps {
-		if step.Status != "in_progress" && step.Status != "done" {
+		if lenient || (step.Status != "in_progress" && step.Status != "done") {
 			continue
 		}
 		for _, dep := range step.DependsOn {
@@ -283,7 +300,10 @@ func Validate(p Plan) error {
 }
 
 func (b *Board) Set(p Plan) error {
-	if err := Validate(p); err != nil {
+	b.mu.Lock()
+	lenient := b.lenient
+	b.mu.Unlock()
+	if err := validate(p, lenient); err != nil {
 		return err
 	}
 	p.Updated = time.Now().UTC()
@@ -314,12 +334,23 @@ func (b *Board) Update(raw json.RawMessage) error {
 		delete(incoming, "replace")
 	}
 	b.mu.Lock()
+	if b.lenient {
+		// These fields belong to the strict evidence contract. A task list
+		// has no use for them, and a stale value from an earlier strict turn
+		// must not fail an otherwise ordinary progress update.
+		for _, key := range []string{"artifacts", "resolved_failures", "verification_note", "validation_note"} {
+			delete(incoming, key)
+		}
+	}
 	p, err := mergePlan(b.current, incoming, replace)
 	if err != nil {
 		b.mu.Unlock()
 		return err
 	}
-	if err := Validate(p); err != nil {
+	if b.lenient {
+		p.Artifacts, p.ResolvedFailures = nil, nil
+	}
+	if err := validate(p, b.lenient); err != nil {
 		b.mu.Unlock()
 		return err
 	}
@@ -477,7 +508,9 @@ func (p *Plan) Render() string {
 	}
 	marks := map[string]string{"pending": "[ ]", "in_progress": "[~]", "done": "[x]", "blocked": "[!]", "skipped": "[-]"}
 	var b strings.Builder
-	fmt.Fprintf(&b, "Goal: %s\n", p.Goal)
+	if strings.TrimSpace(p.Goal) != "" {
+		fmt.Fprintf(&b, "Goal: %s\n", p.Goal)
+	}
 	for _, artifact := range p.Artifacts {
 		fmt.Fprintf(&b, "Artifact (%s): %s\n", artifact.Role, artifact.Path)
 	}

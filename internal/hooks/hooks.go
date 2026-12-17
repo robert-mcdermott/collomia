@@ -1,7 +1,8 @@
 // Package hooks runs trusted, user-configured lifecycle commands at defined
-// points in a session. Hooks observe structured JSON on stdin; the two
-// gating events (user_prompt, tool_start) may additionally block the action
-// by exiting with code 2 or printing {"decision":"block"}. Hooks can only
+// points in a session. Hooks observe structured JSON on stdin; the gating
+// events (user_prompt, tool_start, stop) may additionally block the action
+// by exiting with code 2 or printing {"decision":"block"}. A blocked stop
+// sends the finished turn back to work with the hook's reason. Hooks can only
 // tighten behavior — a hook cannot approve anything the permission engine
 // would deny, and hook failures are bounded and reported, never fatal.
 package hooks
