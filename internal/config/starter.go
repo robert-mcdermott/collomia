@@ -548,7 +548,8 @@ const configReferenceJSONC = `
     // true uses a clean full-screen buffer. false keeps the final TUI frame
     // in the terminal's native scrollback; --no-alt-screen overrides it.
     "alternate_screen": true,
-    // true lets the wheel scroll the transcript and a click select a tab.
+    // true lets the wheel scroll the transcript, and a click select a tab,
+    // open a session control from the status bar, or choose a menu row.
     // While it is on the terminal routes drags here rather than to its own
     // selection; set false to keep native mouse selection everywhere. This is
     // only the starting state: alt+m releases and reclaims the mouse during a

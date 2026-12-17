@@ -38,6 +38,11 @@ The model now decides when a turn is finished. This is the first wave of the
 
 ### Added
 
+- **Status-bar badges are controls.** With the mouse on, click the model or
+  autonomy badge to change it, or `✿ ▾` for a menu of every session control:
+  model, task mode, autonomy, reasoning effort, plan mode, completion, and
+  mouse. Menu rows accept clicks and the wheel. `/controls` opens the same
+  menu from the keyboard.
 - **A one-line summary under each answer** says what the runtime observed:
   files changed, and whether a build or test passed, ran, failed or was not
   run afterwards. It is on the `turn.end` event's `text` for automation and is
@@ -46,6 +51,14 @@ The model now decides when a turn is finished. This is the first wave of the
   reason, as for `tool_start`. One turn can be sent back at most three times.
 - `collo eval run --completion-policy` records which policy a scorecard used.
   Scorecards that differ only in this can still be compared.
+
+### Fixed
+
+- **Menus fit the terminal.** A picker whose rows or hint were wider than the
+  terminal wrapped, and one with more rows than the terminal had room for was
+  drawn anyway. Either pushed the screen past its height and scrolled the
+  header away. Lines are now cut to the box and the row count follows the
+  space available, with "N more" shown for the rest.
 
 ### Upgrade notes
 

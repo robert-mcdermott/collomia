@@ -9,7 +9,7 @@
 | C — Work as a general-purpose agent | Not started |
 | D — speed | Not started (the shorter prompt and streamed answer landed with A) |
 | E — long tasks without supervision | Not started |
-| G — controls you can click | Not started |
+| G — controls you can click | Implemented ([notes](#wave-g-as-built)). Awaiting your testing. |
 | F — measure, then delete | Baseline recorded; deletion not started |
 
 The [orchestration strategy](ORCHESTRATION_STRATEGY.md) is unchanged: an
@@ -556,6 +556,22 @@ command the user has to remember: `/model`, `/autonomy`, `/effort`, `/mode`,
 **Gate:** with a mouse only, switch model, autonomy, effort, profile and
 completion setting mid-session and see each take effect on the next turn;
 golden screens updated on all three platforms.
+
+#### Wave G as built
+
+- Clickable today: the `✿ ▾` anchor (a menu of every control), the model
+  badge, the autonomy badge, and the `WORK` and `PLAN` badges when shown.
+- Task mode, effort, plan and completion have no badge in their default
+  state. They are reached through `✿ ▾`, which is never dropped for width.
+  Adding four permanent badges would have pushed "esc cancel" off narrow
+  terminals, which the bar is built to prevent.
+- Every choice runs the existing slash command, so nothing is reachable by
+  mouse that is not reachable by keyboard, and refusals read the same.
+- Not done: the slash commands with no argument still print their panels
+  instead of opening the menu. `/controls` opens it. Say if you would rather
+  `/autonomy`, `/mode` and `/effort` open their menus directly.
+- Golden screens were regenerated on macOS only. The change to them is the
+  two-column `▾`; Linux and Windows CI will confirm.
 
 ### Wave F — measure, then delete
 

@@ -140,6 +140,8 @@ func (m *Model) slash(line string) (bool, tea.Cmd) {
 		} else {
 			m.addSystem("Developer mode enabled for software and repository work. Permissions are unchanged.")
 		}
+	case "/controls":
+		return false, m.openControl(controlMenu)
 	case "/completion":
 		if len(args) == 0 {
 			setting, effective := m.runtime.Completion()

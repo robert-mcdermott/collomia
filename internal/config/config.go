@@ -453,8 +453,8 @@ type Options struct {
 	// alternate screen buffer. It defaults to true; disabling it keeps the
 	// final screen in native terminal scrollback.
 	AlternateScreen bool `json:"alternate_screen"`
-	// Mouse enables wheel scrolling in the transcript and click-to-select on
-	// the tab bar. It defaults to true. Turning mouse reporting on means the
+	// Mouse enables wheel scrolling in the transcript and clicks on the tab
+	// bar, on status-bar controls and on menu rows. It defaults to true. Turning mouse reporting on means the
 	// terminal routes drags to Collomia instead of its own selection, so a
 	// user who copies text with the mouse more than they scroll can set this
 	// to false. Most terminals still offer native selection under shift-drag.

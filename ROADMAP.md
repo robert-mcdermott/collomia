@@ -320,9 +320,12 @@ are in [docs/AUTONOMY_PLAN.md](docs/AUTONOMY_PLAN.md).
   3 KB prompt, and a `stop` hook that can send a turn back. The strict
   controller is unchanged behind `strict` and always governs an Orchestrated
   Goal, so no orchestration authority boundary moved.
+- **Wave G — controls you can click: implemented on `wave41-autonomy`,
+  awaiting user testing.** Status-bar badges open menus for model and
+  autonomy; `✿ ▾` and `/controls` open a menu of every session control.
 - Waves B (sandbox as the permission boundary), C (Work as a general-purpose
-  agent), D (speed), E (long tasks), G (controls you can click) and F (measure,
-  then delete) are not started.
+  agent), D (speed), E (long tasks) and F (measure, then delete) are not
+  started. B and C each need a decision recorded in the plan.
 
 ## Completed wave — Work as a general-purpose task profile
 

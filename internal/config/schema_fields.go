@@ -301,7 +301,7 @@ var fieldDescriptions = map[fieldKey]string{
 	{"Options", "transcript_directory"}:                  "Where /transcript writes. Defaults to the workspace.",
 	{"Options", "theme"}:                                 "TUI colour theme. NO_COLOR selects the plain theme whatever this says.",
 	{"Options", "alternate_screen"}:                      "Use the terminal's alternate screen buffer. Disabling it leaves the final screen in native scrollback.",
-	{"Options", "mouse"}:                                 "Request mouse reporting for wheel scrolling and click-to-select tabs. Turning it on means the terminal routes drags to Collomia instead of its own selection; alt+m releases and reclaims it mid-session.",
+	{"Options", "mouse"}:                                 "Request mouse reporting for wheel scrolling and for clicks on tabs, status-bar controls, and menu rows. Turning it on means the terminal routes drags to Collomia instead of its own selection; alt+m releases and reclaims it mid-session.",
 	{"Options", "keybindings"}:                           "Overrides for named global TUI actions. Modal safety decisions keep fixed keys so a remap cannot make an approval ambiguous.",
 	{"Options", "notifications"}:                         "How the TUI gets your attention for approvals, questions, and finished long turns: on is bell plus desktop notification, bell is the bell alone.",
 	{"Options", "reduced_motion"}:                        "Replace decorative progress animation with a static marker. Never changes input, cancellation, or controls.",

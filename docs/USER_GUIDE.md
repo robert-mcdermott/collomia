@@ -1452,7 +1452,7 @@ with the brackets removed: `http://[2001:db8::1]/x` declares `2001:db8::1`.
 | `transcript_directory` | Reserved configuration field. The current durable session store does not use it; sessions remain under the global `.collomia/sessions` directory. |
 | `theme` | Persistent TUI theme name; defaults to `collomia`. |
 | `alternate_screen` | Whether the TUI uses the terminal's clean alternate buffer; defaults to `true`. Set `false` to keep the final frame in native terminal scrollback. |
-| `mouse` | Whether the TUI requests mouse reporting for wheel scrolling and tab clicks; defaults to `true`. While it is on, the terminal routes drags to Collomia rather than to its own selection, so set it to `false` if you copy text with the mouse more than you scroll. This is only the starting state: `alt+m` releases and reclaims the mouse at any point in a session. Most terminals also offer native selection under shift-drag (option-drag on macOS Terminal.app and iTerm2). |
+| `mouse` | Whether the TUI requests mouse reporting for wheel scrolling and for clicks on tabs, status-bar controls, and menu rows; defaults to `true`. While it is on, the terminal routes drags to Collomia rather than to its own selection, so set it to `false` if you copy text with the mouse more than you scroll. This is only the starting state: `alt+m` releases and reclaims the mouse at any point in a session. Most terminals also offer native selection under shift-drag (option-drag on macOS Terminal.app and iTerm2). |
 | `reduced_motion` | Optional static working indicator. Defaults to `false`, so animations remain enabled; it never changes input, commands, cancellation, or other controls. |
 | `dim_background` | Whether the screen behind an approval, question, or other modal drops its colour so the dialog is plainly the focused element; defaults to `true`. Set `false` to keep the transcript at full saturation — useful for documentation screenshots. The cleared gutter around a dialog is kept either way, so the modal is still separated from what it covers. |
 | `keybindings` | Named global TUI action-to-key overrides. Omitted actions inherit defaults; approval and question decision keys are intentionally fixed. |
@@ -3067,7 +3067,7 @@ reasoning is tracked as W2b3 in the [improvement plan](IMPROVEMENT_PLAN.md).
 | `ctrl+y` | Open the full-screen transcript search/copy view. |
 | `ctrl+d` | Open the interactive session diff viewer. |
 | `alt+r` | Show or hide the context rail. It appears on its own at 146 columns and is unavailable below 116. |
-| Mouse wheel / click | Scroll the transcript; click a tab to select it. Set `options.mouse` to `false` to hand mouse handling back to the terminal. |
+| Mouse wheel / click | Scroll the transcript; click a tab to select it; click a status-bar badge to change that setting. See [Session controls](#session-controls). Set `options.mouse` to `false` to hand mouse handling back to the terminal. |
 | `alt+m` | Release the mouse so the terminal can drag-select and copy, and press again to take it back. The status bar shows `SELECT` while the mouse is released and `MOUSE` when it is captured against your configured default. |
 | `shift`-drag / `option`-drag | Select text without releasing the mouse at all. Most terminals bypass mouse reporting while `shift` is held; macOS Terminal.app and iTerm2 use `option`. |
 | `f` in Activity | Cycle the activity categories present in this session. |
@@ -3098,6 +3098,34 @@ The global actions in this table are configurable. The Help tab always shows
 the effective bindings after defaults, user configuration, and project
 configuration are merged. See [Terminal behavior and keybindings](#terminal-behavior-and-keybindings).
 
+### Session controls
+
+The status bar's badges are controls. With the mouse on, a click opens a menu
+of the valid choices with the current one marked:
+
+| Click | Changes |
+| --- | --- |
+| `✿ ▾` | Opens a menu of every control below, each with its current value |
+| The `provider/model` badge | Provider and model |
+| The autonomy badge (`ASK`, `WORKSPACE`, `AUTOPILOT`) | Autonomy |
+| `WORK` | Task mode |
+| `PLAN` | Plan mode |
+
+Task mode, reasoning effort, plan mode and completion have no badge in their
+default state, so reach them through `✿ ▾`. In a menu, click a row to choose
+it, turn the wheel to move, and click anywhere outside to close it.
+
+- `/controls` opens the same menu from the keyboard.
+- Every choice runs the slash command you would have typed (`/model`,
+  `/mode`, `/autonomy`, `/effort`, `/plan`, `/completion`), so the result,
+  the confirmation line and any refusal are the same.
+- Controls are refused while a turn is running, as those commands are.
+- The effort menu lists the levels the current model accepts. A model whose
+  levels are not published is offered every level.
+- Sandbox, credential and publication protections are not in the menu.
+- A badge dropped because the terminal is narrow is not clickable; `✿ ▾` is
+  never dropped.
+
 ### Slash commands
 
 | Command | Purpose |
@@ -3108,6 +3136,7 @@ configuration are merged. See [Terminal behavior and keybindings](#terminal-beha
 | `/agent [name]` | Pick or switch a primary profile. `default` restores the ordinary primary; context and cumulative accounting are preserved. |
 | `/mode [developer\|work]` | Show or switch the task profile. The choice is persisted with the session and changes neither provider nor permissions. |
 | `/completion [trust\|nudge\|strict\|auto]` | Show or set who decides that a turn is finished, for this session. See [Who decides a turn is finished](COMPLETION.md#who-decides-a-turn-is-finished). |
+| `/controls` | Open the [session controls](#session-controls) menu: model, task mode, autonomy, reasoning effort, plan mode, completion, and mouse. |
 | `/providers [name\|save-ceiling]` (alias `/setup`) | Run provider setup inside the session. Add a provider, or open a configured one's menu to re-verify, make it the default, switch or add a model, edit its connection, temperature, or headers, rename it, or remove it. Changes are saved to your user configuration and applied to this session from the next turn, without a restart. `save-ceiling` saves an output ceiling a provider stated when it rejected `max_tokens`. Unavailable while a turn is running. |
 | `/effort [level\|default\|reset]` | Show the reasoning effort the next request carries, which setting decided it, and the levels the model accepts; or change it for the rest of this session. `default` sends no effort, `reset` returns to configuration. A level the model is known not to accept is refused. Never written to configuration. See [Reasoning effort](#reasoning-effort). |
 | `/models` | Inspect configured provider defaults, capabilities, constraints, and live catalog availability. |
