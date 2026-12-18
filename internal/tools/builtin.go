@@ -43,6 +43,7 @@ func ConfiguredRunCommandTool(workspace string, cfg appconfig.Config, maxOutput 
 	// explicit command_env setting always wins.
 	sandboxed := command.SandboxMode == sandbox.ModeAuto || command.SandboxMode == sandbox.ModeRequire
 	command.MinimalEnv = cfg.Permissions.CommandEnv == "minimal" || (cfg.Permissions.CommandEnv == "" && sandboxed)
+	command.FilteredEnv = cfg.Permissions.CommandEnv == "filtered"
 	return command, nil
 }
 

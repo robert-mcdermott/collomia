@@ -344,8 +344,11 @@ type Permissions struct {
 	// package manager is not a decision to publish with it.
 	Publication string `json:"publication,omitempty"`
 	// CommandEnv controls the environment passed to agent commands: "full"
-	// (inherit everything, the default) or "minimal" (PATH, HOME, and other
-	// basics only, keeping parent secrets out of child processes).
+	// (inherit everything, the default without a sandbox), "filtered"
+	// (inherit everything except variables that look like they hold a
+	// secret), or "minimal" (PATH, HOME, and other basics only, the default
+	// with a sandbox). "filtered" is a filter by name and shape and not a
+	// boundary; "minimal" is.
 	CommandEnv string `json:"command_env,omitempty"`
 	// ReviewerCommand, when set, runs before any non-read action is
 	// auto-approved. It receives the request as JSON on stdin; replying
@@ -899,8 +902,10 @@ func (c ClampedField) String() string {
 // Only these fields are clamped: they decide what an approved action can
 // reach. Autonomy mode, rules, and denied commands have their own rules.
 var containmentRank = map[string]map[string]int{
-	"sandbox":             {"off": 0, "auto": 1, "require": 2},
-	"command_env":         {"full": 0, "": 1, "minimal": 2},
+	"sandbox": {"off": 0, "auto": 1, "require": 2},
+	// Unset ranks above filtered: under a sandbox it means minimal, so a
+	// project file naming filtered would be loosening it.
+	"command_env":         {"full": 0, "filtered": 1, "": 2, "minimal": 3},
 	"network":             {"open": 0, "scoped": 1},
 	"commands":            {"open": 0, "allowlist": 1},
 	"sandbox_egress":      {"": 0, SandboxEgressOff: 0, SandboxEgressScoped: 1},

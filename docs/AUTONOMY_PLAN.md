@@ -1,6 +1,8 @@
 # Autonomy plan — a faster, freer Collomia
 
-**Status:** accepted 2026-12-17; work is on branch `wave41-autonomy`.
+**Status:** accepted 2026-12-17. Waves A and G and the first part of B merged
+from `wave41-autonomy` (pull request 36); the second part of B is on
+`wave42-permissions`.
 
 | Wave | State |
 | --- | --- |
@@ -423,7 +425,8 @@ confirm every destructive, credential and publication case still asks.
 #### Wave B as built so far
 
 Decision 3 was answered "yes, skip it" on 2026-12-17, and tool caches were
-approved the same day. Three items are done.
+approved the same day. These three items merged in pull request 36; the rest
+is under [Wave B, second part](#wave-b-second-part).
 
 **Unanalyzed commands in autopilot.** A command the analyzer cannot read
 runs without a prompt when the OS sandbox will confine it.
@@ -496,16 +499,67 @@ operation or a destructive operation, so the history cannot show those still
 asking. The tests do: each is a case in
 `internal/permission/unanalyzed_test.go`.
 
-**Not started**, in the order the replay suggests:
+#### Wave B, second part
 
-- MCP: a session-wide "allow this server" answer. One server produced 17
-  prompts across 9 tools because "always" is per tool. A rule already does
-  it in configuration: `{"action": "allow", "server": "NAME"}`.
-- A read-only command list for `ask` and `workspace` (`ls`, `grep`,
-  `git status`, …). About 20 of the 51 readable command prompts.
-- A fuller command environment for sandboxed commands, described above.
-- Edit-first and deny-with-guidance in the approval dialog; careful scopes;
-  the single preset.
+Built on `wave42-permissions` after the first part merged (pull request 36).
+Every item in the wave is now either built or accounted for below.
+
+**Commands that only read.** `permissions.read_only_commands` is `allow`
+(default) or `prompt`. In every mode, a command whose whole effect is to
+print runs without asking: `ls`, `grep`, `git status`, `git log | head`.
+
+- The list is closed and leans toward asking. A flag that writes or runs
+  something, a path outside the workspace, a variable, a leading assignment,
+  a redirection to a file, or network use takes a command off it. The rules
+  and the refused spellings are in `internal/shell/readonly.go` and its test.
+- Not on the list, though the plan named them: `kubectl get`, because it
+  reads a remote system with your credentials, and `docker inspect` and
+  `docker logs`, because a container's configuration is where its secrets
+  are. A rule adds them: `{"action": "allow", "command": "kubectl get"}`.
+- It is withheld while any rule asks or denies by path. A path rule sees
+  the file tools and cannot see a shell command's arguments, so without this
+  `cat` would read, unasked, a file that `read_file` has to ask about.
+- Different from the plan: it applies in `ask` as well as `workspace`. The
+  argument is the one for reading files, which `ask` has never prompted for.
+- Not built: "in `workspace`, a sandboxed command whose writes are confined
+  to the workspace also runs without asking". That would make `workspace`
+  equal to `autopilot` for commands. If that is wanted, `autopilot` is it.
+
+**One answer for a whole MCP server.** The dialog's `G` on an MCP call
+grants every tool of that server for the session. A rule for one of its tools
+still wins.
+
+**The approval dialog can redirect a turn.** `T` denies and sends what you
+type to the model as the tool result. `E` edits a proposed command and runs
+the edited one; it is checked again, records no lasting grant, and the model
+is told what ran.
+
+**A middle `command_env`.** `filtered` passes the parent environment without
+variables that look like they hold a secret. It is opt-in. Whether it should
+become the default under a sandbox is the one decision left in this wave,
+because it is a filter by name and `SSH_AUTH_SOCK` passes through it.
+
+**Careful scopes: already there.** A `prompt` rule by path, host, command or
+MCP server is read before the mode and every grant, so it asks in `autopilot`
+too. I added a test that pins that down and a section in the user guide, and
+built no new mechanism. Its limit is stated there: a path rule does not see
+inside a shell command.
+
+**The single preset: not built.** With these defaults, `standard` is the
+contained-and-quiet setting the bullet asked for, and `frictionless` remains
+the one that gives up the sandbox. A third name would describe the default.
+
+**Replay, second pass.** The 85 saved command prompts, through the new policy
+in `ask`:
+
+| Prompts | Now |
+| ---: | --- |
+| 16 | Read-only, no prompt |
+| 34 | Not readable by the analyzer; prompt in `ask`, sandboxed in `autopilot` |
+| 35 | Still prompt: `uv` (13), `mkdir`/`cp`, absolute paths, `python3` scripts |
+
+Of the 22 MCP prompts, 17 came from one server and 4 from another. Each of
+those servers now asks once.
 
 ### Wave C — Work as a general-purpose agent
 

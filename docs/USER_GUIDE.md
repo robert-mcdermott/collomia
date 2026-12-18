@@ -1200,7 +1200,7 @@ layer is read at all; these rules decide what it may do once it is trusted.
 | `publication` | string | `off`, `prompt` (default), or `deny`. Decides what happens when an action puts something outside this machine: publishing a package or image, opening a pull request or release, applying infrastructure, pushing to a Git remote, or running a command on another host. Under `prompt` it is not covered by autopilot or a tool-wide "always allow"; a rule naming the operation is. See [Publishing outside this machine](#publishing-outside-this-machine). |
 | `read_only_commands` | string | `allow` (default) or `prompt`. Whether a shell command that only prints (`ls`, `grep`, `git status`) runs without asking in every mode. See [Commands that only read](#commands-that-only-read). |
 | `unanalyzed_commands` | string | `sandbox` (default) or `prompt`. What `autopilot` does with a command whose effect could not be read from its text: inline code, command substitution, or a program piped into an interpreter. `sandbox` runs it without asking when the OS sandbox will confine its writes; `prompt` always asks. Destructive, credential-reaching and publishing commands keep their own prompts. See [Commands the analyzer cannot read](#commands-the-analyzer-cannot-read). |
-| `command_env` | string | `full` or `minimal`; if omitted while sandboxing is enabled, minimal is used. |
+| `command_env` | string | `full`, `filtered`, or `minimal`; if omitted while sandboxing is enabled, minimal is used. See [Command environment](#command-environment). |
 | `reviewer_command` | string | Optional external policy reviewer for otherwise auto-approved non-read actions. |
 
 Each rule supports:
@@ -2243,6 +2243,35 @@ Rules are ordered; the first matching rule wins:
 }
 ```
 
+#### Things that should always ask
+
+A `prompt` rule is how you mark something as careful: it is read before the
+autonomy mode, before a tool-wide "always", and before any session grant, so
+it asks in `autopilot` too. This is what makes it reasonable to run with few
+prompts everywhere else.
+
+```json
+"rules": [
+  { "action": "prompt", "path": "/work/repo/infra/prod/**", "reason": "production infrastructure" },
+  { "action": "prompt", "host": "*.prod.example.com" },
+  { "action": "prompt", "command": "terraform apply" },
+  { "action": "prompt", "command": "kubectl delete" }
+]
+```
+
+- A **`path`** rule takes an absolute path and matches the file tools
+  (`read_file`, `write_file`, `edit_file`, `apply_patch`). It cannot see the
+  arguments of a shell command, so `cat infra/prod/main.tf` is not matched by
+  it. For that reason, while any rule asks or denies by path, a
+  [command that only reads](#commands-that-only-read) goes back to asking in
+  `ask` and `workspace`. In `autopilot`, shell commands are not matched by a
+  path rule at all; name the commands that matter.
+- A **`host`** rule matches the endpoints an action names: the web tools,
+  MCP servers with a declared endpoint, and the hosts read out of a command.
+- A **`command`** rule matches an executable (`terraform`) or, with a space,
+  an operation (`terraform apply`).
+- A **`server`** rule matches an MCP server.
+
 Evaluate a command without running it:
 
 ```sh
@@ -2592,6 +2621,10 @@ autonomy mode, the way `read_file` and `list_files` do:
   Git configuration other than the repository's own.
 - **What still asks first.** A credential store, so `cat .env` prompts as
   before. A `prompt` or `deny` rule. `"commands": "allowlist"`.
+- **Withheld while a rule guards a path.** If any rule asks or denies by
+  `path`, read-only commands are left to the mode. A path rule cannot see
+  inside a shell command, and `cat` should not read without asking a file
+  that `read_file` has to ask about.
 - **Not on Windows.** The list describes Unix tools; nothing is classified
   there.
 - **To extend it** write a rule. Rules can name an operation:
@@ -2819,6 +2852,28 @@ default:
 commands. When `command_env` is omitted and sandboxing is `auto` or `require`,
 Collomia automatically uses the minimal environment.
 
+`"filtered"` passes the parent environment without the variables that look
+like they hold a secret:
+
+- a name containing `KEY`, `TOKEN`, `SECRET`, `PASSWORD`, `PASSWD`,
+  `PASSPHRASE`, `CREDENTIAL`, `PRIVATE`, `COOKIE`, `AUTH` or `SIGNATURE`, or
+  ending in `_PAT` or `_PWD`, in any letter case;
+- any variable whose value is a URL with a password in it
+  (`postgres://app:pw@host/db`).
+
+So proxies, `AWS_PROFILE` and `AWS_REGION`, `KUBECONFIG`, `GOPATH`, an active
+virtualenv and anything set by direnv or nvm keep working, and
+`GITHUB_TOKEN`, `OPENAI_API_KEY`, `AWS_SECRET_ACCESS_KEY` and `DATABASE_URL`
+do not reach a command. Two things to know before choosing it:
+
+- **It is a filter by name, not a boundary.** A secret in a variable called
+  `DEPLOY_CFG` passes. `minimal` is the setting for when that matters.
+- **`SSH_AUTH_SOCK` passes.** It is a path, and it lets a command ask your SSH
+  agent to sign with the keys it holds, which is what makes `git` over SSH
+  work. Pushing is still gated by `permissions.publication`.
+
+It is never selected for you: the default under a sandbox stays `minimal`.
+
 `"minimal"` is an allowlist, not a filter. Exactly these variables are passed
 through, and only when they are set in the parent environment:
 
@@ -2844,7 +2899,8 @@ asdf, or nvm shims. Note that `GOROOT` and `GOCACHE` are kept while `GOPATH` and
 are not — a deliberate narrow carve-out for Go builds, not general toolchain
 support.
 
-There is no per-variable passthrough: `command_env` is `full` or `minimal`. A
+There is no per-variable passthrough: `command_env` is `full`, `filtered` or
+`minimal`. A
 command that needs one value can set it inline, because the command string is
 yours — `HTTPS_PROXY=http://proxy.example.com:3128 npm ci`. Prefer that, or a
 narrow purpose-built wrapper, over opting the whole session into `full`.

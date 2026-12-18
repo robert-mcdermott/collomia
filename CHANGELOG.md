@@ -68,6 +68,8 @@ The model now decides when a turn is finished. This is the first wave of the
     variable, a redirection to a file, or network use takes a command off it.
   - Nothing that prints the environment is on it, and `cat .env` still gets
     the credential prompt.
+  - It is withheld while any rule asks or denies by `path`, since a path
+    rule cannot see inside a shell command.
   - `"permissions": {"read_only_commands": "prompt"}` turns it off; the
     `hardened` preset does. Not on Windows.
 - **The approval dialog can redirect a turn.** Two new answers:
@@ -77,6 +79,12 @@ The model now decides when a turn is finished. This is the first wave of the
   - `E` lets you edit a proposed command and runs the edited one. It is
     still checked for catastrophic outcomes and `deny` rules, it records no
     lasting grant, and the model is told what actually ran.
+- **`command_env` has a middle setting, `filtered`.** It passes the parent
+  environment without the variables that look like they hold a secret
+  (names containing `KEY`, `TOKEN`, `SECRET`, `PASSWORD` and similar, and
+  URLs with a password in them), so proxies, `AWS_PROFILE`, `KUBECONFIG`,
+  `SSH_AUTH_SOCK` and virtualenvs work where `minimal` drops them. It is
+  opt-in and a filter by name, not a boundary; the default is unchanged.
 - **One answer can approve every tool of an MCP server for the session.**
   The approval dialog's `G` answer for an MCP call now covers the whole
   server, so a server with nine tools asks once and not nine times. A rule

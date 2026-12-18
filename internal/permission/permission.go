@@ -369,6 +369,7 @@ func (m *Manager) decideBase(tool string, action tools.Action) (Grant, string, s
 	publicationSetting := m.publication
 	unanalyzed := m.unanalyzed
 	readOnly := m.readOnly
+	guardedPaths := guardsAPath(rules) || guardsAPath(m.restrictions)
 	scopes := m.scopeSnapshotLocked()
 	m.mu.RUnlock()
 	credentials := credentialTargets(action, protectCredentials)
@@ -501,7 +502,12 @@ func (m *Manager) decideBase(tool string, action tools.Action) (Grant, string, s
 	// about it every time is how an approval prompt stops being read. It is
 	// reached only after everything above has had its say, so a credential
 	// store, a rule, and the allowlist posture each still come first.
-	if action.ReadOnly && readOnly == appconfig.ReadOnlyAllow && action.Risk == tools.RiskExecute && !action.Outside {
+	//
+	// It is withheld when any rule asks or denies by path. Such a rule sees
+	// the paths a file tool declares and cannot see the arguments of a shell
+	// command, so `cat infra/prod/x` would otherwise read without asking a
+	// file that read_file has to ask about.
+	if action.ReadOnly && readOnly == appconfig.ReadOnlyAllow && !guardedPaths && action.Risk == tools.RiskExecute && !action.Outside {
 		return Grant{Source: ReadOnlyGrant, Rule: "command only reads the workspace"}, "allow", ""
 	}
 	// External actions do not ride along with autopilot, except a read of
@@ -731,6 +737,16 @@ func (g scopeGrants) describe(action tools.Action) string {
 		parts = append(parts, "session grant for host "+strings.Join(action.Hosts, ", "))
 	}
 	return strings.Join(parts, "; ")
+}
+
+// guardsAPath reports a rule that asks or denies by path.
+func guardsAPath(rules []appconfig.Rule) bool {
+	for _, rule := range rules {
+		if rule.Path != "" && rule.Action != "allow" {
+			return true
+		}
+	}
+	return false
 }
 
 // ReadOnlyGrant is the Grant.Source of a shell command allowed because its

@@ -1379,3 +1379,20 @@ func TestReadOnlyCommandsDefaultsOnAndOnlyTightens(t *testing.T) {
 		t.Fatalf("a project turned it on: %q %+v", widened.Permissions.ReadOnlyCommands, widened.Clamped)
 	}
 }
+
+// command_env has a middle value. It ranks below the unset default, which
+// under a sandbox means minimal, so a repository cannot use it to loosen.
+func TestCommandEnvFilteredSitsBetweenFullAndMinimal(t *testing.T) {
+	if cfg := loadWithGlobal(t, `{"permissions":{"command_env":"filtered"}}`, ""); cfg.Permissions.CommandEnv != "filtered" {
+		t.Fatalf("global filtered = %q", cfg.Permissions.CommandEnv)
+	}
+	if cfg := loadWithGlobal(t, `{"permissions":{"command_env":"full"}}`, `{"permissions":{"command_env":"filtered"}}`); cfg.Permissions.CommandEnv != "filtered" || len(cfg.Clamped) != 0 {
+		t.Fatalf("a project could not tighten full to filtered: %q %+v", cfg.Permissions.CommandEnv, cfg.Clamped)
+	}
+	for _, global := range []string{`{}`, `{"permissions":{"command_env":"minimal"}}`} {
+		cfg := loadWithGlobal(t, global, `{"permissions":{"command_env":"filtered"}}`)
+		if cfg.Permissions.CommandEnv == "filtered" || len(cfg.Clamped) != 1 || cfg.Clamped[0].Field != "command_env" {
+			t.Fatalf("global %s: a project loosened command_env to filtered: %q %+v", global, cfg.Permissions.CommandEnv, cfg.Clamped)
+		}
+	}
+}

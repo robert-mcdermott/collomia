@@ -444,9 +444,14 @@ const configReferenceJSONC = `
     // later build outside the sandbox would use; false closes that at the
     // cost of naming each cache you need in sandbox_writable_roots.
     "sandbox_tool_caches": false,
-    // full | minimal. Sandboxed commands default to minimal when omitted;
-    // choose full deliberately when a command needs inherited credentials,
-    // proxy settings, or other toolchain variables.
+    // full | filtered | minimal. Sandboxed commands default to minimal when
+    // omitted. filtered passes the parent environment without the variables
+    // that look like they hold a secret (names containing KEY, TOKEN, SECRET,
+    // PASSWORD, CREDENTIAL, AUTH and similar, and URLs with a password in
+    // them), so proxies, cloud profiles, SSH_AUTH_SOCK and virtualenvs keep
+    // working. It is a filter by name, not a boundary: a secret in an
+    // unremarkable variable passes. Choose full deliberately when a command
+    // needs inherited credentials.
     "command_env": "minimal",
     // off | prompt | deny. Decides what happens when an action reaches a
     // well-known credential store: an SSH or GPG private key, a cloud CLI token

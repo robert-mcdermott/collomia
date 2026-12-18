@@ -151,6 +151,13 @@ It is evaluated last. A deny or prompt rule, credential protection (`cat .env`
 still prompts), the one-time confirmation, and the `allowlist` posture are all
 decided before it.
 
+It is withheld entirely while any rule, or any delegated agent's restriction,
+asks or denies by `path`. Path rules match the paths a file tool declares and
+cannot see a shell command's arguments, so without this a `cat` would read,
+unasked, a file that `read_file` must ask about. This closes the gap this
+setting would have opened in `ask` and `workspace`. It does not change the
+older limit that in `autopilot` a shell command is not matched by a path rule.
+
 Limits:
 
 - **A symlink inside the workspace that points outside it is followed**, as
@@ -1553,6 +1560,17 @@ With `sandbox: "off"`, omission inherits the full environment, which may
 include unrelated secrets from your shell. Setting
 `permissions.command_env: "minimal"` makes the allowlist explicit and also
 applies it when the sandbox is off.
+
+`permissions.command_env: "filtered"` is a middle setting and is never chosen
+automatically. It passes the parent environment without variables whose name
+contains `KEY`, `TOKEN`, `SECRET`, `PASSWORD`, `PASSWD`, `PASSPHRASE`,
+`CREDENTIAL`, `PRIVATE`, `COOKIE`, `AUTH` or `SIGNATURE` or ends in `_PAT` or
+`_PWD`, and without any variable whose value is a URL carrying a password. It
+is a filter by name and shape, so it is not a boundary: a secret under an
+unremarkable name passes. `SSH_AUTH_SOCK` passes by design, which lets a
+command have the SSH agent sign with the keys it holds. A project file can
+raise `full` to `filtered` and cannot lower `minimal`, or the unset default,
+to it.
 
 The allowlist is exactly `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`,
 `TMPDIR`, `TEMP`, `TMP`, `TERM`, `LANG`, `LC_ALL`, `LC_CTYPE`, `COLUMNS`,
