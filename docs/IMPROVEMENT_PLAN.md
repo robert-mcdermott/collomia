@@ -1,6 +1,6 @@
 # Agent improvement plan
 
-Updated: 2026-09-29. Source: [project review](PROJECT_REVIEW_2026-09-04.md).
+Updated: 2026-12-17. Source: [project review](PROJECT_REVIEW_2026-09-04.md).
 
 This is the durable implementation and user-testing plan for the September
 review. It supplements the [roadmap](../ROADMAP.md). The existing
@@ -11,19 +11,32 @@ boundaries, and non-goals. These waves do not reopen completed milestones.
 ## Current handoff — read this first
 
 - **Active (2026-12-17): the autonomy plan,
-  [docs/AUTONOMY_PLAN.md](AUTONOMY_PLAN.md), on branches `wave41-autonomy` (merged) and `wave42-permissions`.**
+  [docs/AUTONOMY_PLAN.md](AUTONOMY_PLAN.md). Waves A, G and B are merged (pull requests 36 and 37).**
   The user asked for a more autonomous, less gated Collomia and a freer Work
   mode, accepted the plan, and asked for work to begin. Wave A (the model
-  decides when a turn is finished; `options.completion`) is implemented and
-  committed on the branch, with its before-and-after evaluation recorded in
+  decides when a turn is finished; `options.completion`) is implemented,
+  with its before-and-after evaluation recorded in
   the plan. Wave G (clickable controls) and the first part of Wave B
   (unanalyzed commands under the sandbox, web tools in autopilot, writable
   tool caches) merged with it in pull request 36. The second part of Wave B
   (read-only commands, whole-server MCP approval, deny-with-guidance and
   edit in the approval dialog, a `filtered` command environment as the sandbox
-  default) is
-  on `wave42-permissions`. All of it awaits user testing. The plan's status table and its
-  "as built" sections say what is left and which decisions are open.
+  default) merged in pull request 37. All of it awaits user testing. The
+  plan's status table and its "as built" sections say what is left and which
+  decisions are open.
+- **Release (2026-12-17): v0.7.0 preparation, on `release-v0.7.0`.** The user
+  asked when the next release could be published and chose a stable v0.7.0
+  over a `v0.7.0-beta.1` prerelease.
+  - `VERSION` is v0.7.0. The changelog, README, beta notes, features summary
+    and recovery guide are updated for the new defaults, and the web
+    User-Agent is refreshed from Chrome 155 to 159.
+  - The release ships Waves A, G and B without the user's manual acceptance.
+    Wave A's gate (the Kanban30 rerun and three Work acceptance tasks) has
+    not been run. The beta notes state both.
+  - Next, per [Releasing](RELEASING.md): merge the release PR with GitHub's
+    merge commit so the source is signed; wait for CI on that commit; from a
+    clean checkout confirm the verified signature; tag; then review the
+    draft, verify the downloads and publish.
 
 - **Completed wave (2026-09-30): [W10 — provider setup and configuration](#w10--provider-setup-and-configuration-without-hand-editing).**
   Every slice, W10a–d2, passed user acceptance. The detail below is the record.
@@ -2406,6 +2419,7 @@ completes W10.**
 | 2026-09-30 | W2b2 acceptance | User: "manual testing passed" (Bedrock Opus 5.5, including the plan, reopen, provider-switch, and compaction checks). | W2b2 accepted; W2b3 awaits go-ahead. |
 | 2026-09-30 | MCP protocol upgrade | The user said "start the MCP protocol upgrade". SDK v1.8.0 / protocol 2026-07-28. The failures were traced to the test server's forbidden mid-call elicitation. Tests were added for the input round trip, a legacy pinned server, serialized concurrent elicitations, and the removed ping; mutation checks passed. Live `collo mcp test` of both configured servers passed. | Ready for user testing. |
 | 2026-09-30 | MCP upgrade acceptance | User: "manual testing passed" (`/mcp status`, ping, and a `time` tool call on both configured servers). | Accepted; no wave active. |
+| 2026-12-17 | Autonomy plan and v0.7.0 release preparation | After a gap since 2026-09-30, the user asked for a more autonomous, less gated Collomia; the plan and its record are in [AUTONOMY_PLAN.md](AUTONOMY_PLAN.md). Waves A, G and B merged in pull requests 36 and 37 with CI green on all three platforms. The user then chose a stable v0.7.0. `VERSION`, changelog, README, beta notes, features summary and User-Agent were updated on `release-v0.7.0`. | Waves A, G and B await user testing. Release PR prepared; merge, tag and publication are the user's steps. |
 
 Record the exact test command and result, test-build path, material limitations,
 and user acceptance or requested revisions here at each handoff.

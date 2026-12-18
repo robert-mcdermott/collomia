@@ -1,6 +1,6 @@
 # Collomia Roadmap
 
-**Status updated:** 2026-09-30
+**Status updated:** 2026-12-17
 
 This document is the current product plan: what remains, why it matters, and
 the dependency order. The detailed dated implementation record has moved to
@@ -322,12 +322,12 @@ are in [docs/AUTONOMY_PLAN.md](docs/AUTONOMY_PLAN.md).
   Goal, so no orchestration authority boundary moved.
 - **Wave G — controls you can click: merged, awaiting user testing.** Status-bar badges open menus for model and
   autonomy; `✿ ▾` and `/controls` open a menu of every session control.
-- **Wave B — the sandbox as the permission boundary: implemented, awaiting
-  user testing.** The first part is merged: in autopilot, a command the
+- **Wave B — the sandbox as the permission boundary: merged, awaiting
+  user testing.** The first part: in autopilot, a command the
   analyzer cannot read runs under the OS sandbox without a prompt
   (`permissions.unanalyzed_commands`), the built-in web tools are approved,
   and sandboxed commands can write the usual tool caches
-  (`permissions.sandbox_tool_caches`). The second part is on
+  (`permissions.sandbox_tool_caches`). The second part, merged from
   `wave42-permissions`: commands that only read run without a prompt in
   every mode (`permissions.read_only_commands`), one answer approves a whole
   MCP server for the session, the approval dialog can deny with guidance or
@@ -337,6 +337,13 @@ are in [docs/AUTONOMY_PLAN.md](docs/AUTONOMY_PLAN.md).
 - Waves C (Work as a general-purpose agent), D (speed), E (long tasks) and F
   (measure, then delete) are not started. C needs a decision recorded in the
   plan.
+- **Release: v0.7.0 is prepared on `release-v0.7.0`** and carries Waves A, G
+  and B. The user chose a stable release over a `-beta.1` prerelease on
+  2026-12-17. The waves ship without manual acceptance, and Wave A's gate (the
+  Kanban30 rerun and three Work acceptance tasks) has not been run;
+  [docs/BETA.md](docs/BETA.md) says so. Merging the release PR, tagging and
+  publishing the draft are the user's steps, per
+  [docs/RELEASING.md](docs/RELEASING.md).
 
 ## Completed wave — Work as a general-purpose task profile
 

@@ -1,5 +1,14 @@
 # Standard recovery and workspace checkpoints
 
+> **Completion default.** Retained obligations, the uncertain-action guard and
+> `/recovery acknowledge` described here apply only under
+> `options.completion: "strict"` and in an Orchestrated Goal. Under the
+> default, a failed, timed-out or interrupted action is an ordinary tool
+> result, nothing is carried into the next turn, and the session is never
+> locked. [Restoring tracked file changes](#restoring-tracked-file-changes)
+> works the same under every setting. See
+> [Completion](COMPLETION.md#who-decides-a-turn-is-finished).
+
 For current evidence choices and automatic correction rules, see
 [Evidence-based completion](COMPLETION.md). Native file-edit failures can recover
 after a successful native replacement/edit covers every affected path and fresh

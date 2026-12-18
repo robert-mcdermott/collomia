@@ -5,10 +5,32 @@ reconstructing them after the fact would produce a plausible account rather than
 an accurate one; their history is in the Git log and in
 [docs/ROADMAP_HISTORY.md](docs/ROADMAP_HISTORY.md).
 
-## Unreleased
+## v0.7.0
 
-The model now decides when a turn is finished. This is the first wave of the
-[autonomy plan](docs/AUTONOMY_PLAN.md).
+This release makes Collomia faster and harder to get stuck: the model decides
+when a turn is finished, and far fewer actions stop to ask. It is the first
+three waves of the [autonomy plan](docs/AUTONOMY_PLAN.md).
+- A turn ends when the model stops calling tools. The completion controller
+  of earlier releases is now `options.completion: "strict"`.
+- Commands that only read run without a prompt in every mode.
+- In autopilot, the OS sandbox answers for commands that cannot be read, and
+  the web tools are approved.
+- Sandboxed commands can write the usual tool caches, and see your
+  environment without what looks like a secret.
+- The approval dialog can deny with guidance, run an edited command, and
+  approve a whole MCP server.
+- Status-bar badges are clickable controls.
+
+**Six defaults are looser than in v0.6.0.** Completion, read-only commands,
+unanalyzed commands and web tools in autopilot, tool caches, and the command
+environment each have a setting or rule that restores the earlier behavior;
+see the upgrade notes below. The `hardened` preset keeps the v0.6.0 values of
+`read_only_commands`, `unanalyzed_commands`, `sandbox_tool_caches` and
+`command_env`.
+
+It also clears 19 advisories `govulncheck` had started reporting, by moving
+to Go 1.26.12 and `golang.org/x/net` v0.64.0, and fixes menus and approval
+buttons that overflowed a small terminal.
 
 ### Changed
 
@@ -154,6 +176,9 @@ The model now decides when a turn is finished. This is the first wave of the
 - To keep the approval prompt for unanalyzed commands in autopilot, set
   `"permissions": {"unanalyzed_commands": "prompt"}`. The `hardened` preset
   already does.
+- To be asked before the web tools in autopilot, add the rules
+  `{"action": "prompt", "tool": "web_search"}` and
+  `{"action": "prompt", "tool": "web_fetch"}` to `permissions.rules`.
 - A `stop` hook that exits `2` used to be reported as a failed hook and
   ignored. It now continues the turn with the hook's output as feedback.
 - Headless consumers: outside `strict`, `run.result.outcome` is no longer
