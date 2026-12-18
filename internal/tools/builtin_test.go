@@ -60,8 +60,8 @@ func TestBuiltinsUseCompatibilityFirstSandboxDefault(t *testing.T) {
 	if !command.AllowNetwork || !command.AllowReadOutsideWorkspace {
 		t.Fatalf("compatibility switches: network=%t broad_reads=%t", command.AllowNetwork, command.AllowReadOutsideWorkspace)
 	}
-	if !command.MinimalEnv {
-		t.Fatal("sandboxed commands should use the minimal environment when command_env is omitted")
+	if !command.FilteredEnv || command.MinimalEnv {
+		t.Fatalf("sandboxed commands should use the filtered environment when command_env is omitted: filtered=%t minimal=%t", command.FilteredEnv, command.MinimalEnv)
 	}
 }
 

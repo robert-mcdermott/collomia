@@ -24,6 +24,11 @@ type Action struct {
 	Risk    Risk
 	Summary string
 	Outside bool
+	// ReadOnly marks a shell command whose whole effect is to print: it
+	// writes no file, starts no other program, and names nothing outside the
+	// workspace. The permission layer may run it without asking, as it does
+	// a read_file.
+	ReadOnly bool
 	// Normalized resources for scoped policy rules and the audit ledger.
 	Paths       []string
 	Executables []string

@@ -51,9 +51,12 @@ non-Git folder.
 
 | Mode | Reads (workspace) | Writes (workspace) | Commands | Outside workspace | Network |
 | --- | --- | --- | --- | --- | --- |
-| `ask` | auto-allowed | prompt | prompt | prompt + `allow_outside_workspace` | uncontrolled once a command runs |
-| `workspace` | auto-allowed | auto-allowed | prompt | prompt + `allow_outside_workspace` | uncontrolled once a command runs |
+| `ask` | auto-allowed | prompt | prompt² | prompt + `allow_outside_workspace` | uncontrolled once a command runs |
+| `workspace` | auto-allowed | auto-allowed | prompt² | prompt + `allow_outside_workspace` | uncontrolled once a command runs |
 | `autopilot` | auto-allowed | auto-allowed | auto-allowed¹ | auto-allowed only with `allow_outside_workspace` | uncontrolled unless sandboxed |
+
+² Except a command whose whole effect is to print; see
+[Read-only commands](#read-only-commands).
 
 ¹ With safety constraints that hold in every mode:
 
@@ -81,6 +84,90 @@ grant allows them; they never ride along with autopilot. The built-in
 `web_search` and `web_fetch` are external too, and are the one exception:
 `autopilot` approves them, as described under
 [Built-in web tools](#built-in-web-tools-a-real-address-boundary).
+
+### Answers the approval dialog can give
+
+Two answers go beyond allow and deny.
+
+**Deny with a reason.** The text is delivered to the model as the result of
+the refused call. It is an instruction from the user and is presented as one.
+It widens nothing: the action is refused and recorded as refused.
+
+**An edited command.** The person may rewrite a proposed `run_command` and
+approve the rewritten text.
+
+- The edited text is assessed from scratch by the same analysis, and ruled on
+  by the same policy, as a command from the model.
+- A prompt outcome is treated as answered, because the person wrote the
+  command: this covers the autonomy mode, an unanalyzed command, a one-time
+  confirmation, and a credential or publication gate set to `prompt`.
+- A deny outcome is not theirs to waive at a dialog and still refuses: a
+  catastrophic classification, a `deny` rule, a disabled tool, an agent
+  profile's denial, and `protect_credentials` or `publication` set to `deny`.
+- Nothing is remembered. An edit records no tool-wide "always" and no session
+  grant, for the proposed command or the edited one.
+- The audit ledger and the event stream record the edited command, with
+  source `interactive-edit` and the command it replaced. The proposed command
+  is reported as not run.
+- Only the caller that will run the edited command is offered the edit. Other
+  callers of the permission layer never see the option, and an edit returned
+  to them is ignored.
+- The model is told, ahead of the output, that the command was edited and
+  what ran.
+
+### Read-only commands
+
+`permissions.read_only_commands` decides what a shell command that only prints
+gets. Under `allow` (the default) it runs without a prompt in every autonomy
+mode. Under `prompt` the mode decides, as in every release before this
+setting.
+
+The reasoning is the one behind the implicit read of workspace files: `ls` and
+`git status` were approved every time they were asked about, and a prompt that
+is always approved trains its reader to stop reading. The risk it has to
+answer is different from a file read, though, because a shell command is text
+that a program interprets. So the classification is a closed list, and each
+rule exists to stop a reader being turned into something else:
+
+- **Named programs only, by bare name.** `./ls` is a file in the workspace.
+- **No flag that writes or executes.** `find -exec` and `-delete`, `sort -o`,
+  `sed -i` and sed's `w` and `e`, awk's `system`, pipes and redirections,
+  `rg --pre`, `bat --pager`, `git -c` (several configuration keys name a
+  program), `git grep -O`, `git diff --output` and `--ext-diff`.
+- **No leading assignment.** `PAGER`, `GIT_EXTERNAL_DIFF` and `LD_PRELOAD` are
+  how a reader is told to run something.
+- **No path outside the workspace.** Any argument that is absolute, starts
+  with `~`, has a `..` component, or contains a variable takes the command off
+  the list, including behind `--flag=`, inside braces, and attached to a short
+  flag. A pattern given to `grep`, `sed`, `awk` or `jq` is not a path and is
+  exempt, but only when the tool would actually read it as the pattern.
+- **No environment.** `env`, `printenv`, `set`, `ps`, `echo $NAME`, jq's `env`
+  and awk's `ENVIRON` are excluded. The environment is where credentials are.
+- **No redirection to a file**, and no here-document.
+- **No network.** A command the analysis treats as network-bearing is never
+  read-only, so `kubectl get` and `git ls-remote` still ask.
+
+It is evaluated last. A deny or prompt rule, credential protection (`cat .env`
+still prompts), the one-time confirmation, and the `allowlist` posture are all
+decided before it.
+
+It is withheld entirely while any rule, or any delegated agent's restriction,
+asks or denies by `path`. Path rules match the paths a file tool declares and
+cannot see a shell command's arguments, so without this a `cat` would read,
+unasked, a file that `read_file` must ask about. This closes the gap this
+setting would have opened in `ask` and `workspace`. It does not change the
+older limit that in `autopilot` a shell command is not matched by a path rule.
+
+Limits:
+
+- **A symlink inside the workspace that points outside it is followed**, as
+  it is by `read_file`'s shell equivalent in any mode. The sandbox's read
+  confinement (`sandbox_allow_read_outside_workspace: false`) is the control
+  for that.
+- **The command's output goes to the model provider**, like any tool result.
+- **Windows classifies nothing as read-only.**
+- The list is in `internal/shell/readonly.go`, with the refused spellings as
+  test cases in `readonly_test.go`.
 
 ### Unanalyzed commands in autopilot
 
@@ -356,10 +443,11 @@ a hidden mode:
 | `allow_outside_workspace` | `false` | `false` | `false` |
 | `network` | `open` | `open` | `scoped` |
 | `commands` | `open` | `open` | `allowlist` |
-| `command_env` | `full` | `minimal` | `minimal` |
+| `command_env` | `full` | `filtered` | `minimal` |
 | `protect_credentials` | `off` | `prompt` | `deny` |
 | `publication` | `off` | `prompt` | `deny` |
 | `unanalyzed_commands` | `sandbox` | `sandbox` | `prompt` |
+| `read_only_commands` | `allow` | `allow` | `prompt` |
 
 - Fields you set explicitly always win over the preset in the same layer,
   whichever is stricter.
@@ -376,8 +464,8 @@ a hidden mode:
   rule with no exceptions, covering `sandbox`, `sandbox_allow_network`,
   `sandbox_egress`, `sandbox_allow_read_outside_workspace`,
   `sandbox_tool_caches`, `command_env`, `network`, `commands`,
-  `allow_outside_workspace`, `protect_credentials`, `publication`, and
-  `unanalyzed_commands`, and applying identically to an explicit field and to a preset.
+  `allow_outside_workspace`, `protect_credentials`, `publication`,
+  `unanalyzed_commands`, and `read_only_commands`, and applying identically to an explicit field and to a preset.
   A project file's `frictionless` cannot undo
   a global `hardened`, and neither can a project file's explicit
   `"sandbox": "off"`. Refusals are listed by `collo config show` and
@@ -587,7 +675,7 @@ writes to the workspace and temporary directories; the `hardened` preset does.
 Windows grants no caches.
 
 A cache outside that list can still require a narrow grant in
-`sandbox_writable_roots`, and the sandbox's implicit minimal command
+`sandbox_writable_roots`, and the sandbox's implicit filtered command
 environment can require a deliberate environment override. Users opt into
 network denial or user-data read confinement by setting the corresponding
 value to `false` explicitly.
@@ -1466,11 +1554,39 @@ disable Entra instance discovery or infer sovereign audiences. Use
 development or production credential set.
 
 When `command_env` is omitted, `sandbox: "auto"` or `"require"` selects the
-minimal environment automatically; that remains true if `auto` visibly
-degrades on a host, so degradation does not re-expose the parent environment.
-With `sandbox: "off"`, omission inherits the full environment, which may
-include unrelated secrets from your shell. Setting
-`permissions.command_env: "minimal"` makes the allowlist explicit and also
+**filtered** environment; that remains true if `auto` visibly degrades on a
+host, so degradation does not re-expose the whole parent environment. With
+`sandbox: "off"`, omission inherits the full environment, which may include
+unrelated secrets from your shell.
+
+Before this default the omitted setting meant `minimal`. The change was made
+on 2026-12-17 because the allowlist also dropped proxies, cloud profiles,
+virtualenvs and the SSH agent, and commands that work in a terminal failed
+under the agent. It is a deliberate weakening and these are its terms:
+
+- **What is removed.** A variable whose name contains `KEY`, `TOKEN`, `SECRET`, `PASSWORD`, `PASSWD`, `PASSPHRASE`,
+  `CREDENTIAL`, `PRIVATE`, `COOKIE`, `AUTH`, `SIGNATURE`,
+  `BEARER`, `JWT`, `WEBHOOK` or `DSN`,
+  or ends in `_PAT`, `_PWD`, `_PASS` or `_PW`, in any letter case; and any
+  variable whose value is a URL carrying a password.
+- **What is removed whatever it is called.** Every credential the loaded
+  configuration uses: the variable named by a provider's `api_key_env` and
+  the implicit one for its type, and any variable whose value appears in a
+  provider key, a provider header, or an MCP server's `env` or `headers`.
+  So the model provider's own key does not reach a command even when it is
+  kept in a variable with an unremarkable name.
+- **It is a filter, not a boundary.** A secret under an unremarkable name
+  that the configuration does not use passes. In `autopilot`, a command the
+  analyzer could not read can see it, and with command networking on can
+  send it somewhere. `minimal` is the setting that closes this.
+- **`SSH_AUTH_SOCK` passes by design.** A command can have the SSH agent sign
+  with the keys it holds. `permissions.publication` still gates `git push`
+  and its relatives when the analyzer can read them.
+- **Containment.** `hardened` keeps `minimal`. A project file can raise
+  `full` or the default to `filtered`, and cannot lower `minimal` to it or
+  the default to `full`.
+
+Setting `permissions.command_env: "minimal"` restores the allowlist and also
 applies it when the sandbox is off.
 
 The allowlist is exactly `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`,

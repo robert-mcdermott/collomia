@@ -1361,3 +1361,51 @@ func TestSandboxToolCachesDefaultsOnAndOnlyTightens(t *testing.T) {
 		t.Fatalf("a project turned caches on: %v %+v", widened.Permissions.SandboxToolCaches, widened.Clamped)
 	}
 }
+
+// read_only_commands is a containment setting: on by default, off under the
+// hardened preset, and a repository can turn it off but not on.
+func TestReadOnlyCommandsDefaultsOnAndOnlyTightens(t *testing.T) {
+	if cfg := loadWithGlobal(t, `{}`, ""); cfg.Permissions.ReadOnlyCommands != ReadOnlyAllow {
+		t.Fatalf("default = %q", cfg.Permissions.ReadOnlyCommands)
+	}
+	if cfg := loadWithGlobal(t, `{"permissions":{"preset":"hardened"}}`, ""); cfg.Permissions.ReadOnlyCommands != ReadOnlyPrompt {
+		t.Fatalf("hardened = %q", cfg.Permissions.ReadOnlyCommands)
+	}
+	if cfg := loadWithGlobal(t, `{}`, `{"permissions":{"read_only_commands":"prompt"}}`); cfg.Permissions.ReadOnlyCommands != ReadOnlyPrompt || len(cfg.Clamped) != 0 {
+		t.Fatalf("a project could not turn it off: %q %+v", cfg.Permissions.ReadOnlyCommands, cfg.Clamped)
+	}
+	widened := loadWithGlobal(t, `{"permissions":{"read_only_commands":"prompt"}}`, `{"permissions":{"read_only_commands":"allow"}}`)
+	if widened.Permissions.ReadOnlyCommands != ReadOnlyPrompt || len(widened.Clamped) != 1 || widened.Clamped[0].Field != "read_only_commands" {
+		t.Fatalf("a project turned it on: %q %+v", widened.Permissions.ReadOnlyCommands, widened.Clamped)
+	}
+}
+
+// command_env has a middle value, which is also what unset means under a
+// sandbox. A repository can raise full or the default to it and cannot lower
+// minimal to it.
+func TestCommandEnvFilteredSitsBetweenFullAndMinimal(t *testing.T) {
+	if cfg := loadWithGlobal(t, `{"permissions":{"command_env":"filtered"}}`, ""); cfg.Permissions.CommandEnv != "filtered" {
+		t.Fatalf("global filtered = %q", cfg.Permissions.CommandEnv)
+	}
+	for _, global := range []string{`{"permissions":{"command_env":"full"}}`, `{}`} {
+		cfg := loadWithGlobal(t, global, `{"permissions":{"command_env":"filtered"}}`)
+		if cfg.Permissions.CommandEnv != "filtered" || len(cfg.Clamped) != 0 {
+			t.Fatalf("global %s: a project could not select filtered: %q %+v", global, cfg.Permissions.CommandEnv, cfg.Clamped)
+		}
+	}
+	cfg := loadWithGlobal(t, `{"permissions":{"command_env":"minimal"}}`, `{"permissions":{"command_env":"filtered"}}`)
+	if cfg.Permissions.CommandEnv != "minimal" || len(cfg.Clamped) != 1 || cfg.Clamped[0].Field != "command_env" {
+		t.Fatalf("a project loosened minimal to filtered: %q %+v", cfg.Permissions.CommandEnv, cfg.Clamped)
+	}
+	// The default must not be loosened to full by a repository either.
+	cfg = loadWithGlobal(t, `{}`, `{"permissions":{"command_env":"full"}}`)
+	if cfg.Permissions.CommandEnv == "full" || len(cfg.Clamped) != 1 {
+		t.Fatalf("a project loosened the default to full: %q %+v", cfg.Permissions.CommandEnv, cfg.Clamped)
+	}
+	if cfg := loadWithGlobal(t, `{"permissions":{"preset":"standard"}}`, ""); cfg.Permissions.CommandEnv != "filtered" {
+		t.Fatalf("standard preset = %q", cfg.Permissions.CommandEnv)
+	}
+	if cfg := loadWithGlobal(t, `{"permissions":{"preset":"hardened"}}`, ""); cfg.Permissions.CommandEnv != "minimal" {
+		t.Fatalf("hardened preset = %q", cfg.Permissions.CommandEnv)
+	}
+}

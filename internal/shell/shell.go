@@ -61,6 +61,12 @@ type Analysis struct {
 	// machine, each as "label: operation". Like CredentialTargets this is a
 	// report rather than a decision; permissions.publication rules on it.
 	PublicationTargets []string
+	// ReadOnly is true when the whole command only prints: every program in
+	// it is on the closed read-only list, used in a way that writes nothing
+	// and runs nothing, with no argument that could name a path outside the
+	// starting directory. See readonly.go. It is a report, like the fields
+	// above; permissions.read_only_commands rules on it.
+	ReadOnly bool
 }
 
 // wrappers run another command given as their arguments; the wrapped command
@@ -133,6 +139,7 @@ func analyzeAt(command, workspace, cwd string) Analysis {
 		// Nothing recognizable (e.g. bare assignments); treat as opaque.
 		a.flag("no executable could be identified")
 	}
+	a.ReadOnly = readOnlyCommand(&a, segments)
 	return a
 }
 

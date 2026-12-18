@@ -148,7 +148,7 @@ func TestPublicationSessionGrantCoversExactlyTheOperationShown(t *testing.T) {
 	if _, outcome, _ := m.decideBase("run_command", other); outcome != "prompt" {
 		t.Fatalf("a grant for npm publish covered cargo publish: outcome = %q", outcome)
 	}
-	if _, _, _, publications := m.SessionGrants(); len(publications) != 1 {
+	if _, _, _, publications, _ := m.SessionGrants(); len(publications) != 1 {
 		t.Fatalf("session publication grants = %v, want exactly one", publications)
 	}
 }

@@ -444,9 +444,15 @@ const configReferenceJSONC = `
     // later build outside the sandbox would use; false closes that at the
     // cost of naming each cache you need in sandbox_writable_roots.
     "sandbox_tool_caches": false,
-    // full | minimal. Sandboxed commands default to minimal when omitted;
-    // choose full deliberately when a command needs inherited credentials,
-    // proxy settings, or other toolchain variables.
+    // full | filtered | minimal. Sandboxed commands default to filtered when
+    // omitted; this reference shows the stricter allowlist. filtered passes
+    // the parent environment without the variables
+    // that look like they hold a secret (names containing KEY, TOKEN, SECRET,
+    // PASSWORD, CREDENTIAL, AUTH and similar, and URLs with a password in
+    // them), so proxies, cloud profiles, SSH_AUTH_SOCK and virtualenvs keep
+    // working. It is a filter by name, not a boundary: a secret in an
+    // unremarkable variable passes. Choose full deliberately when a command
+    // needs inherited credentials.
     "command_env": "minimal",
     // off | prompt | deny. Decides what happens when an action reaches a
     // well-known credential store: an SSH or GPG private key, a cloud CLI token
@@ -470,6 +476,15 @@ const configReferenceJSONC = `
     // confines writes; it limits network and outside reads only if the
     // sandbox_allow_* settings above say so.
     "unanalyzed_commands": "sandbox",
+    // allow | prompt. What a shell command that only prints gets: ls, grep,
+    // git status, git log | head. allow (the default) runs it without asking
+    // in every mode, the way read_file runs; prompt leaves it to the mode.
+    // The list is closed: a named program used in a way that writes nothing
+    // and runs nothing, with no path outside the workspace, no environment
+    // variable, no redirection to a file, and no network. A command that
+    // reaches a credential store still gets that prompt, and
+    // "commands": "allowlist" still asks.
+    "read_only_commands": "allow",
     // off | prompt | deny. Decides what happens when an action puts something
     // outside this machine: a package version, a container image, a pull
     // request or release, an infrastructure apply, a push to a Git remote, a

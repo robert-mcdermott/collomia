@@ -99,26 +99,87 @@ func (m Model) renderApproval() string {
 		}
 	}
 	body.WriteString(m.renderCapabilities(req.Capabilities, inner))
-	buttons := badge("Y  Approve", m.theme.Success) + "  "
+	if m.approvalEntry != "" {
+		body.WriteString(m.renderApprovalEntry(inner, accent))
+		return m.modalFrame(body.String(), accent, approvalModalMaxWidth)
+	}
+	buttons := []string{badge("Y  Approve", m.theme.Success)}
 	// Whether a tool-wide "always" is available is the permission layer's
 	// answer, not a rule restated here. Restating it is how this dialog came
 	// to offer "Always" for a private key that the permission layer then
 	// declined to remember.
 	if req.AllowsAlways {
-		buttons += badge("A  Always", m.theme.Warning) + "  "
+		buttons = append(buttons, badge("A  Always", m.theme.Warning))
 	}
 	if grantable := grantableCapabilities(req.Capabilities); len(grantable) > 0 {
-		buttons += badge("G  Allow "+describeGrant(grantable)+" this session", m.theme.Accent) + "  "
+		buttons = append(buttons, badge("G  Allow "+describeGrant(grantable)+" this session", m.theme.Accent))
 	}
-	buttons += badge("N  Deny", m.theme.Error)
+	if req.Editable {
+		buttons = append(buttons, badge("E  Edit", m.theme.Accent))
+	}
+	buttons = append(buttons, badge("N  Deny", m.theme.Error), badge("T  Deny, say why", m.theme.Error))
 	if req.Tool == "write_file" && req.Action.Preview != "" {
 		if hunks, err := diffmodel.ParseHunks(req.Action.Preview); err == nil && len(hunks) >= 2 {
-			buttons += "  " + badge(fmt.Sprintf("H  Review %d hunks", len(hunks)), m.theme.Accent)
+			buttons = append(buttons, badge(fmt.Sprintf("H  Review %d hunks", len(hunks)), m.theme.Accent))
 		}
 	}
-	body.WriteString("\n\n" + ansi.Wordwrap(buttons, inner, ""))
+	body.WriteString("\n\n" + wrapBadges(buttons, inner))
 	body.WriteString(m.renderDurableHint(req, inner))
 	return m.modalFrame(body.String(), accent, approvalModalMaxWidth)
+}
+
+// wrapBadges lays buttons out in rows without ever breaking one in two. A
+// word wrap does: it sees the space inside "T  Deny, say why" as a place to
+// break, and leaves a key on one row and its label on the next.
+func wrapBadges(badges []string, width int) string {
+	var rows []string
+	row, rowWidth := "", 0
+	for _, item := range badges {
+		itemWidth := lipgloss.Width(item)
+		if row != "" && rowWidth+2+itemWidth > width {
+			rows = append(rows, row)
+			row, rowWidth = "", 0
+		}
+		if row != "" {
+			row += "  "
+			rowWidth += 2
+		}
+		if itemWidth > width {
+			item = ansi.Truncate(item, width, "…")
+			itemWidth = width
+		}
+		row += item
+		rowWidth += itemWidth
+	}
+	if row != "" {
+		rows = append(rows, row)
+	}
+	return strings.Join(rows, "\n")
+}
+
+// renderApprovalEntry replaces the button row while the dialog is taking a
+// line of text: the reason for a refusal, or a rewritten command.
+func (m Model) renderApprovalEntry(inner int, accent string) string {
+	label, placeholder, hint := "What should it do instead?", "Say what to do instead…", "enter deny and send this to the model · esc back"
+	if m.approvalEntry == approvalEdit {
+		label, placeholder, hint = "Edit the command", "", "enter run the edited command · esc back"
+	}
+	in := m.input
+	in.Placeholder = placeholder
+	box := lipgloss.NewStyle().
+		Border(lipgloss.RoundedBorder()).
+		BorderForeground(lipgloss.Color(accent)).
+		Padding(0, 1)
+	if m.theme.Background != "" {
+		box = box.Background(lipgloss.Color(m.theme.Background))
+	}
+	// As in the question dialog: the textarea's width is its whole rendered
+	// width, the box's excludes its border, and each frame is reserved once.
+	in.SetWidth(max(1, inner-box.GetHorizontalFrameSize()))
+	in.SetHeight(min(4, max(1, in.LineCount())))
+	box = box.Width(max(1, inner-box.GetHorizontalBorderSize()))
+	return "\n\n" + m.styles.muted.Render(label) + "\n" + box.Render(in.View()) +
+		"\n" + m.styles.muted.Render(wrapAndLimit(hint, inner, 2))
 }
 
 // approvalPreviewPath is the file the preview describes, used only to pick a
@@ -154,6 +215,10 @@ func (m Model) renderDurableHint(req permission.Request, inner int) string {
 		rule = fmt.Sprintf(`{ "action": "allow", "host": %q }`, req.Action.Hosts[0])
 	case req.PostureGated && len(req.Action.Executables) > 0 && !req.Action.Uninspectable:
 		rule = fmt.Sprintf(`{ "action": "allow", "command": %q }`, req.Action.Executables[0])
+	case req.Action.Server != "":
+		// One server asking once per tool is the commonest recurring prompt
+		// there is, and the rule that ends it is one line.
+		rule = fmt.Sprintf(`{ "action": "allow", "server": %q }`, req.Action.Server)
 	}
 	if rule == "" {
 		return ""
@@ -295,6 +360,12 @@ func describeGrant(capabilities []permission.Capability) string {
 		// already in the Reach block above and only lengthens the button.
 		if capability.Kind == permission.CapabilityPublication {
 			parts = append(parts, publicationGrantLabel(capability.Values))
+			continue
+		}
+		// A server grant is wider than the one tool being asked about, and
+		// the button has to say so.
+		if capability.Kind == permission.CapabilityServer {
+			parts = append(parts, "every "+summarizeValues(capability.Values)+" tool")
 			continue
 		}
 		parts = append(parts, capabilityLabel(capability.Kind)+" "+summarizeValues(capability.Values))

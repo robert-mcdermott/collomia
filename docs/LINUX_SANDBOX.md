@@ -154,8 +154,8 @@ containment policy. It preserves dependency reads and package downloads:
 ```
 
 The two `sandbox_allow_*` compatibility switches default to `true`.
-Sandboxed commands use the minimal environment unless `command_env` is
-explicitly `full`; external build or package caches may still need narrow
+Sandboxed commands use the filtered environment (the parent's, without
+variables that look like secrets) unless `command_env` is set; external build or package caches may still need narrow
 `sandbox_writable_roots` grants.
 
 ### Fail-closed filesystem and user-data read confinement
@@ -237,7 +237,7 @@ Linux.
 | `sandbox_allow_read_outside_workspace` | `true` by default | `false` adds Landlock read/execute rights to the handled policy and limits user-data reads to allowed roots. |
 | `sandbox_readable_roots` | empty list | Additional read/execute-only files or directories. Used when read confinement is enabled. |
 | `sandbox_writable_roots` | empty list | Additional writable files or directories; these are automatically readable. |
-| `command_env` | `minimal` automatically when sandboxed | `minimal` reduces inherited environment variables and credentials; `full` deliberately passes the parent environment. |
+| `command_env` | `filtered` automatically when sandboxed | `filtered` passes the parent environment without variables that look like secrets; `minimal` passes about twenty basic variables only; `full` deliberately passes everything. |
 
 `sandbox_allow_network` controls only the command's network access. It is not
 an allowlist of hosts or domains. `sandbox_allow_read_outside_workspace`

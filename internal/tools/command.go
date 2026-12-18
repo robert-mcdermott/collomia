@@ -50,7 +50,13 @@ type RunCommandTool struct {
 	// MinimalEnv strips the parent environment down to basics so parent
 	// secrets are not inherited by agent commands.
 	MinimalEnv bool
-	Backend    sandbox.Backend
+	// FilteredEnv passes the parent environment without the variables that
+	// look like they hold a secret. MinimalEnv wins when both are set.
+	FilteredEnv bool
+	// Secrets are the credentials the configuration itself uses, which the
+	// filtered environment drops whatever their variables are called.
+	Secrets KnownSecrets
+	Backend sandbox.Backend
 	// EgressScoped requests brokered per-host egress instead of the
 	// all-or-nothing AllowNetwork switch. It is honored only where the sandbox
 	// backend can deny direct remote traffic while leaving loopback reachable;
@@ -192,6 +198,7 @@ func ActionFromAnalysis(summary, command string, analysis shell.Analysis) Action
 		ConfirmReasons:     analysis.ConfirmReasons,
 		CredentialTargets:  analysis.CredentialTargets,
 		PublicationTargets: analysis.PublicationTargets,
+		ReadOnly:           analysis.ReadOnly,
 	}
 }
 func (t RunCommandTool) Execute(ctx context.Context, raw json.RawMessage) (string, error) {
@@ -470,13 +477,16 @@ func (t RunCommandTool) sandboxPolicy(brokered bool) sandbox.Policy {
 // caller's favor: routing a sandboxed command's traffic is not a detail to
 // leave to a library's de-duplication order.
 func (t RunCommandTool) commandEnv(broker *egress.Broker, extra ...string) []string {
-	if !t.MinimalEnv && broker == nil && len(extra) == 0 {
+	if !t.MinimalEnv && !t.FilteredEnv && broker == nil && len(extra) == 0 {
 		return nil
 	}
 	var env []string
-	if t.MinimalEnv {
+	switch {
+	case t.MinimalEnv:
 		env = minimalEnv()
-	} else {
+	case t.FilteredEnv:
+		env = filteredEnv(t.Secrets)
+	default:
 		env = os.Environ()
 	}
 	env = append(env, extra...)

@@ -111,6 +111,7 @@ func TestSchemaEnumsAreTheValidatorsOwnVocabularies(t *testing.T) {
 		"PresetNames":           PresetNames(),
 		"ProtectCredentials":    ProtectCredentialsSettings(),
 		"UnanalyzedCommands":    UnanalyzedCommandSettings(),
+		"ReadOnlyCommands":      ReadOnlyCommandSettings(),
 		"PublicationSettings":   PublicationSettings(),
 	}
 	for defName, definition := range schemaDefinitions(t) {

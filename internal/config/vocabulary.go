@@ -84,7 +84,7 @@ var (
 	networkPostures       = []string{"open", "scoped"}
 	commandPostures       = []string{"open", "allowlist"}
 	sandboxEgressModes    = []string{SandboxEgressOff, SandboxEgressScoped}
-	commandEnvModes       = []string{"full", "minimal"}
+	commandEnvModes       = []string{"full", "filtered", "minimal"}
 	ruleActions           = []string{"allow", "prompt", "deny"}
 	agentRuleActions      = []string{"prompt", "deny"}
 	agentAvailabilities   = []string{"delegate", "primary", "both"}

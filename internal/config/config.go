@@ -300,6 +300,17 @@ type Permissions struct {
 	// command, which keep their own prompts. It confines writes; whether it
 	// also limits network and reads follows the sandbox_* settings above.
 	UnanalyzedCommands string `json:"unanalyzed_commands,omitempty"`
+	// ReadOnlyCommands decides what a shell command that only prints gets
+	// (ls, grep, git status, git log | head): "allow" (the default) runs it
+	// without asking in every autonomy mode, the way read_file runs, and
+	// "prompt" leaves it to the mode.
+	//
+	// The list is closed and conservative: a named program used in a way
+	// that writes nothing and runs nothing, with no argument that could name
+	// a path outside the workspace, no environment variable, no redirection
+	// to a file, and no network. A command that reaches a credential store
+	// still gets that prompt first, and commands=allowlist still asks.
+	ReadOnlyCommands string `json:"read_only_commands,omitempty"`
 	// ProtectCredentials decides what happens when an action reaches a
 	// well-known credential store — an SSH or GPG private key, a cloud CLI
 	// token cache, a registry authentication file, an environment file:
@@ -333,8 +344,11 @@ type Permissions struct {
 	// package manager is not a decision to publish with it.
 	Publication string `json:"publication,omitempty"`
 	// CommandEnv controls the environment passed to agent commands: "full"
-	// (inherit everything, the default) or "minimal" (PATH, HOME, and other
-	// basics only, keeping parent secrets out of child processes).
+	// (inherit everything, the default without a sandbox), "filtered"
+	// (inherit everything except variables that look like they hold a
+	// secret, the default with a sandbox), or "minimal" (PATH, HOME, and
+	// other basics only). "filtered" is a filter by name and shape and not a
+	// boundary; "minimal" is.
 	CommandEnv string `json:"command_env,omitempty"`
 	// ReviewerCommand, when set, runs before any non-read action is
 	// auto-approved. It receives the request as JSON on stdin; replying
@@ -530,6 +544,7 @@ func Defaults() Config {
 			ProtectCredentials:               ProtectCredentialsPrompt,
 			Publication:                      PublicationPrompt,
 			UnanalyzedCommands:               UnanalyzedSandbox,
+			ReadOnlyCommands:                 ReadOnlyAllow,
 			DeniedCommands: []string{
 				`(?i)(^|[;&|]\s*)(rm\s+-[^\s]*(rf|fr)[^\s]*|rmdir\s+/s)\s+([/~]|\.{1,2}|\*|[a-z]:\\)($|\s)`,
 				`(?i)(^|[;&|]\s*)(del|erase)\s+(?:/[^\s]+\s+)*[a-z]:\\(?:\*|\.\*)?($|\s)`,
@@ -704,6 +719,18 @@ func UnanalyzedCommandSettings() []string {
 	return []string{UnanalyzedSandbox, UnanalyzedPrompt}
 }
 
+// Settings for permissions.read_only_commands, from weakest to strongest.
+const (
+	ReadOnlyAllow  = "allow"
+	ReadOnlyPrompt = "prompt"
+)
+
+// ReadOnlyCommandSettings lists the selectable settings in increasing
+// strictness.
+func ReadOnlyCommandSettings() []string {
+	return []string{ReadOnlyAllow, ReadOnlyPrompt}
+}
+
 // Settings for permissions.protect_credentials, from weakest to strongest.
 const (
 	ProtectCredentialsOff    = "off"
@@ -752,6 +779,7 @@ type preset struct {
 	ProtectCredentials               string
 	Publication                      string
 	UnanalyzedCommands               string
+	ReadOnlyCommands                 string
 	AllowOutsideWorkspace            bool
 }
 
@@ -774,10 +802,11 @@ var presets = map[string]preset{
 		SandboxToolCaches:                true,
 		Network:                          "open",
 		Commands:                         "open",
-		CommandEnv:                       "minimal",
+		CommandEnv:                       "filtered",
 		ProtectCredentials:               ProtectCredentialsPrompt,
 		Publication:                      PublicationPrompt,
 		UnanalyzedCommands:               UnanalyzedSandbox,
+		ReadOnlyCommands:                 ReadOnlyAllow,
 	},
 	PresetHardened: {
 		// The strongest bundle an ordinary toolchain can still work under.
@@ -795,6 +824,7 @@ var presets = map[string]preset{
 		ProtectCredentials:               ProtectCredentialsDeny,
 		Publication:                      PublicationDeny,
 		UnanalyzedCommands:               UnanalyzedPrompt,
+		ReadOnlyCommands:                 ReadOnlyPrompt,
 	},
 	PresetFrictionless: {
 		// An explicit opt-out for users whose toolchain fights containment.
@@ -810,6 +840,7 @@ var presets = map[string]preset{
 		ProtectCredentials:               ProtectCredentialsOff,
 		Publication:                      PublicationOff,
 		UnanalyzedCommands:               UnanalyzedSandbox,
+		ReadOnlyCommands:                 ReadOnlyAllow,
 	},
 }
 
@@ -851,6 +882,7 @@ func (c *Config) applyPreset(name, layer string, declared map[string]bool) {
 	set("command_env", func() { c.Permissions.CommandEnv = bundle.CommandEnv })
 	set("protect_credentials", func() { c.Permissions.ProtectCredentials = bundle.ProtectCredentials })
 	set("unanalyzed_commands", func() { c.Permissions.UnanalyzedCommands = bundle.UnanalyzedCommands })
+	set("read_only_commands", func() { c.Permissions.ReadOnlyCommands = bundle.ReadOnlyCommands })
 	set("publication", func() { c.Permissions.Publication = bundle.Publication })
 }
 
@@ -870,13 +902,16 @@ func (c ClampedField) String() string {
 // Only these fields are clamped: they decide what an approved action can
 // reach. Autonomy mode, rules, and denied commands have their own rules.
 var containmentRank = map[string]map[string]int{
-	"sandbox":             {"off": 0, "auto": 1, "require": 2},
-	"command_env":         {"full": 0, "": 1, "minimal": 2},
+	"sandbox": {"off": 0, "auto": 1, "require": 2},
+	// Unset ranks with filtered: under a sandbox that is what it means, and
+	// without one it means full, which filtered only tightens.
+	"command_env":         {"full": 0, "filtered": 1, "": 1, "minimal": 2},
 	"network":             {"open": 0, "scoped": 1},
 	"commands":            {"open": 0, "allowlist": 1},
 	"sandbox_egress":      {"": 0, SandboxEgressOff: 0, SandboxEgressScoped: 1},
 	"protect_credentials": {"off": 0, "": 1, ProtectCredentialsPrompt: 1, ProtectCredentialsDeny: 2},
 	"unanalyzed_commands": {"": 0, UnanalyzedSandbox: 0, UnanalyzedPrompt: 1},
+	"read_only_commands":  {"": 0, ReadOnlyAllow: 0, ReadOnlyPrompt: 1},
 	"publication":         {"off": 0, "": 1, PublicationPrompt: 1, PublicationDeny: 2},
 }
 
@@ -930,6 +965,9 @@ func tightenContainment(inherited, declared Permissions) (Permissions, []Clamped
 	enum("publication", inherited.Publication, declared.Publication, func(v string) { result.Publication = v })
 	enum("unanalyzed_commands", inherited.UnanalyzedCommands, declared.UnanalyzedCommands, func(v string) {
 		result.UnanalyzedCommands = v
+	})
+	enum("read_only_commands", inherited.ReadOnlyCommands, declared.ReadOnlyCommands, func(v string) {
+		result.ReadOnlyCommands = v
 	})
 	boolean("sandbox_allow_network", inherited.SandboxAllowNetwork, declared.SandboxAllowNetwork, func(v bool) { result.SandboxAllowNetwork = v })
 	boolean("sandbox_allow_read_outside_workspace", inherited.SandboxAllowReadOutsideWorkspace, declared.SandboxAllowReadOutsideWorkspace, func(v bool) {
@@ -1218,6 +1256,7 @@ func (c Config) ValidateFields() []FieldError {
 		enumField{field: "permissions.protect_credentials", value: c.Permissions.ProtectCredentials, allowed: ProtectCredentialsSettings(), optional: true},
 		enumField{field: "permissions.publication", value: c.Permissions.Publication, allowed: PublicationSettings(), optional: true},
 		enumField{field: "permissions.unanalyzed_commands", value: c.Permissions.UnanalyzedCommands, allowed: UnanalyzedCommandSettings(), optional: true},
+		enumField{field: "permissions.read_only_commands", value: c.Permissions.ReadOnlyCommands, allowed: ReadOnlyCommandSettings(), optional: true},
 	)
 	for i, root := range c.Permissions.SandboxWritableRoots {
 		if strings.TrimSpace(root) == "" {

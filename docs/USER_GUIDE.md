@@ -1089,10 +1089,11 @@ get `standard`, which is exactly what earlier releases did.
 | `allow_outside_workspace` | `false` | `false` | `false` |
 | `network` | `open` | `open` | `scoped` |
 | `commands` | `open` | `open` | `allowlist` |
-| `command_env` | `full` | `minimal` | `minimal` |
+| `command_env` | `full` | `filtered` | `minimal` |
 | `protect_credentials` | `off` | `prompt` | `deny` |
 | `publication` | `off` | `prompt` | `deny` |
 | `unanalyzed_commands` | `sandbox` | `sandbox` | `prompt` |
+| `read_only_commands` | `allow` | `allow` | `prompt` |
 
 No preset sets `sandbox_egress`. Scoped egress is enforceable on macOS only,
 so folding it into a cross-platform bundle would make one preset name mean
@@ -1144,7 +1145,7 @@ ambiguous.
 applies to `sandbox`, `sandbox_allow_network`, `sandbox_egress`,
 `sandbox_allow_read_outside_workspace`, `command_env`, `network`, `commands`,
 `sandbox_tool_caches`, `allow_outside_workspace`, `protect_credentials`,
-`publication`, and `unanalyzed_commands`, and it
+`publication`, `unanalyzed_commands`, and `read_only_commands`, and it
 applies the same way to an explicit field and to a preset:
 
 | global (`~/.collomia/config.json`) | project (`.collomia.json`) | effective |
@@ -1197,8 +1198,9 @@ layer is read at all; these rules decide what it may do once it is trusted.
 | `sandbox_writable_roots` | string list | Additional narrowly scoped read/write roots for sandboxed commands, resolved from the workspace when relative. Every writable root is implicitly readable. |
 | `protect_credentials` | string | `off`, `prompt` (default), or `deny`. Protects recognized credential-store locations from file tools and commands; a matching operation-scoped rule may authorize `prompt`, while `deny` cannot be overridden by a session grant. See [Credential files](#credential-files). |
 | `publication` | string | `off`, `prompt` (default), or `deny`. Decides what happens when an action puts something outside this machine: publishing a package or image, opening a pull request or release, applying infrastructure, pushing to a Git remote, or running a command on another host. Under `prompt` it is not covered by autopilot or a tool-wide "always allow"; a rule naming the operation is. See [Publishing outside this machine](#publishing-outside-this-machine). |
+| `read_only_commands` | string | `allow` (default) or `prompt`. Whether a shell command that only prints (`ls`, `grep`, `git status`) runs without asking in every mode. See [Commands that only read](#commands-that-only-read). |
 | `unanalyzed_commands` | string | `sandbox` (default) or `prompt`. What `autopilot` does with a command whose effect could not be read from its text: inline code, command substitution, or a program piped into an interpreter. `sandbox` runs it without asking when the OS sandbox will confine its writes; `prompt` always asks. Destructive, credential-reaching and publishing commands keep their own prompts. See [Commands the analyzer cannot read](#commands-the-analyzer-cannot-read). |
-| `command_env` | string | `full` or `minimal`; if omitted while sandboxing is enabled, minimal is used. |
+| `command_env` | string | `full`, `filtered`, or `minimal`; if omitted while sandboxing is enabled, `filtered` is used. See [Command environment](#command-environment). |
 | `reviewer_command` | string | Optional external policy reviewer for otherwise auto-approved non-read actions. |
 
 Each rule supports:
@@ -2090,8 +2092,8 @@ when the platform backend is available and warns visibly when it is not.
 
 | Mode | Workspace reads | Workspace writes | Shell/background commands | Outside workspace | MCP/external calls |
 | --- | --- | --- | --- | --- | --- |
-| `ask` | Automatic | Prompt | Prompt | Prompt, only if outside access is enabled | Prompt |
-| `workspace` | Automatic | Automatic | Prompt | Prompt, only if outside access is enabled | Prompt |
+| `ask` | Automatic | Prompt | Prompt, except [commands that only read](#commands-that-only-read) | Prompt, only if outside access is enabled | Prompt |
+| `workspace` | Automatic | Automatic | Prompt, except [commands that only read](#commands-that-only-read) | Prompt, only if outside access is enabled | Prompt |
 | `autopilot` | Automatic | Automatic | Automatic, subject to hard checks | Automatic only when outside access is enabled | Prompt unless explicitly allowed |
 
 Select a persistent default:
@@ -2240,6 +2242,35 @@ Rules are ordered; the first matching rule wins:
   }
 }
 ```
+
+#### Things that should always ask
+
+A `prompt` rule is how you mark something as careful: it is read before the
+autonomy mode, before a tool-wide "always", and before any session grant, so
+it asks in `autopilot` too. This is what makes it reasonable to run with few
+prompts everywhere else.
+
+```json
+"rules": [
+  { "action": "prompt", "path": "/work/repo/infra/prod/**", "reason": "production infrastructure" },
+  { "action": "prompt", "host": "*.prod.example.com" },
+  { "action": "prompt", "command": "terraform apply" },
+  { "action": "prompt", "command": "kubectl delete" }
+]
+```
+
+- A **`path`** rule takes an absolute path and matches the file tools
+  (`read_file`, `write_file`, `edit_file`, `apply_patch`). It cannot see the
+  arguments of a shell command, so `cat infra/prod/main.tf` is not matched by
+  it. For that reason, while any rule asks or denies by path, a
+  [command that only reads](#commands-that-only-read) goes back to asking in
+  `ask` and `workspace`. In `autopilot`, shell commands are not matched by a
+  path rule at all; name the commands that matter.
+- A **`host`** rule matches the endpoints an action names: the web tools,
+  MCP servers with a declared endpoint, and the hosts read out of a command.
+- A **`command`** rule matches an executable (`terraform`) or, with a space,
+  an operation (`terraform apply`).
+- A **`server`** rule matches an MCP server.
 
 Evaluate a command without running it:
 
@@ -2553,6 +2584,56 @@ the OS sandbox will confine it:
 the audit record's source is `sandbox`. The reasoning and limits are in the
 [security model](SECURITY.md#unanalyzed-commands-in-autopilot).
 
+#### Commands that only read
+
+A shell command whose whole effect is to print runs without a prompt in every
+autonomy mode, the way `read_file` and `list_files` do:
+
+```jsonc
+"permissions": {
+  "read_only_commands": "allow"   // allow | prompt
+}
+```
+
+- **What it covers.** A closed list of programs, used in a way that writes
+  nothing and runs nothing:
+  - files: `ls`, `cat`, `head`, `tail`, `wc`, `stat`, `du`, `tree`, `diff`,
+    `grep`, `rg`, `find`, `fd`, `sort`, `uniq`, `cut`, `jq`, `sed -n`, `awk`;
+  - Git: `status`, `log`, `diff`, `show`, `blame`, `branch` and `tag` as
+    listings, `remote -v`, `stash list`, `rev-parse`, `ls-files`;
+  - the machine: `pwd`, `date`, `whoami`, `uname`, `hostname`, `which`, `df`;
+  - tools: `go version|env|list|doc`, `npm ls`, `pip list|show|freeze`,
+    `brew list|info`, `docker ps|images`, `systemctl status`,
+    `launchctl list`, `crontab -l`, and `--version` for common programs.
+- **Pipelines and lists count** when every part is on the list:
+  `git log --oneline | head -20`, `cd internal && ls`.
+- **What takes a command off the list.**
+  - A flag that writes or runs something: `find -exec`, `find -delete`,
+    `sort -o`, `sed -i`, `rg --pre`, `git -c`, `git diff --output`.
+  - A path that is or could be outside the workspace: an absolute path, `~`,
+    a `..` component, or a variable such as `$HOME`.
+  - A leading assignment (`PAGER=x git log`) or a program named by path
+    (`./ls`).
+  - A redirection to a file. `2>&1` and `>/dev/null` are fine.
+  - The network: `git ls-remote`, `kubectl get`, `curl`.
+- **What is never on it.** Anything that prints the environment (`env`,
+  `printenv`, `echo $SECRET`, `ps`), `docker inspect` and `docker logs`, and
+  Git configuration other than the repository's own.
+- **What still asks first.** A credential store, so `cat .env` prompts as
+  before. A `prompt` or `deny` rule. `"commands": "allowlist"`.
+- **Withheld while a rule guards a path.** If any rule asks or denies by
+  `path`, read-only commands are left to the mode. A path rule cannot see
+  inside a shell command, and `cat` should not read without asking a file
+  that `read_file` has to ask about.
+- **Not on Windows.** The list describes Unix tools; nothing is classified
+  there.
+- **To extend it** write a rule. Rules can name an operation:
+  `{"action": "allow", "command": "kubectl get"}`.
+- **To turn it off** set `"read_only_commands": "prompt"`. The `hardened`
+  preset does, and a project file can turn it off but not on.
+
+`collo policy check 'git status'` reports `allow (source: read-only)`.
+
 Collomia uses an outcome-aware built-in classifier in addition to regex
 denials. It tracks common wrappers and literal shell payloads, resolves paths
 against the workspace, and separates commands into three groups:
@@ -2767,9 +2848,48 @@ default:
 
 ### Command environment
 
-`command_env: "full"` passes the parent environment to shell and background
-commands. When `command_env` is omitted and sandboxing is `auto` or `require`,
-Collomia automatically uses the minimal environment.
+There are three settings:
+
+| `command_env` | A command sees | Default when |
+| --- | --- | --- |
+| `full` | your whole environment | the sandbox is `off` |
+| `filtered` | your environment without what looks like a secret | the sandbox is `auto` or `require` |
+| `minimal` | about twenty basic variables | never; you choose it |
+
+The default follows the configured sandbox mode, not whether the sandbox
+turned out to be available, so a host where `auto` degrades does not get the
+whole environment back.
+
+`"filtered"` passes the parent environment without the variables that look
+like they hold a secret:
+
+- a name containing `KEY`, `TOKEN`, `SECRET`, `PASSWORD`, `PASSWD`,
+  `PASSPHRASE`, `CREDENTIAL`,
+  `PRIVATE`, `COOKIE`, `AUTH`, `SIGNATURE`, `BEARER`,
+  `JWT`, `WEBHOOK` or `DSN`, or
+  ending in `_PAT`, `_PWD`, `_PASS` or `_PW`, in any letter case;
+- any variable whose value is a URL with a password in it
+  (`postgres://app:pw@host/db`);
+- every credential Collomia's own configuration uses, whatever its variable
+  is called: the variable a provider's `api_key_env` names, and any variable
+  holding a value that a provider key, a provider header, or an MCP server's
+  `env` or `headers` ended up with.
+
+`GIT_AUTHOR_NAME`, `GOPRIVATE` and `XAUTHORITY` are not secrets and pass.
+
+So proxies, `AWS_PROFILE` and `AWS_REGION`, `KUBECONFIG`, `GOPATH`, an active
+virtualenv and anything set by direnv or nvm keep working, and
+`GITHUB_TOKEN`, `OPENAI_API_KEY`, `AWS_SECRET_ACCESS_KEY` and `DATABASE_URL`
+do not reach a command. Two things to know before choosing it:
+
+- **It is a filter by name, not a boundary.** A secret in a variable called
+  `DEPLOY_CFG` passes. `minimal` is the setting for when that matters.
+- **`SSH_AUTH_SOCK` passes.** It is a path, and it lets a command ask your SSH
+  agent to sign with the keys it holds, which is what makes `git` over SSH
+  work. Pushing is still gated by `permissions.publication`.
+
+To see exactly what a command gets, ask the agent to run `env | sort`. For
+the stricter allowlist, set `"command_env": "minimal"`.
 
 `"minimal"` is an allowlist, not a filter. Exactly these variables are passed
 through, and only when they are set in the parent environment:
@@ -2796,7 +2916,8 @@ asdf, or nvm shims. Note that `GOROOT` and `GOCACHE` are kept while `GOPATH` and
 are not — a deliberate narrow carve-out for Go builds, not general toolchain
 support.
 
-There is no per-variable passthrough: `command_env` is `full` or `minimal`. A
+There is no per-variable passthrough: `command_env` is `full`, `filtered` or
+`minimal`. A
 command that needs one value can set it inline, because the command string is
 yours — `HTTPS_PROXY=http://proxy.example.com:3128 npm ci`. Prefer that, or a
 narrow purpose-built wrapper, over opting the whole session into `full`.
@@ -2947,6 +3068,8 @@ complete set is worth having:
 | `denied-tool` | the tool is disabled by configuration |
 | `analysis` | command analysis, e.g. an uninspectable command |
 | `sandbox` | an unanalyzed command allowed in `autopilot` because the OS sandbox confines it |
+| `read-only` | a shell command whose whole effect is to print, allowed by `permissions.read_only_commands` |
+| `interactive-edit` | a command the person rewrote in the approval dialog; the rule names the command it replaced |
 | `safety` | a built-in catastrophic denial or one-time confirmation |
 | `credentials` | `permissions.protect_credentials` |
 | `publication` | `permissions.publication` — the action puts something outside this machine |
@@ -4008,9 +4131,31 @@ summary, reason, normalized resources, and a colored diff when available.
 | --- | --- |
 | `y` or `enter` | Allow once. |
 | `a` | Allow and auto-approve this exact tool for the remainder of the process. Not offered for a posture-gated prompt, where it would not satisfy the posture. |
-| `g` | Allow and remember exactly the reach shown — these executables, these endpoints — for the remainder of the process. Offered only when something is safely grantable. |
+| `g` | Allow and remember exactly the reach shown — these executables, these endpoints, or every tool of this MCP server — for the remainder of the process. Offered only when something is safely grantable. |
+| `e` | Edit the command, then run the edited one. Offered for `run_command`. |
 | `n` or `esc` | Deny. |
+| `t` | Deny, and say what to do instead. |
 | `h` | For a `write_file` proposal with at least two hunks, enter hunk review. |
+
+`t` and `e` turn the button row into a one-line editor. `enter` sends it and
+`esc` returns to the buttons without deciding anything.
+
+- **Deny, say why (`t`).** What you type goes back to the model as the result
+  of the refused call ("Tool denied by the user, who said: …"), so the turn
+  continues in the direction you gave it. A plain `n` only tells the model it
+  was refused, and it then guesses why.
+- **Edit (`e`).** The editor starts with the proposed command. The command
+  you send is what runs, and the model is told first that it was edited and
+  what ran.
+  - Typing the command is the approval for it, so it does not ask a second
+    time, even for something that would have prompted.
+  - It is still checked. A command classified as catastrophic, one matched by
+    a `deny` rule, and one refused by `protect_credentials` or `publication`
+    set to `deny` are refused as they would be from the model.
+  - An edit is a one-time answer: it records no "always" and no session
+    grant.
+  - The activity log shows two entries: the proposed command as not run, and
+    the edited one with source `interactive-edit`.
 
 In hunk review, `up`/`down` or `j`/`k` navigate, `space` includes/excludes the
 current hunk, `a` includes all, `enter` applies selected hunks, and `esc`
@@ -4176,7 +4321,7 @@ Global navigation keys can be remapped by action. Each omitted action inherits
 its earlier/default binding, so a project may override just one user binding.
 Supported values are `ctrl+letter`, `alt+letter`, `f1` through `f12`, `pgup`,
 `pgdown`, `home`, and `end`. Duplicate global bindings fail configuration
-validation. Approval `y`/`a`/`g`/`n`, question `enter`/`esc`, and keys shown inside
+validation. Approval `y`/`a`/`g`/`e`/`n`/`t`, question `enter`/`esc`, and keys shown inside
 transcript/diff modes remain fixed so safety decisions and modal help stay
 unambiguous.
 
@@ -5608,6 +5753,14 @@ characters. Calls are classified as external risk and identify their MCP
 server for `permissions.rules`. MCP tool annotations never lower Collomia's
 permission requirement. Autopilot does not automatically approve them.
 
+The approval dialog offers three answers for an MCP call: this call, this one
+tool for the session (`A`), or **every tool of this server for the session**
+(`G`). The server-wide answer exists because a server with nine tools
+otherwise asks nine times. It lasts until Collomia exits, is listed under
+`grants` in `/status`, and does not override a `deny` or `prompt` rule for one
+of the server's tools. To make it permanent, add the rule the dialog shows:
+`{"action": "allow", "server": "docs"}`.
+
 Example scoped approval:
 
 ```json
@@ -6788,8 +6941,10 @@ confinement is enabled, add immutable dependencies or SDKs to
 `sandbox_writable_roots`. Avoid granting the whole home directory. The common
 tool caches are already writable unless `sandbox_tool_caches` is `false`; see
 [Tool caches](#tool-caches).
-If `command_env` is minimal, proxy, registry, compiler, cloud, or package
-credentials may be absent; select `full` deliberately when those values are
+Under the default `filtered` environment, variables that look like
+credentials are absent (`NPM_TOKEN`, `GITHUB_TOKEN`); under `minimal`, proxy,
+registry, compiler and cloud settings are absent too. Select `full`
+deliberately when those values are
 required. Windows AppContainer also blocks loopback to ordinary unpackaged
 local servers. The command result mentions sandboxing when a sandboxed failure
 occurs. Prefer a narrow fix over globally disabling controls.

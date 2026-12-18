@@ -83,10 +83,16 @@ type Model struct {
 	runEvents      chan runMsg
 	cancel         context.CancelFunc
 	pending        *approvalEnvelope
-	hunkReview     *hunkReviewState
-	question       *questionEnvelope
-	questionDraft  string
-	picker         *picker
+	// approvalEntry is set while the approval dialog is taking a line of
+	// text: approvalGuidance for what to do instead of the refused action,
+	// approvalEdit for a rewritten command. approvalDraft holds the composer
+	// text it displaced.
+	approvalEntry string
+	approvalDraft string
+	hunkReview    *hunkReviewState
+	question      *questionEnvelope
+	questionDraft string
+	picker        *picker
 	// providerSetup hosts the setup flow inside the session (/providers).
 	// While it is open it owns the screen and the keyboard, except for an
 	// approval or question from a running turn, which always comes first.
@@ -977,12 +983,87 @@ func (m Model) handleQuestionKey(key tea.KeyMsg) (bool, tea.Model, tea.Cmd) {
 	return true, m, cmd
 }
 
+// The two kinds of text the approval dialog can take.
+const (
+	approvalGuidance = "guidance"
+	approvalEdit     = "edit"
+)
+
+// beginApprovalEntry turns the dialog's button row into a one-line editor.
+func (m Model) beginApprovalEntry(kind, initial string) (tea.Model, tea.Cmd) {
+	m.approvalEntry = kind
+	m.approvalDraft = m.input.Value()
+	m.input.Reset()
+	m.input.SetValue(initial)
+	m.input.CursorEnd()
+	m.input.Focus()
+	m.layout()
+	m.refresh()
+	return m, nil
+}
+
+// endApprovalEntry puts the composer back as it was before the dialog used it.
+func (m *Model) endApprovalEntry() {
+	m.approvalEntry = ""
+	m.setComposerValue(m.approvalDraft)
+	m.approvalDraft = ""
+	m.input.Blur()
+}
+
+// handleApprovalEntryKey edits the line; enter sends it and esc returns to
+// the buttons without deciding anything.
+func (m Model) handleApprovalEntryKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch key.String() {
+	case "esc":
+		m.endApprovalEntry()
+		m.layout()
+		m.refresh()
+		return m, nil
+	case "enter":
+		text := strings.TrimSpace(m.input.Value())
+		var decision permission.Decision
+		switch m.approvalEntry {
+		case approvalEdit:
+			if text == "" {
+				// An emptied command is not an approval of anything.
+				return m, nil
+			}
+			decision = permission.Decision{Allow: true, Command: &text}
+		default:
+			decision = permission.Decision{Guidance: text}
+		}
+		m.endApprovalEntry()
+		m.pending.reply <- decision
+		m.pending = nil
+		m.input.Focus()
+		m.layout()
+		m.refresh()
+		return m, m.broker.wait()
+	}
+	var cmd tea.Cmd
+	m.input, cmd = m.input.Update(key)
+	return m, cmd
+}
+
 func (m Model) handleApprovalKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
+	if m.approvalEntry != "" {
+		return m.handleApprovalEntryKey(key)
+	}
 	if strings.ToLower(key.String()) == "h" {
 		return m.tryEnterHunkReview(), nil
 	}
 	var decision *permission.Decision
 	switch strings.ToLower(key.String()) {
+	case "t":
+		// Refuse, and say what to do instead. The text goes back to the
+		// model as the tool result.
+		return m.beginApprovalEntry(approvalGuidance, "")
+	case "e":
+		// Rewrite the command, then run the rewritten one.
+		if !m.pending.request.Editable {
+			return m, nil
+		}
+		return m.beginApprovalEntry(approvalEdit, m.pending.request.Action.Command)
 	case "y", "enter":
 		value := permission.Decision{Allow: true}
 		decision = &value

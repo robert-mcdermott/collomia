@@ -39,10 +39,15 @@ func ConfiguredRunCommandTool(workspace string, cfg appconfig.Config, maxOutput 
 	command.ExtraReadableRoots = append([]string(nil), cfg.Permissions.SandboxReadableRoots...)
 	command.ExtraWritableRoots = append([]string(nil), cfg.Permissions.SandboxWritableRoots...)
 	command.ToolCaches = cfg.Permissions.SandboxToolCaches
-	// Sandboxed configurations default to the minimal environment; an
-	// explicit command_env setting always wins.
+	// Sandboxed configurations default to the filtered environment: the
+	// parent's, without what looks like a secret. An explicit command_env
+	// setting always wins. The default follows the configured mode and not
+	// whether the sandbox turned out to be available, so a host where auto
+	// degrades does not quietly get the whole environment back.
 	sandboxed := command.SandboxMode == sandbox.ModeAuto || command.SandboxMode == sandbox.ModeRequire
-	command.MinimalEnv = cfg.Permissions.CommandEnv == "minimal" || (cfg.Permissions.CommandEnv == "" && sandboxed)
+	command.MinimalEnv = cfg.Permissions.CommandEnv == "minimal"
+	command.FilteredEnv = cfg.Permissions.CommandEnv == "filtered" || (cfg.Permissions.CommandEnv == "" && sandboxed)
+	command.Secrets = SecretsFromConfig(cfg)
 	return command, nil
 }
 

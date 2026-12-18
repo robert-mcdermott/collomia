@@ -40,6 +40,11 @@ type Request struct {
 	// AllowsAlways reports whether a tool-wide "always allow" is available for
 	// this request. It is the single authority on that question.
 	//
+	// Editable reports whether the approver may answer with an edited command
+	// (Decision.Command). It is true only when the caller has said it will
+	// run the edited command through AuthorizeEdited and execute that, so an
+	// edit can never be accepted by a caller that would run the original.
+	Editable bool
 	// It exists as a field rather than as a rule each caller re-derives
 	// because the rule was previously copied into the approval dialog and the
 	// key handler, and both copies went stale when credential stores were
@@ -92,7 +97,29 @@ type Decision struct {
 	// execution — used when the user approved only some hunks of a
 	// write_file diff rather than the whole file.
 	Content *string
+	// Guidance, on a denial, is what the person said to do instead. It goes
+	// back to the model as the tool result, so a refusal redirects the turn
+	// rather than leaving the model to guess why it was refused.
+	Guidance string
+	// Command, on an approval of an editable request, is the command the
+	// person wants run in place of the one proposed.
+	Command *string
 }
+
+// Denial is a refusal by the person at the dialog. It unwraps to ErrDenied.
+type Denial struct {
+	Summary  string
+	Guidance string
+}
+
+func (d *Denial) Error() string {
+	if d.Guidance == "" {
+		return ErrDenied.Error() + ": " + d.Summary
+	}
+	return ErrDenied.Error() + ": " + d.Summary + " (the user said: " + d.Guidance + ")"
+}
+
+func (d *Denial) Unwrap() error { return ErrDenied }
 
 // Grant reports how an authorization was decided, for events and audit.
 type Grant struct {
@@ -101,6 +128,9 @@ type Grant struct {
 	// ContentOverride carries a selectively-approved write, when the user
 	// picked hunks instead of accepting the whole proposed change.
 	ContentOverride *string
+	// CommandOverride carries a command the user edited in the dialog. The
+	// caller must pass the edited action to AuthorizeEdited and run that.
+	CommandOverride *string
 }
 
 type Approver func(context.Context, Request) (Decision, error)
@@ -130,6 +160,9 @@ type Manager struct {
 	// could not be read from its text: let an enforcing sandbox stand in for
 	// a person, or always ask.
 	unanalyzed string
+	// readOnly decides whether a shell command that only prints runs without
+	// asking, the way a read_file does, or is left to the autonomy mode.
+	readOnly string
 	// allowedCommands and allowedHosts are session grants scoped to one
 	// executable or one endpoint, the narrow counterpart of "always allow
 	// this tool".
@@ -141,6 +174,10 @@ type Manager struct {
 	// allowedPublications holds publication targets approved for this session,
 	// stored as the exact "label: operation" string the user was shown.
 	allowedPublications map[string]bool
+	// allowedServers holds MCP servers approved for this session. A grant
+	// covers every tool the server offers, which is what "always" per tool
+	// could not say: one server asked seventeen times across nine tools.
+	allowedServers map[string]bool
 
 	profileDenied         map[string]bool
 	profileDeniedCommands []*regexp.Regexp
@@ -185,14 +222,19 @@ func New(cfg appconfig.Permissions, approver Approver) *Manager {
 	if unanalyzed == "" {
 		unanalyzed = appconfig.UnanalyzedSandbox
 	}
+	readOnly := strings.ToLower(strings.TrimSpace(cfg.ReadOnlyCommands))
+	if readOnly == "" {
+		readOnly = appconfig.ReadOnlyAllow
+	}
 	return &Manager{
 		mode: cfg.Mode, baseMode: cfg.Mode, allowed: allowed, denied: denied,
 		network: network, commands: commands, protectCredentials: protectCredentials,
 		publication:     publication,
 		unanalyzed:      unanalyzed,
+		readOnly:        readOnly,
 		allowedCommands: map[string]bool{}, allowedHosts: map[string]bool{}, allowedCredentials: map[string]bool{},
-		allowedPublications: map[string]bool{},
-		profileDenied:       map[string]bool{}, allowOutside: cfg.AllowOutsideWorkspace,
+		allowedPublications: map[string]bool{}, allowedServers: map[string]bool{},
+		profileDenied: map[string]bool{}, allowOutside: cfg.AllowOutsideWorkspace,
 		rules: cfg.Rules, reviewer: cfg.ReviewerCommand, approver: approver,
 	}
 }
@@ -326,6 +368,8 @@ func (m *Manager) decideBase(tool string, action tools.Action) (Grant, string, s
 	protectCredentials := m.protectCredentials
 	publicationSetting := m.publication
 	unanalyzed := m.unanalyzed
+	readOnly := m.readOnly
+	guardedPaths := guardsAPath(rules) || guardsAPath(m.restrictions)
 	scopes := m.scopeSnapshotLocked()
 	m.mu.RUnlock()
 	credentials := credentialTargets(action, protectCredentials)
@@ -451,6 +495,21 @@ func (m *Manager) decideBase(tool string, action tools.Action) (Grant, string, s
 	if sessionAllowed {
 		return Grant{Source: "session"}, "allow", ""
 	}
+	if action.Server != "" && scopes.servers[action.Server] {
+		return Grant{Source: "session-scope", Rule: "session grant for MCP server " + action.Server}, "allow", ""
+	}
+	// A command that only prints is in the position of a read_file: asking
+	// about it every time is how an approval prompt stops being read. It is
+	// reached only after everything above has had its say, so a credential
+	// store, a rule, and the allowlist posture each still come first.
+	//
+	// It is withheld when any rule asks or denies by path. Such a rule sees
+	// the paths a file tool declares and cannot see the arguments of a shell
+	// command, so `cat infra/prod/x` would otherwise read without asking a
+	// file that read_file has to ask about.
+	if action.ReadOnly && readOnly == appconfig.ReadOnlyAllow && !guardedPaths && action.Risk == tools.RiskExecute && !action.Outside {
+		return Grant{Source: ReadOnlyGrant, Rule: "command only reads the workspace"}, "allow", ""
+	}
 	// External actions do not ride along with autopilot, except a read of
 	// the public internet through the built-in guarded client. MCP calls and
 	// anything else external still reach a person.
@@ -549,6 +608,7 @@ type scopeGrants struct {
 	hosts        map[string]bool
 	credentials  map[string]bool
 	publications map[string]bool
+	servers      map[string]bool
 }
 
 func (m *Manager) scopeSnapshotLocked() scopeGrants {
@@ -557,6 +617,10 @@ func (m *Manager) scopeSnapshotLocked() scopeGrants {
 		hosts:        make(map[string]bool, len(m.allowedHosts)),
 		credentials:  make(map[string]bool, len(m.allowedCredentials)),
 		publications: make(map[string]bool, len(m.allowedPublications)),
+		servers:      make(map[string]bool, len(m.allowedServers)),
+	}
+	for server := range m.allowedServers {
+		snapshot.servers[server] = true
 	}
 	for name := range m.allowedCommands {
 		snapshot.commands[name] = true
@@ -674,6 +738,20 @@ func (g scopeGrants) describe(action tools.Action) string {
 	}
 	return strings.Join(parts, "; ")
 }
+
+// guardsAPath reports a rule that asks or denies by path.
+func guardsAPath(rules []appconfig.Rule) bool {
+	for _, rule := range rules {
+		if rule.Path != "" && rule.Action != "allow" {
+			return true
+		}
+	}
+	return false
+}
+
+// ReadOnlyGrant is the Grant.Source of a shell command allowed because its
+// whole effect is to print.
+const ReadOnlyGrant = "read-only"
 
 // SandboxGrant is the Grant.Source of a command allowed because the OS sandbox
 // stood in for a person. The caller must run such a command under
@@ -797,7 +875,13 @@ func (m *Manager) Capabilities(action tools.Action) []Capability {
 		out = append(out, capability)
 	}
 	if action.Server != "" {
-		out = append(out, Capability{Kind: CapabilityServer, Values: []string{action.Server}})
+		// Grantable for the session: the grant covers every tool this server
+		// offers, and the dialog says so. A rule can still deny or prompt for
+		// any one of them, because rules are read first.
+		out = append(out, Capability{
+			Kind: CapabilityServer, Values: []string{action.Server},
+			Grantable: !oneTime, Granted: scopes.servers[action.Server],
+		})
 	}
 	return out
 }
@@ -805,7 +889,7 @@ func (m *Manager) Capabilities(action tools.Action) []Capability {
 // SessionGrants reports the per-capability grants accumulated this process,
 // sorted, so the user can see what they have handed out without reading the
 // audit ledger.
-func (m *Manager) SessionGrants() (commands, hosts, credentials, publications []string) {
+func (m *Manager) SessionGrants() (commands, hosts, credentials, publications, servers []string) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	for name := range m.allowedCommands {
@@ -823,8 +907,12 @@ func (m *Manager) SessionGrants() (commands, hosts, credentials, publications []
 	sort.Strings(commands)
 	sort.Strings(hosts)
 	sort.Strings(credentials)
+	for server := range m.allowedServers {
+		servers = append(servers, server)
+	}
 	sort.Strings(publications)
-	return commands, hosts, credentials, publications
+	sort.Strings(servers)
+	return commands, hosts, credentials, publications, servers
 }
 
 // GrantableKinds lists the dimensions an approver may hand a session grant
@@ -882,11 +970,56 @@ func (m *Manager) applyGrants(action tools.Action, kinds []string) {
 			for _, target := range publicationTargets(action, m.publication) {
 				m.allowedPublications[target] = true
 			}
+		case CapabilityServer:
+			if action.Server != "" && len(action.ConfirmReasons) == 0 {
+				m.allowedServers[action.Server] = true
+			}
 		}
 	}
 }
 
 func (m *Manager) Authorize(ctx context.Context, tool string, action tools.Action) (Grant, error) {
+	return m.authorize(ctx, tool, action, false)
+}
+
+// AuthorizeEditable is Authorize for a caller that can run a different
+// command from the one proposed. If the person edits the command, the grant
+// carries it in CommandOverride and nothing has been recorded yet: the caller
+// must assess the edited command and pass it to AuthorizeEdited.
+func (m *Manager) AuthorizeEditable(ctx context.Context, tool string, action tools.Action) (Grant, error) {
+	return m.authorize(ctx, tool, action, action.Command != "")
+}
+
+// EditedGrant is the Grant.Source of a command the person rewrote in the
+// approval dialog and approved by doing so.
+const EditedGrant = "interactive-edit"
+
+// AuthorizeEdited rules on a command the person typed into the approval
+// dialog. Typing it is the approval, so nothing here asks again: a prompt
+// outcome, a one-time confirmation and a credential or publication gate are
+// all answered by the person having written the command themselves.
+//
+// What is not theirs to waive at a dialog still applies: a catastrophic
+// outcome, a deny rule, a disabled tool, and a setting of deny.
+func (m *Manager) AuthorizeEdited(tool, original string, action tools.Action) (Grant, error) {
+	grant, outcome, _ := m.decide(tool, action)
+	request := policy.Request{Tool: tool, Paths: action.Paths, Executables: action.Executables, Operations: action.Operations, Hosts: action.Hosts, Network: action.Network, HostsUndetermined: action.HostsUndetermined, Server: action.Server, Inspectable: !action.Uninspectable}
+	m.mu.RLock()
+	ledger := m.ledger
+	m.mu.RUnlock()
+	if outcome == "deny" {
+		ledger.Append(audit.Entry{Kind: "decision", Tool: tool, Summary: action.Summary, Risk: string(action.Risk), Resources: request.Resources(), Decision: "deny", Source: grant.Source, Rule: grant.Rule})
+		if grant.Rule != "" {
+			return grant, fmt.Errorf("%w: %s (%s)", ErrDenied, action.Summary, grant.Rule)
+		}
+		return grant, fmt.Errorf("%w: tool %s is disabled", ErrDenied, tool)
+	}
+	grant = Grant{Source: EditedGrant, Rule: "edited by the user from: " + original}
+	ledger.Append(audit.Entry{Kind: "decision", Tool: tool, Summary: action.Summary, Risk: string(action.Risk), Resources: request.Resources(), Decision: "allow", Source: grant.Source, Rule: grant.Rule})
+	return grant, nil
+}
+
+func (m *Manager) authorize(ctx context.Context, tool string, action tools.Action, editable bool) (Grant, error) {
 	grant, outcome, reason := m.decide(tool, action)
 	request := policy.Request{Tool: tool, Paths: action.Paths, Executables: action.Executables, Operations: action.Operations, Hosts: action.Hosts, Network: action.Network, HostsUndetermined: action.HostsUndetermined, Server: action.Server, Inspectable: !action.Uninspectable}
 	record := func(allowed bool) {
@@ -936,6 +1069,7 @@ func (m *Manager) Authorize(ctx context.Context, tool string, action tools.Actio
 		Tool: tool, Action: action, Reason: reason,
 		Capabilities: m.Capabilities(action), PostureGated: postureGated,
 		AllowsAlways: !oneTimeOnly(action, credentials, publications) && !postureGated,
+		Editable:     editable,
 	})
 	if err != nil {
 		record(false)
@@ -944,7 +1078,15 @@ func (m *Manager) Authorize(ctx context.Context, tool string, action tools.Actio
 	grant = Grant{Source: "interactive", Rule: grant.Rule, ContentOverride: decision.Content}
 	if !decision.Allow {
 		record(false)
-		return grant, fmt.Errorf("%w: %s", ErrDenied, action.Summary)
+		return grant, &Denial{Summary: action.Summary, Guidance: strings.TrimSpace(decision.Guidance)}
+	}
+	if editable && decision.Command != nil {
+		if edited := strings.TrimSpace(*decision.Command); edited != "" && edited != strings.TrimSpace(action.Command) {
+			// Nothing is recorded or remembered for the proposed command: it
+			// is not what will run. AuthorizeEdited records the one that is.
+			grant.CommandOverride = &edited
+			return grant, nil
+		}
 	}
 	// "Always" never sticks for commands the analyzer could not read, that
 	// carry a mandatory confirmation, or that reach a credential store; each
