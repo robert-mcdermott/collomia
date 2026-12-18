@@ -70,6 +70,13 @@ The model now decides when a turn is finished. This is the first wave of the
     the credential prompt.
   - `"permissions": {"read_only_commands": "prompt"}` turns it off; the
     `hardened` preset does. Not on Windows.
+- **The approval dialog can redirect a turn.** Two new answers:
+  - `T` denies and sends what you type to the model as the result of the
+    refused call, so it knows what to do instead of guessing why it was
+    refused.
+  - `E` lets you edit a proposed command and runs the edited one. It is
+    still checked for catastrophic outcomes and `deny` rules, it records no
+    lasting grant, and the model is told what actually ran.
 - **One answer can approve every tool of an MCP server for the session.**
   The approval dialog's `G` answer for an MCP call now covers the whole
   server, so a server with nine tools asks once and not nine times. A rule
@@ -110,6 +117,8 @@ The model now decides when a turn is finished. This is the first wave of the
     lengthens the struct; the Linux sandbox is updated to match, and its
     tests pass on a 6.15 kernel.
   - Building from source needs Go 1.26.12; `GOTOOLCHAIN=auto` fetches it.
+- **Approval buttons no longer split across lines.** On a narrow terminal a
+  button's key could end one row and its label start the next.
 - **Menus fit the terminal.** A picker whose rows or hint were wider than the
   terminal wrapped, and one with more rows than the terminal had room for was
   drawn anyway. Either pushed the screen past its height and scrolled the

@@ -2996,6 +2996,7 @@ complete set is worth having:
 | `analysis` | command analysis, e.g. an uninspectable command |
 | `sandbox` | an unanalyzed command allowed in `autopilot` because the OS sandbox confines it |
 | `read-only` | a shell command whose whole effect is to print, allowed by `permissions.read_only_commands` |
+| `interactive-edit` | a command the person rewrote in the approval dialog; the rule names the command it replaced |
 | `safety` | a built-in catastrophic denial or one-time confirmation |
 | `credentials` | `permissions.protect_credentials` |
 | `publication` | `permissions.publication` — the action puts something outside this machine |
@@ -4057,9 +4058,31 @@ summary, reason, normalized resources, and a colored diff when available.
 | --- | --- |
 | `y` or `enter` | Allow once. |
 | `a` | Allow and auto-approve this exact tool for the remainder of the process. Not offered for a posture-gated prompt, where it would not satisfy the posture. |
-| `g` | Allow and remember exactly the reach shown — these executables, these endpoints — for the remainder of the process. Offered only when something is safely grantable. |
+| `g` | Allow and remember exactly the reach shown — these executables, these endpoints, or every tool of this MCP server — for the remainder of the process. Offered only when something is safely grantable. |
+| `e` | Edit the command, then run the edited one. Offered for `run_command`. |
 | `n` or `esc` | Deny. |
+| `t` | Deny, and say what to do instead. |
 | `h` | For a `write_file` proposal with at least two hunks, enter hunk review. |
+
+`t` and `e` turn the button row into a one-line editor. `enter` sends it and
+`esc` returns to the buttons without deciding anything.
+
+- **Deny, say why (`t`).** What you type goes back to the model as the result
+  of the refused call ("Tool denied by the user, who said: …"), so the turn
+  continues in the direction you gave it. A plain `n` only tells the model it
+  was refused, and it then guesses why.
+- **Edit (`e`).** The editor starts with the proposed command. The command
+  you send is what runs, and the model is told first that it was edited and
+  what ran.
+  - Typing the command is the approval for it, so it does not ask a second
+    time, even for something that would have prompted.
+  - It is still checked. A command classified as catastrophic, one matched by
+    a `deny` rule, and one refused by `protect_credentials` or `publication`
+    set to `deny` are refused as they would be from the model.
+  - An edit is a one-time answer: it records no "always" and no session
+    grant.
+  - The activity log shows two entries: the proposed command as not run, and
+    the edited one with source `interactive-edit`.
 
 In hunk review, `up`/`down` or `j`/`k` navigate, `space` includes/excludes the
 current hunk, `a` includes all, `enter` applies selected hunks, and `esc`
@@ -4225,7 +4248,7 @@ Global navigation keys can be remapped by action. Each omitted action inherits
 its earlier/default binding, so a project may override just one user binding.
 Supported values are `ctrl+letter`, `alt+letter`, `f1` through `f12`, `pgup`,
 `pgdown`, `home`, and `end`. Duplicate global bindings fail configuration
-validation. Approval `y`/`a`/`g`/`n`, question `enter`/`esc`, and keys shown inside
+validation. Approval `y`/`a`/`g`/`e`/`n`/`t`, question `enter`/`esc`, and keys shown inside
 transcript/diff modes remain fixed so safety decisions and modal help stay
 unambiguous.
 

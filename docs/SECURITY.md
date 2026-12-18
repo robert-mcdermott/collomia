@@ -85,6 +85,36 @@ grant allows them; they never ride along with autopilot. The built-in
 `autopilot` approves them, as described under
 [Built-in web tools](#built-in-web-tools-a-real-address-boundary).
 
+### Answers the approval dialog can give
+
+Two answers go beyond allow and deny.
+
+**Deny with a reason.** The text is delivered to the model as the result of
+the refused call. It is an instruction from the user and is presented as one.
+It widens nothing: the action is refused and recorded as refused.
+
+**An edited command.** The person may rewrite a proposed `run_command` and
+approve the rewritten text.
+
+- The edited text is assessed from scratch by the same analysis, and ruled on
+  by the same policy, as a command from the model.
+- A prompt outcome is treated as answered, because the person wrote the
+  command: this covers the autonomy mode, an unanalyzed command, a one-time
+  confirmation, and a credential or publication gate set to `prompt`.
+- A deny outcome is not theirs to waive at a dialog and still refuses: a
+  catastrophic classification, a `deny` rule, a disabled tool, an agent
+  profile's denial, and `protect_credentials` or `publication` set to `deny`.
+- Nothing is remembered. An edit records no tool-wide "always" and no session
+  grant, for the proposed command or the edited one.
+- The audit ledger and the event stream record the edited command, with
+  source `interactive-edit` and the command it replaced. The proposed command
+  is reported as not run.
+- Only the caller that will run the edited command is offered the edit. Other
+  callers of the permission layer never see the option, and an edit returned
+  to them is ignored.
+- The model is told, ahead of the output, that the command was edited and
+  what ran.
+
 ### Read-only commands
 
 `permissions.read_only_commands` decides what a shell command that only prints

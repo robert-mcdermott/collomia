@@ -278,3 +278,123 @@ func TestApprovalGrantKeyIsInertWithoutAnOffer(t *testing.T) {
 		t.Fatal("grant key should not decide an approval with nothing to grant")
 	}
 }
+
+func commandApproval(reply chan permission.Decision, editable bool) *approvalEnvelope {
+	return &approvalEnvelope{
+		request: permission.Request{
+			Tool:         "run_command",
+			Action:       tools.Action{Risk: tools.RiskExecute, Summary: "run: make deploy", Command: "make deploy", Executables: []string{"make"}},
+			AllowsAlways: true,
+			Editable:     editable,
+		},
+		reply: reply,
+	}
+}
+
+func TestApprovalDenyWithGuidanceSendsTheText(t *testing.T) {
+	m := newTestModel(t)
+	m.input.SetValue("a half-written prompt")
+	reply := make(chan permission.Decision, 1)
+	m.pending = commandApproval(reply, true)
+	if plain := ansi.Strip(m.View()); !strings.Contains(plain, "T  Deny, say why") {
+		t.Fatalf("dialog does not offer guidance:\n%s", plain)
+	}
+	m = typeKeys(t, m, "t")
+	if plain := ansi.Strip(m.View()); !strings.Contains(plain, "What should it do instead?") || strings.Contains(plain, "Y  Approve") {
+		t.Fatalf("guidance entry not shown in place of the buttons:\n%s", plain)
+	}
+	// Letters that are dialog shortcuts are text here, not answers.
+	m = typeKeys(t, m, "yes, but use staging")
+	select {
+	case decision := <-reply:
+		t.Fatalf("typing guidance answered the dialog: %+v", decision)
+	default:
+	}
+	m = press(t, m, tea.KeyEnter)
+	decision := <-reply
+	if decision.Allow || decision.Guidance != "yes, but use staging" {
+		t.Fatalf("decision = %+v", decision)
+	}
+	if m.pending != nil || m.approvalEntry != "" {
+		t.Fatal("dialog did not close")
+	}
+	if m.input.Value() != "a half-written prompt" {
+		t.Fatalf("composer draft was not restored: %q", m.input.Value())
+	}
+}
+
+func TestApprovalEditSendsTheRewrittenCommand(t *testing.T) {
+	m := newTestModel(t)
+	reply := make(chan permission.Decision, 1)
+	m.pending = commandApproval(reply, true)
+	m = typeKeys(t, m, "e")
+	if m.input.Value() != "make deploy" {
+		t.Fatalf("editor not prefilled with the command: %q", m.input.Value())
+	}
+	m = typeKeys(t, m, " --dry-run")
+	// Esc returns to the buttons without deciding.
+	back := press(t, m, tea.KeyEsc)
+	if back.pending == nil || back.approvalEntry != "" {
+		t.Fatal("esc should return to the buttons")
+	}
+	select {
+	case decision := <-reply:
+		t.Fatalf("esc answered the dialog: %+v", decision)
+	default:
+	}
+	m = press(t, m, tea.KeyEnter)
+	decision := <-reply
+	if !decision.Allow || decision.Always || decision.Command == nil || *decision.Command != "make deploy --dry-run" {
+		t.Fatalf("decision = %+v", decision)
+	}
+}
+
+func TestApprovalEditIsOfferedOnlyWhenTheCallerCanRunIt(t *testing.T) {
+	m := newTestModel(t)
+	reply := make(chan permission.Decision, 1)
+	m.pending = commandApproval(reply, false)
+	if plain := ansi.Strip(m.View()); strings.Contains(plain, "E  Edit") {
+		t.Fatalf("edit offered for a request that is not editable:\n%s", plain)
+	}
+	m = typeKeys(t, m, "e")
+	if m.approvalEntry != "" {
+		t.Fatal("e opened the editor for a request that is not editable")
+	}
+}
+
+func TestApprovalEntryFitsASmallTerminal(t *testing.T) {
+	m := newTestModel(t)
+	updated, _ := m.Update(tea.WindowSizeMsg{Width: 60, Height: 16})
+	m = updated.(Model)
+	m.pending = commandApproval(make(chan permission.Decision, 1), true)
+	for _, key := range []string{"t", "e"} {
+		entry := typeKeys(t, m, key)
+		lines := strings.Split(ansi.Strip(entry.View()), "\n")
+		if len(lines) != 16 {
+			t.Fatalf("%s: view height = %d, want 16", key, len(lines))
+		}
+		for _, line := range lines {
+			if ansi.StringWidth(line) > 60 {
+				t.Fatalf("%s: line wider than the terminal: %q", key, line)
+			}
+		}
+	}
+}
+
+// A button is a key and its label. Word-wrapping the row used to leave the
+// key at the end of one line and the label at the start of the next.
+func TestApprovalButtonsAreNeverSplitAcrossRows(t *testing.T) {
+	for _, width := range []int{60, 72, 86, 100, 120} {
+		m := newTestModel(t)
+		updated, _ := m.Update(tea.WindowSizeMsg{Width: width, Height: 30})
+		m = updated.(Model)
+		m.pending = commandApproval(make(chan permission.Decision, 1), true)
+		m.pending.request.Capabilities = []permission.Capability{{Kind: permission.CapabilityExecutable, Values: []string{"make"}, Grantable: true}}
+		plain := ansi.Strip(m.View())
+		for _, label := range []string{"Y  Approve", "A  Always", "G  Allow exec make this session", "E  Edit", "N  Deny", "T  Deny, say why"} {
+			if !strings.Contains(plain, label) {
+				t.Errorf("width %d: button %q is missing or split:\n%s", width, label, plain)
+			}
+		}
+	}
+}

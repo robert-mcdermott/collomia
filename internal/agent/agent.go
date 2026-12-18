@@ -1094,6 +1094,30 @@ func (a *Agent) retainPromptParts(parts []provider.ContentPart) ([]provider.Cont
 // withOverriddenContent replaces a write_file call's proposed content with
 // a selectively-applied version (the user approved only some hunks). It is
 // the only tool hunk review currently supports.
+// editedCommand puts a command the user rewrote in the approval dialog
+// through the same assessment and policy as any other, and returns what to
+// run. The person typing it is the approval; a hard denial or a deny rule is
+// not theirs to waive there, and comes back as an error.
+func (a *Agent) editedCommand(item tools.Tool, permissionTool string, args json.RawMessage, proposed tools.Action, command string) (json.RawMessage, tools.Action, permission.Grant, error) {
+	var decoded map[string]any
+	if err := json.Unmarshal(args, &decoded); err != nil {
+		return args, proposed, permission.Grant{}, err
+	}
+	decoded["command"] = command
+	// A verification claim described the proposed command, not this one.
+	delete(decoded, "verification")
+	edited, err := json.Marshal(decoded)
+	if err != nil {
+		return args, proposed, permission.Grant{}, err
+	}
+	action, err := item.Assess(edited)
+	if err != nil {
+		return args, proposed, permission.Grant{}, fmt.Errorf("%w: the edited command could not be assessed: %v", permission.ErrDenied, err)
+	}
+	grant, err := a.permissions.AuthorizeEdited(permissionTool, proposed.Command, action)
+	return edited, action, grant, err
+}
+
 func withOverriddenContent(toolName string, args json.RawMessage, content string) (json.RawMessage, error) {
 	if toolName != "write_file" {
 		return nil, fmt.Errorf("hunk selection is not supported for %q", toolName)
@@ -1216,7 +1240,27 @@ func (a *Agent) executeTool(ctx context.Context, call provider.ToolCall, plan bo
 	if identity, ok := item.(tools.HookIdentity); hasItem && ok {
 		hookTool = identity.HookToolName()
 	}
-	grant, err := a.permissions.Authorize(ctx, permissionTool, action)
+	// A native command can be rewritten in the approval dialog. Nothing else
+	// can: the edited text is re-assessed below, and only this tool has an
+	// assessment that an edited command can be put back through.
+	_, editable := item.(*tools.RunCommandTool)
+	var grant permission.Grant
+	if editable && hasItem {
+		grant, err = a.permissions.AuthorizeEditable(ctx, permissionTool, action)
+	} else {
+		grant, err = a.permissions.Authorize(ctx, permissionTool, action)
+	}
+	args := call.Arguments
+	editedFrom := ""
+	if err == nil && grant.CommandOverride != nil {
+		// Report the proposal as edited, then rule on what will actually run.
+		proposed := event.New(event.KindPermissionDecision)
+		proposed.Permission = &event.Permission{Tool: permissionTool, Summary: action.Summary, Risk: string(action.Risk), Source: "interactive", Rule: "edited by the user before approval", Allowed: false}
+		send(proposed)
+		editedFrom = action.Command
+		args, action, grant, err = a.editedCommand(item, permissionTool, args, action, *grant.CommandOverride)
+		observation.Action = action
+	}
 	if err == nil && grant.Source == permission.SandboxGrant {
 		// The approval rests on the sandbox, so the run must too.
 		ctx = tools.RequireSandbox(ctx)
@@ -1238,18 +1282,23 @@ func (a *Agent) executeTool(ctx context.Context, call provider.ToolCall, plan bo
 		observation.Failed = true
 		observation.FailureKind = goalgraph.FailurePermission
 		observation.FailureDetail = err.Error()
+		var denial *permission.Denial
+		if errors.As(err, &denial) && denial.Guidance != "" {
+			// The person said what to do instead. That is an instruction from
+			// the user, delivered where the model is looking.
+			return tools.Result{Content: "Tool denied by the user, who said: " + denial.Guidance + "\nDo not repeat this call. Follow that instruction."}, observation, nil
+		}
 		return tools.Result{Content: "Tool denied: " + err.Error()}, observation, nil
 	}
-	if hookErr := a.lifecycle.Gate(ctx, hooks.Payload{Event: "tool_start", Workspace: a.workspace, Subject: hookTool, Tool: hookTool, Summary: action.Summary, Args: call.Arguments, Paths: action.Paths}); hookErr != nil {
+	if hookErr := a.lifecycle.Gate(ctx, hooks.Payload{Event: "tool_start", Workspace: a.workspace, Subject: hookTool, Tool: hookTool, Summary: action.Summary, Args: args, Paths: action.Paths}); hookErr != nil {
 		if observer, ok := item.(tools.ExecutionObserver); hasItem && ok {
-			observer.ObserveExecution(call.Arguments, hookErr)
+			observer.ObserveExecution(args, hookErr)
 		}
 		observation.Failed = true
 		observation.FailureKind = goalgraph.FailureHook
 		observation.FailureDetail = hookErr.Error()
 		return tools.Result{Content: "Tool blocked by hook: " + hookErr.Error()}, observation, nil
 	}
-	args := call.Arguments
 	if grant.ContentOverride != nil {
 		var overridden error
 		args, overridden = withOverriddenContent(call.Name, args, *grant.ContentOverride)
@@ -1333,6 +1382,11 @@ func (a *Agent) executeTool(ctx context.Context, call provider.ToolCall, plan bo
 	observation.ExecutionPrevented = false
 	observation.Effects = executionEffects(call.Name, action)
 	result, err := a.registry.ExecuteResultStream(ctx, call.Name, args, onOutput)
+	if editedFrom != "" {
+		// The model asked for one command and is about to read the output of
+		// another. Say so first, or it will reason from the wrong premise.
+		result.Content = "The user edited this command before approving it. What ran was:\n" + action.Command + "\n\n" + result.Content
+	}
 	observation.CommandExited = call.Name == "run_command" && tools.CommandExitedNormally(err)
 	observation.Finished = time.Now().UTC()
 	a.permissions.RecordOutcome(permissionTool, action, err)

@@ -40,6 +40,11 @@ type Request struct {
 	// AllowsAlways reports whether a tool-wide "always allow" is available for
 	// this request. It is the single authority on that question.
 	//
+	// Editable reports whether the approver may answer with an edited command
+	// (Decision.Command). It is true only when the caller has said it will
+	// run the edited command through AuthorizeEdited and execute that, so an
+	// edit can never be accepted by a caller that would run the original.
+	Editable bool
 	// It exists as a field rather than as a rule each caller re-derives
 	// because the rule was previously copied into the approval dialog and the
 	// key handler, and both copies went stale when credential stores were
@@ -92,7 +97,29 @@ type Decision struct {
 	// execution — used when the user approved only some hunks of a
 	// write_file diff rather than the whole file.
 	Content *string
+	// Guidance, on a denial, is what the person said to do instead. It goes
+	// back to the model as the tool result, so a refusal redirects the turn
+	// rather than leaving the model to guess why it was refused.
+	Guidance string
+	// Command, on an approval of an editable request, is the command the
+	// person wants run in place of the one proposed.
+	Command *string
 }
+
+// Denial is a refusal by the person at the dialog. It unwraps to ErrDenied.
+type Denial struct {
+	Summary  string
+	Guidance string
+}
+
+func (d *Denial) Error() string {
+	if d.Guidance == "" {
+		return ErrDenied.Error() + ": " + d.Summary
+	}
+	return ErrDenied.Error() + ": " + d.Summary + " (the user said: " + d.Guidance + ")"
+}
+
+func (d *Denial) Unwrap() error { return ErrDenied }
 
 // Grant reports how an authorization was decided, for events and audit.
 type Grant struct {
@@ -101,6 +128,9 @@ type Grant struct {
 	// ContentOverride carries a selectively-approved write, when the user
 	// picked hunks instead of accepting the whole proposed change.
 	ContentOverride *string
+	// CommandOverride carries a command the user edited in the dialog. The
+	// caller must pass the edited action to AuthorizeEdited and run that.
+	CommandOverride *string
 }
 
 type Approver func(context.Context, Request) (Decision, error)
@@ -933,6 +963,47 @@ func (m *Manager) applyGrants(action tools.Action, kinds []string) {
 }
 
 func (m *Manager) Authorize(ctx context.Context, tool string, action tools.Action) (Grant, error) {
+	return m.authorize(ctx, tool, action, false)
+}
+
+// AuthorizeEditable is Authorize for a caller that can run a different
+// command from the one proposed. If the person edits the command, the grant
+// carries it in CommandOverride and nothing has been recorded yet: the caller
+// must assess the edited command and pass it to AuthorizeEdited.
+func (m *Manager) AuthorizeEditable(ctx context.Context, tool string, action tools.Action) (Grant, error) {
+	return m.authorize(ctx, tool, action, action.Command != "")
+}
+
+// EditedGrant is the Grant.Source of a command the person rewrote in the
+// approval dialog and approved by doing so.
+const EditedGrant = "interactive-edit"
+
+// AuthorizeEdited rules on a command the person typed into the approval
+// dialog. Typing it is the approval, so nothing here asks again: a prompt
+// outcome, a one-time confirmation and a credential or publication gate are
+// all answered by the person having written the command themselves.
+//
+// What is not theirs to waive at a dialog still applies: a catastrophic
+// outcome, a deny rule, a disabled tool, and a setting of deny.
+func (m *Manager) AuthorizeEdited(tool, original string, action tools.Action) (Grant, error) {
+	grant, outcome, _ := m.decide(tool, action)
+	request := policy.Request{Tool: tool, Paths: action.Paths, Executables: action.Executables, Operations: action.Operations, Hosts: action.Hosts, Network: action.Network, HostsUndetermined: action.HostsUndetermined, Server: action.Server, Inspectable: !action.Uninspectable}
+	m.mu.RLock()
+	ledger := m.ledger
+	m.mu.RUnlock()
+	if outcome == "deny" {
+		ledger.Append(audit.Entry{Kind: "decision", Tool: tool, Summary: action.Summary, Risk: string(action.Risk), Resources: request.Resources(), Decision: "deny", Source: grant.Source, Rule: grant.Rule})
+		if grant.Rule != "" {
+			return grant, fmt.Errorf("%w: %s (%s)", ErrDenied, action.Summary, grant.Rule)
+		}
+		return grant, fmt.Errorf("%w: tool %s is disabled", ErrDenied, tool)
+	}
+	grant = Grant{Source: EditedGrant, Rule: "edited by the user from: " + original}
+	ledger.Append(audit.Entry{Kind: "decision", Tool: tool, Summary: action.Summary, Risk: string(action.Risk), Resources: request.Resources(), Decision: "allow", Source: grant.Source, Rule: grant.Rule})
+	return grant, nil
+}
+
+func (m *Manager) authorize(ctx context.Context, tool string, action tools.Action, editable bool) (Grant, error) {
 	grant, outcome, reason := m.decide(tool, action)
 	request := policy.Request{Tool: tool, Paths: action.Paths, Executables: action.Executables, Operations: action.Operations, Hosts: action.Hosts, Network: action.Network, HostsUndetermined: action.HostsUndetermined, Server: action.Server, Inspectable: !action.Uninspectable}
 	record := func(allowed bool) {
@@ -982,6 +1053,7 @@ func (m *Manager) Authorize(ctx context.Context, tool string, action tools.Actio
 		Tool: tool, Action: action, Reason: reason,
 		Capabilities: m.Capabilities(action), PostureGated: postureGated,
 		AllowsAlways: !oneTimeOnly(action, credentials, publications) && !postureGated,
+		Editable:     editable,
 	})
 	if err != nil {
 		record(false)
@@ -990,7 +1062,15 @@ func (m *Manager) Authorize(ctx context.Context, tool string, action tools.Actio
 	grant = Grant{Source: "interactive", Rule: grant.Rule, ContentOverride: decision.Content}
 	if !decision.Allow {
 		record(false)
-		return grant, fmt.Errorf("%w: %s", ErrDenied, action.Summary)
+		return grant, &Denial{Summary: action.Summary, Guidance: strings.TrimSpace(decision.Guidance)}
+	}
+	if editable && decision.Command != nil {
+		if edited := strings.TrimSpace(*decision.Command); edited != "" && edited != strings.TrimSpace(action.Command) {
+			// Nothing is recorded or remembered for the proposed command: it
+			// is not what will run. AuthorizeEdited records the one that is.
+			grant.CommandOverride = &edited
+			return grant, nil
+		}
 	}
 	// "Always" never sticks for commands the analyzer could not read, that
 	// carry a mandatory confirmation, or that reach a credential store; each
