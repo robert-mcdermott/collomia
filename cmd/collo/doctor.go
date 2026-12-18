@@ -151,6 +151,7 @@ func runDoctorCommand(opts options) error {
 			orDefaultString(p.ProtectCredentials, appconfig.ProtectCredentialsPrompt),
 			orDefaultString(p.Publication, appconfig.PublicationPrompt))
 		stance += "; unanalyzed=" + orDefaultString(p.UnanalyzedCommands, appconfig.UnanalyzedSandbox)
+		stance += "; read-only=" + orDefaultString(p.ReadOnlyCommands, appconfig.ReadOnlyAllow)
 		stance += fmt.Sprintf("; %d rule(s)", len(p.Rules))
 		status := "ok"
 		if len(cfg.Clamped) > 0 {

@@ -187,7 +187,7 @@ Security-critical containment lives under `permissions`: `sandbox`,
 `command_env`, `network`, `commands`, `sandbox_allow_network`,
 `sandbox_egress`, `sandbox_allow_read_outside_workspace`,
 `sandbox_tool_caches`, `allow_outside_workspace`, `protect_credentials`,
-`publication`, and `unanalyzed_commands`. Their
+`publication`, `unanalyzed_commands`, and `read_only_commands`. Their
 platform-specific semantics and safe combinations are defined in the
 [security model](docs/SECURITY.md), not duplicated in the starter file.
 

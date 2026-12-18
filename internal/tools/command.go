@@ -192,6 +192,7 @@ func ActionFromAnalysis(summary, command string, analysis shell.Analysis) Action
 		ConfirmReasons:     analysis.ConfirmReasons,
 		CredentialTargets:  analysis.CredentialTargets,
 		PublicationTargets: analysis.PublicationTargets,
+		ReadOnly:           analysis.ReadOnly,
 	}
 }
 func (t RunCommandTool) Execute(ctx context.Context, raw json.RawMessage) (string, error) {

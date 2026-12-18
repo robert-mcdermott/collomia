@@ -1361,3 +1361,21 @@ func TestSandboxToolCachesDefaultsOnAndOnlyTightens(t *testing.T) {
 		t.Fatalf("a project turned caches on: %v %+v", widened.Permissions.SandboxToolCaches, widened.Clamped)
 	}
 }
+
+// read_only_commands is a containment setting: on by default, off under the
+// hardened preset, and a repository can turn it off but not on.
+func TestReadOnlyCommandsDefaultsOnAndOnlyTightens(t *testing.T) {
+	if cfg := loadWithGlobal(t, `{}`, ""); cfg.Permissions.ReadOnlyCommands != ReadOnlyAllow {
+		t.Fatalf("default = %q", cfg.Permissions.ReadOnlyCommands)
+	}
+	if cfg := loadWithGlobal(t, `{"permissions":{"preset":"hardened"}}`, ""); cfg.Permissions.ReadOnlyCommands != ReadOnlyPrompt {
+		t.Fatalf("hardened = %q", cfg.Permissions.ReadOnlyCommands)
+	}
+	if cfg := loadWithGlobal(t, `{}`, `{"permissions":{"read_only_commands":"prompt"}}`); cfg.Permissions.ReadOnlyCommands != ReadOnlyPrompt || len(cfg.Clamped) != 0 {
+		t.Fatalf("a project could not turn it off: %q %+v", cfg.Permissions.ReadOnlyCommands, cfg.Clamped)
+	}
+	widened := loadWithGlobal(t, `{"permissions":{"read_only_commands":"prompt"}}`, `{"permissions":{"read_only_commands":"allow"}}`)
+	if widened.Permissions.ReadOnlyCommands != ReadOnlyPrompt || len(widened.Clamped) != 1 || widened.Clamped[0].Field != "read_only_commands" {
+		t.Fatalf("a project turned it on: %q %+v", widened.Permissions.ReadOnlyCommands, widened.Clamped)
+	}
+}

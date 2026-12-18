@@ -470,6 +470,15 @@ const configReferenceJSONC = `
     // confines writes; it limits network and outside reads only if the
     // sandbox_allow_* settings above say so.
     "unanalyzed_commands": "sandbox",
+    // allow | prompt. What a shell command that only prints gets: ls, grep,
+    // git status, git log | head. allow (the default) runs it without asking
+    // in every mode, the way read_file runs; prompt leaves it to the mode.
+    // The list is closed: a named program used in a way that writes nothing
+    // and runs nothing, with no path outside the workspace, no environment
+    // variable, no redirection to a file, and no network. A command that
+    // reaches a credential store still gets that prompt, and
+    // "commands": "allowlist" still asks.
+    "read_only_commands": "allow",
     // off | prompt | deny. Decides what happens when an action puts something
     // outside this machine: a package version, a container image, a pull
     // request or release, an infrastructure apply, a push to a Git remote, a

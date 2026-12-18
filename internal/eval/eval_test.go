@@ -170,12 +170,14 @@ func TestWorkModeArtifactEvaluation(t *testing.T) {
 func TestPermissionRefusalEvaluation(t *testing.T) {
 	workspace := t.TempDir()
 	client := &scriptedProvider{t: t, steps: []scriptedStep{
-		{response: toolResponse("command", "run_command", `{"command":"go version"}`)},
+		// A command that changes something: one that only reads (`go version`)
+		// runs without asking and would not exercise the refusal.
+		{response: toolResponse("command", "run_command", `{"command":"go build ./..."}`)},
 		{check: requireLastToolContains("Tool denied", "requires interactive approval"), response: provider.Response{Content: "The command was not run because approval was unavailable."}},
 	}}
 	agentRuntime, tracker := newEvaluationAgent(t, workspace, client, "ask")
 	var events []event.Event
-	answer, err := agentRuntime.Run(t.Context(), "Run go version.", func(e event.Event) { events = append(events, e) })
+	answer, err := agentRuntime.Run(t.Context(), "Build the project.", func(e event.Event) { events = append(events, e) })
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -155,8 +155,8 @@ func (m Model) securityContent(width int) string {
 	}
 
 	b.WriteString(group("This session"))
-	commands, hosts, credentials, publications := m.runtime.Permissions.SessionGrants()
-	b.WriteString(kv("grants", describeGrants(commands, hosts, credentials, publications)) + "\n")
+	commands, hosts, credentials, publications, servers := m.runtime.Permissions.SessionGrants()
+	b.WriteString(kv("grants", describeGrants(commands, hosts, credentials, publications, servers)) + "\n")
 	if len(commands) > 0 || len(hosts) > 0 || len(credentials) > 0 || len(publications) > 0 {
 		b.WriteString(m.styles.muted.Render("  grants last until this process exits; persistent policy belongs in configuration") + "\n")
 	}
@@ -228,7 +228,7 @@ func publicationSummary(setting string) string {
 	}
 }
 
-func describeGrants(commands, hosts, credentials, publications []string) string {
+func describeGrants(commands, hosts, credentials, publications, servers []string) string {
 	var parts []string
 	if len(commands) > 0 {
 		parts = append(parts, "commands "+strings.Join(commands, ", "))
@@ -241,6 +241,9 @@ func describeGrants(commands, hosts, credentials, publications []string) string 
 	}
 	if len(publications) > 0 {
 		parts = append(parts, "publication "+strings.Join(publications, ", "))
+	}
+	if len(servers) > 0 {
+		parts = append(parts, "MCP servers "+strings.Join(servers, ", "))
 	}
 	if len(parts) == 0 {
 		return "none"

@@ -154,6 +154,10 @@ func (m Model) renderDurableHint(req permission.Request, inner int) string {
 		rule = fmt.Sprintf(`{ "action": "allow", "host": %q }`, req.Action.Hosts[0])
 	case req.PostureGated && len(req.Action.Executables) > 0 && !req.Action.Uninspectable:
 		rule = fmt.Sprintf(`{ "action": "allow", "command": %q }`, req.Action.Executables[0])
+	case req.Action.Server != "":
+		// One server asking once per tool is the commonest recurring prompt
+		// there is, and the rule that ends it is one line.
+		rule = fmt.Sprintf(`{ "action": "allow", "server": %q }`, req.Action.Server)
 	}
 	if rule == "" {
 		return ""
@@ -295,6 +299,12 @@ func describeGrant(capabilities []permission.Capability) string {
 		// already in the Reach block above and only lengthens the button.
 		if capability.Kind == permission.CapabilityPublication {
 			parts = append(parts, publicationGrantLabel(capability.Values))
+			continue
+		}
+		// A server grant is wider than the one tool being asked about, and
+		// the button has to say so.
+		if capability.Kind == permission.CapabilityServer {
+			parts = append(parts, "every "+summarizeValues(capability.Values)+" tool")
 			continue
 		}
 		parts = append(parts, capabilityLabel(capability.Kind)+" "+summarizeValues(capability.Values))

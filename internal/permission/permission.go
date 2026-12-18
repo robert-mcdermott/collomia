@@ -130,6 +130,9 @@ type Manager struct {
 	// could not be read from its text: let an enforcing sandbox stand in for
 	// a person, or always ask.
 	unanalyzed string
+	// readOnly decides whether a shell command that only prints runs without
+	// asking, the way a read_file does, or is left to the autonomy mode.
+	readOnly string
 	// allowedCommands and allowedHosts are session grants scoped to one
 	// executable or one endpoint, the narrow counterpart of "always allow
 	// this tool".
@@ -141,6 +144,10 @@ type Manager struct {
 	// allowedPublications holds publication targets approved for this session,
 	// stored as the exact "label: operation" string the user was shown.
 	allowedPublications map[string]bool
+	// allowedServers holds MCP servers approved for this session. A grant
+	// covers every tool the server offers, which is what "always" per tool
+	// could not say: one server asked seventeen times across nine tools.
+	allowedServers map[string]bool
 
 	profileDenied         map[string]bool
 	profileDeniedCommands []*regexp.Regexp
@@ -185,14 +192,19 @@ func New(cfg appconfig.Permissions, approver Approver) *Manager {
 	if unanalyzed == "" {
 		unanalyzed = appconfig.UnanalyzedSandbox
 	}
+	readOnly := strings.ToLower(strings.TrimSpace(cfg.ReadOnlyCommands))
+	if readOnly == "" {
+		readOnly = appconfig.ReadOnlyAllow
+	}
 	return &Manager{
 		mode: cfg.Mode, baseMode: cfg.Mode, allowed: allowed, denied: denied,
 		network: network, commands: commands, protectCredentials: protectCredentials,
 		publication:     publication,
 		unanalyzed:      unanalyzed,
+		readOnly:        readOnly,
 		allowedCommands: map[string]bool{}, allowedHosts: map[string]bool{}, allowedCredentials: map[string]bool{},
-		allowedPublications: map[string]bool{},
-		profileDenied:       map[string]bool{}, allowOutside: cfg.AllowOutsideWorkspace,
+		allowedPublications: map[string]bool{}, allowedServers: map[string]bool{},
+		profileDenied: map[string]bool{}, allowOutside: cfg.AllowOutsideWorkspace,
 		rules: cfg.Rules, reviewer: cfg.ReviewerCommand, approver: approver,
 	}
 }
@@ -326,6 +338,7 @@ func (m *Manager) decideBase(tool string, action tools.Action) (Grant, string, s
 	protectCredentials := m.protectCredentials
 	publicationSetting := m.publication
 	unanalyzed := m.unanalyzed
+	readOnly := m.readOnly
 	scopes := m.scopeSnapshotLocked()
 	m.mu.RUnlock()
 	credentials := credentialTargets(action, protectCredentials)
@@ -451,6 +464,16 @@ func (m *Manager) decideBase(tool string, action tools.Action) (Grant, string, s
 	if sessionAllowed {
 		return Grant{Source: "session"}, "allow", ""
 	}
+	if action.Server != "" && scopes.servers[action.Server] {
+		return Grant{Source: "session-scope", Rule: "session grant for MCP server " + action.Server}, "allow", ""
+	}
+	// A command that only prints is in the position of a read_file: asking
+	// about it every time is how an approval prompt stops being read. It is
+	// reached only after everything above has had its say, so a credential
+	// store, a rule, and the allowlist posture each still come first.
+	if action.ReadOnly && readOnly == appconfig.ReadOnlyAllow && action.Risk == tools.RiskExecute && !action.Outside {
+		return Grant{Source: ReadOnlyGrant, Rule: "command only reads the workspace"}, "allow", ""
+	}
 	// External actions do not ride along with autopilot, except a read of
 	// the public internet through the built-in guarded client. MCP calls and
 	// anything else external still reach a person.
@@ -549,6 +572,7 @@ type scopeGrants struct {
 	hosts        map[string]bool
 	credentials  map[string]bool
 	publications map[string]bool
+	servers      map[string]bool
 }
 
 func (m *Manager) scopeSnapshotLocked() scopeGrants {
@@ -557,6 +581,10 @@ func (m *Manager) scopeSnapshotLocked() scopeGrants {
 		hosts:        make(map[string]bool, len(m.allowedHosts)),
 		credentials:  make(map[string]bool, len(m.allowedCredentials)),
 		publications: make(map[string]bool, len(m.allowedPublications)),
+		servers:      make(map[string]bool, len(m.allowedServers)),
+	}
+	for server := range m.allowedServers {
+		snapshot.servers[server] = true
 	}
 	for name := range m.allowedCommands {
 		snapshot.commands[name] = true
@@ -674,6 +702,10 @@ func (g scopeGrants) describe(action tools.Action) string {
 	}
 	return strings.Join(parts, "; ")
 }
+
+// ReadOnlyGrant is the Grant.Source of a shell command allowed because its
+// whole effect is to print.
+const ReadOnlyGrant = "read-only"
 
 // SandboxGrant is the Grant.Source of a command allowed because the OS sandbox
 // stood in for a person. The caller must run such a command under
@@ -797,7 +829,13 @@ func (m *Manager) Capabilities(action tools.Action) []Capability {
 		out = append(out, capability)
 	}
 	if action.Server != "" {
-		out = append(out, Capability{Kind: CapabilityServer, Values: []string{action.Server}})
+		// Grantable for the session: the grant covers every tool this server
+		// offers, and the dialog says so. A rule can still deny or prompt for
+		// any one of them, because rules are read first.
+		out = append(out, Capability{
+			Kind: CapabilityServer, Values: []string{action.Server},
+			Grantable: !oneTime, Granted: scopes.servers[action.Server],
+		})
 	}
 	return out
 }
@@ -805,7 +843,7 @@ func (m *Manager) Capabilities(action tools.Action) []Capability {
 // SessionGrants reports the per-capability grants accumulated this process,
 // sorted, so the user can see what they have handed out without reading the
 // audit ledger.
-func (m *Manager) SessionGrants() (commands, hosts, credentials, publications []string) {
+func (m *Manager) SessionGrants() (commands, hosts, credentials, publications, servers []string) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	for name := range m.allowedCommands {
@@ -823,8 +861,12 @@ func (m *Manager) SessionGrants() (commands, hosts, credentials, publications []
 	sort.Strings(commands)
 	sort.Strings(hosts)
 	sort.Strings(credentials)
+	for server := range m.allowedServers {
+		servers = append(servers, server)
+	}
 	sort.Strings(publications)
-	return commands, hosts, credentials, publications
+	sort.Strings(servers)
+	return commands, hosts, credentials, publications, servers
 }
 
 // GrantableKinds lists the dimensions an approver may hand a session grant
@@ -881,6 +923,10 @@ func (m *Manager) applyGrants(action tools.Action, kinds []string) {
 			}
 			for _, target := range publicationTargets(action, m.publication) {
 				m.allowedPublications[target] = true
+			}
+		case CapabilityServer:
+			if action.Server != "" && len(action.ConfirmReasons) == 0 {
+				m.allowedServers[action.Server] = true
 			}
 		}
 	}

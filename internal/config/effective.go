@@ -239,5 +239,6 @@ var containmentWhenUnset = map[string]string{
 	"command_env":         "full",
 	"protect_credentials": ProtectCredentialsPrompt,
 	"unanalyzed_commands": UnanalyzedSandbox,
+	"read_only_commands":  ReadOnlyAllow,
 	"publication":         PublicationPrompt,
 }

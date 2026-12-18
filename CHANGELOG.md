@@ -60,6 +60,21 @@ The model now decides when a turn is finished. This is the first wave of the
     build outside the sandbox uses.
   - `"permissions": {"sandbox_tool_caches": false}` turns it off; the
     `hardened` preset does. No change on Windows.
+- **Commands that only read run without a prompt, in every mode.** `ls`,
+  `grep`, `git status`, `git log | head` and the like no longer ask in `ask`
+  and `workspace`, the way `read_file` never has.
+  - The list is closed and conservative. A flag that writes or runs something
+    (`find -exec`, `sed -i`, `git -c`), a path outside the workspace, a
+    variable, a redirection to a file, or network use takes a command off it.
+  - Nothing that prints the environment is on it, and `cat .env` still gets
+    the credential prompt.
+  - `"permissions": {"read_only_commands": "prompt"}` turns it off; the
+    `hardened` preset does. Not on Windows.
+- **One answer can approve every tool of an MCP server for the session.**
+  The approval dialog's `G` answer for an MCP call now covers the whole
+  server, so a server with nine tools asks once and not nine times. A rule
+  for one of its tools still wins, and the dialog shows the one-line rule
+  that makes the answer permanent.
 - **Autopilot approves `web_search` and `web_fetch`.** They prompt in `ask`
   and `workspace` as before. A `{"action": "prompt", "tool": "web_fetch"}`
   rule restores the prompt in autopilot.
@@ -106,6 +121,8 @@ The model now decides when a turn is finished. This is the first wave of the
 - To keep the previous behavior, set `"options": {"completion": "strict"}`.
 - To keep sandboxed writes to the workspace and temporary directories only,
   set `"permissions": {"sandbox_tool_caches": false}`.
+- To be asked about read-only commands as before, set
+  `"permissions": {"read_only_commands": "prompt"}`.
 - To keep the approval prompt for unanalyzed commands in autopilot, set
   `"permissions": {"unanalyzed_commands": "prompt"}`. The `hardened` preset
   already does.

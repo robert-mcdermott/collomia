@@ -1093,6 +1093,7 @@ get `standard`, which is exactly what earlier releases did.
 | `protect_credentials` | `off` | `prompt` | `deny` |
 | `publication` | `off` | `prompt` | `deny` |
 | `unanalyzed_commands` | `sandbox` | `sandbox` | `prompt` |
+| `read_only_commands` | `allow` | `allow` | `prompt` |
 
 No preset sets `sandbox_egress`. Scoped egress is enforceable on macOS only,
 so folding it into a cross-platform bundle would make one preset name mean
@@ -1144,7 +1145,7 @@ ambiguous.
 applies to `sandbox`, `sandbox_allow_network`, `sandbox_egress`,
 `sandbox_allow_read_outside_workspace`, `command_env`, `network`, `commands`,
 `sandbox_tool_caches`, `allow_outside_workspace`, `protect_credentials`,
-`publication`, and `unanalyzed_commands`, and it
+`publication`, `unanalyzed_commands`, and `read_only_commands`, and it
 applies the same way to an explicit field and to a preset:
 
 | global (`~/.collomia/config.json`) | project (`.collomia.json`) | effective |
@@ -1197,6 +1198,7 @@ layer is read at all; these rules decide what it may do once it is trusted.
 | `sandbox_writable_roots` | string list | Additional narrowly scoped read/write roots for sandboxed commands, resolved from the workspace when relative. Every writable root is implicitly readable. |
 | `protect_credentials` | string | `off`, `prompt` (default), or `deny`. Protects recognized credential-store locations from file tools and commands; a matching operation-scoped rule may authorize `prompt`, while `deny` cannot be overridden by a session grant. See [Credential files](#credential-files). |
 | `publication` | string | `off`, `prompt` (default), or `deny`. Decides what happens when an action puts something outside this machine: publishing a package or image, opening a pull request or release, applying infrastructure, pushing to a Git remote, or running a command on another host. Under `prompt` it is not covered by autopilot or a tool-wide "always allow"; a rule naming the operation is. See [Publishing outside this machine](#publishing-outside-this-machine). |
+| `read_only_commands` | string | `allow` (default) or `prompt`. Whether a shell command that only prints (`ls`, `grep`, `git status`) runs without asking in every mode. See [Commands that only read](#commands-that-only-read). |
 | `unanalyzed_commands` | string | `sandbox` (default) or `prompt`. What `autopilot` does with a command whose effect could not be read from its text: inline code, command substitution, or a program piped into an interpreter. `sandbox` runs it without asking when the OS sandbox will confine its writes; `prompt` always asks. Destructive, credential-reaching and publishing commands keep their own prompts. See [Commands the analyzer cannot read](#commands-the-analyzer-cannot-read). |
 | `command_env` | string | `full` or `minimal`; if omitted while sandboxing is enabled, minimal is used. |
 | `reviewer_command` | string | Optional external policy reviewer for otherwise auto-approved non-read actions. |
@@ -2090,8 +2092,8 @@ when the platform backend is available and warns visibly when it is not.
 
 | Mode | Workspace reads | Workspace writes | Shell/background commands | Outside workspace | MCP/external calls |
 | --- | --- | --- | --- | --- | --- |
-| `ask` | Automatic | Prompt | Prompt | Prompt, only if outside access is enabled | Prompt |
-| `workspace` | Automatic | Automatic | Prompt | Prompt, only if outside access is enabled | Prompt |
+| `ask` | Automatic | Prompt | Prompt, except [commands that only read](#commands-that-only-read) | Prompt, only if outside access is enabled | Prompt |
+| `workspace` | Automatic | Automatic | Prompt, except [commands that only read](#commands-that-only-read) | Prompt, only if outside access is enabled | Prompt |
 | `autopilot` | Automatic | Automatic | Automatic, subject to hard checks | Automatic only when outside access is enabled | Prompt unless explicitly allowed |
 
 Select a persistent default:
@@ -2553,6 +2555,52 @@ the OS sandbox will confine it:
 the audit record's source is `sandbox`. The reasoning and limits are in the
 [security model](SECURITY.md#unanalyzed-commands-in-autopilot).
 
+#### Commands that only read
+
+A shell command whose whole effect is to print runs without a prompt in every
+autonomy mode, the way `read_file` and `list_files` do:
+
+```jsonc
+"permissions": {
+  "read_only_commands": "allow"   // allow | prompt
+}
+```
+
+- **What it covers.** A closed list of programs, used in a way that writes
+  nothing and runs nothing:
+  - files: `ls`, `cat`, `head`, `tail`, `wc`, `stat`, `du`, `tree`, `diff`,
+    `grep`, `rg`, `find`, `fd`, `sort`, `uniq`, `cut`, `jq`, `sed -n`, `awk`;
+  - Git: `status`, `log`, `diff`, `show`, `blame`, `branch` and `tag` as
+    listings, `remote -v`, `stash list`, `rev-parse`, `ls-files`;
+  - the machine: `pwd`, `date`, `whoami`, `uname`, `hostname`, `which`, `df`;
+  - tools: `go version|env|list|doc`, `npm ls`, `pip list|show|freeze`,
+    `brew list|info`, `docker ps|images`, `systemctl status`,
+    `launchctl list`, `crontab -l`, and `--version` for common programs.
+- **Pipelines and lists count** when every part is on the list:
+  `git log --oneline | head -20`, `cd internal && ls`.
+- **What takes a command off the list.**
+  - A flag that writes or runs something: `find -exec`, `find -delete`,
+    `sort -o`, `sed -i`, `rg --pre`, `git -c`, `git diff --output`.
+  - A path that is or could be outside the workspace: an absolute path, `~`,
+    a `..` component, or a variable such as `$HOME`.
+  - A leading assignment (`PAGER=x git log`) or a program named by path
+    (`./ls`).
+  - A redirection to a file. `2>&1` and `>/dev/null` are fine.
+  - The network: `git ls-remote`, `kubectl get`, `curl`.
+- **What is never on it.** Anything that prints the environment (`env`,
+  `printenv`, `echo $SECRET`, `ps`), `docker inspect` and `docker logs`, and
+  Git configuration other than the repository's own.
+- **What still asks first.** A credential store, so `cat .env` prompts as
+  before. A `prompt` or `deny` rule. `"commands": "allowlist"`.
+- **Not on Windows.** The list describes Unix tools; nothing is classified
+  there.
+- **To extend it** write a rule. Rules can name an operation:
+  `{"action": "allow", "command": "kubectl get"}`.
+- **To turn it off** set `"read_only_commands": "prompt"`. The `hardened`
+  preset does, and a project file can turn it off but not on.
+
+`collo policy check 'git status'` reports `allow (source: read-only)`.
+
 Collomia uses an outcome-aware built-in classifier in addition to regex
 denials. It tracks common wrappers and literal shell payloads, resolves paths
 against the workspace, and separates commands into three groups:
@@ -2947,6 +2995,7 @@ complete set is worth having:
 | `denied-tool` | the tool is disabled by configuration |
 | `analysis` | command analysis, e.g. an uninspectable command |
 | `sandbox` | an unanalyzed command allowed in `autopilot` because the OS sandbox confines it |
+| `read-only` | a shell command whose whole effect is to print, allowed by `permissions.read_only_commands` |
 | `safety` | a built-in catastrophic denial or one-time confirmation |
 | `credentials` | `permissions.protect_credentials` |
 | `publication` | `permissions.publication` — the action puts something outside this machine |
@@ -5607,6 +5656,14 @@ Names are reduced to letters, digits, underscore/hyphen and capped at 64
 characters. Calls are classified as external risk and identify their MCP
 server for `permissions.rules`. MCP tool annotations never lower Collomia's
 permission requirement. Autopilot does not automatically approve them.
+
+The approval dialog offers three answers for an MCP call: this call, this one
+tool for the session (`A`), or **every tool of this server for the session**
+(`G`). The server-wide answer exists because a server with nine tools
+otherwise asks nine times. It lasts until Collomia exits, is listed under
+`grants` in `/status`, and does not override a `deny` or `prompt` rule for one
+of the server's tools. To make it permanent, add the rule the dialog shows:
+`{"action": "allow", "server": "docs"}`.
 
 Example scoped approval:
 
