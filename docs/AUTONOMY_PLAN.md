@@ -1,13 +1,14 @@
 # Autonomy plan — a faster, freer Collomia
 
-**Status:** accepted 2026-12-17. Waves A and G and the first part of B merged
-from `wave41-autonomy` (pull request 36); the second part of B is on
-`wave42-permissions`.
+**Status:** accepted 2026-12-17. Waves A, G and B are merged: A, G and the
+first part of B from `wave41-autonomy` (pull request 36), and the second part
+of B from `wave42-permissions` (pull request 37). They ship in v0.7.0. None
+has had your hands-on testing yet.
 
 | Wave | State |
 | --- | --- |
 | A — the model decides when it is done | Implemented, measured ([results](#wave-a-as-built-and-measured)). Awaiting your testing. |
-| B — the sandbox is the permission boundary | Partly implemented ([notes](#wave-b-as-built-so-far)): unanalyzed commands and web tools in autopilot. Awaiting your testing. The rest is not started. |
+| B — the sandbox is the permission boundary | Implemented ([first part](#wave-b-as-built-so-far), [second part](#wave-b-second-part)). Awaiting your testing. |
 | C — Work as a general-purpose agent | Not started |
 | D — speed | Not started (the shorter prompt and streamed answer landed with A) |
 | E — long tasks without supervision | Not started |
@@ -478,9 +479,10 @@ defaults to `true` on macOS and Linux.
   beside the cache or into `~/.cargo/bin` is denied. The Clamp task then ran
   `go test ./...` directly in 6 requests with no failed tool call, where the
   earlier runs took 7 to 10 and set `GOCACHE` by hand.
-- Not done from the same bullet: the fuller command environment
-  (`SSH_AUTH_SOCK`, `AWS_PROFILE`, `KUBECONFIG`, virtualenvs). That passes
-  credentials-adjacent variables into commands and is a separate decision.
+- The fuller command environment from the same bullet (`SSH_AUTH_SOCK`,
+  `AWS_PROFILE`, `KUBECONFIG`, virtualenvs) was a separate decision and came
+  later, as `command_env: "filtered"`; see
+  [Wave B, second part](#wave-b-second-part).
 
 **Replay of your saved sessions** (173 prompts answered since 2026-08-25, 172
 approved), through the new policy in autopilot:

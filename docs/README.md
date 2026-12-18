@@ -13,7 +13,7 @@ acceptance; historical test builds are not installation instructions.
 | [Installing](INSTALLING.md) | Installation, upgrades, checksums, and local builds. |
 | [User guide](USER_GUIDE.md) | CLI, TUI, configuration, providers, tools, and workflows. |
 | [Work mode](WORK_MODE.md) | General-purpose tasks in ordinary folders; no template required. |
-| [Completion](COMPLETION.md) | Choosing meaningful checks, current evidence, and automatic recovery. |
+| [Completion](COMPLETION.md) | Who decides a turn is finished, the turn summary, and the `strict` evidence contract. |
 | [Task context](TASK_CONTEXT.md) | Retained notes and retrieval across compaction and restart. |
 | [Recovery](RECOVERY.md) | Continue sessions, inspect uncertainty, and restore checkpoints. |
 | [Features](FEATURES.md) | High-level feature and security overview. |

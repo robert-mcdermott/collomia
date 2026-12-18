@@ -1,19 +1,41 @@
 # Collomia beta status and known limitations
 
-v0.6.0 adds in-session provider and model configuration (`/providers`), shown
-and editable token limits, per-model settings, reasoning-effort selection and
-`/effort`, and Claude reasoning continuity. It also keeps thinking across
-reopened sessions and moves to MCP protocol 2026-07-28.
+v0.7.0 changes who decides that a turn is finished and how often Collomia
+stops to ask. It is the first three waves of the
+[autonomy plan](AUTONOMY_PLAN.md).
 
-Each slice passed the user's manual acceptance on 2026-09-29 and 2026-09-30:
-- W10a–d2, W2b1–2, and the MCP upgrade.
-- Live checks used a local Ollama and Bedrock `us.anthropic.claude-opus-5-5`.
+- The model ends a turn by not calling a tool. The completion controller of
+  earlier releases is `options.completion: "strict"`.
+- Commands that only read run without a prompt in every mode.
+- In `autopilot`, a command the analyzer cannot read runs under the OS
+  sandbox without a prompt, and the web tools are approved.
+- Sandboxed commands can write the usual tool caches, and they see the parent
+  environment without what looks like a secret.
+- The approval dialog can deny with guidance, run an edited command, and
+  approve a whole MCP server. Status-bar badges are clickable controls.
 
-The v0.5.x completion, recovery, and terminal work described in the
-[improvement plan](IMPROVEMENT_PLAN.md#current-handoff--read-this-first) is
-unchanged; see [completion behavior](COMPLETION.md) for the supported
-contract. These checks do not establish a cross-model success rate or replace
-exact-tag cross-platform release CI.
+**How this release was checked.** Unlike v0.6.0, these changes have not had
+the user's manual acceptance.
+
+- They passed the automated suite on macOS, Linux and Windows, and the live
+  runs recorded in the autonomy plan, which used `deepseek-v4.1-flash:cloud`
+  through Ollama.
+- The plan's own gate for the completion change, a rerun of Kanban30 and
+  three Work-mode acceptance tasks, has not been run.
+- The approval dialog's new answers and the clickable controls are covered by
+  automated tests and have not been driven by hand in a terminal.
+
+**Six defaults are looser than in v0.6.0**: completion, read-only commands,
+unanalyzed commands in `autopilot`, web tools in `autopilot`, tool caches, and
+the command environment. Each can be set back; see the upgrade notes in the
+[changelog](../CHANGELOG.md). The `hardened` preset keeps the v0.6.0 values of
+`read_only_commands`, `unanalyzed_commands`, `sandbox_tool_caches` and
+`command_env`.
+
+The `strict` completion contract is unchanged from v0.5.x and an Orchestrated
+Goal always uses it; see [completion behavior](COMPLETION.md). The v0.6.0
+provider, model and MCP work is unchanged. These checks do not establish a
+cross-model success rate or replace exact-tag cross-platform release CI.
 
 Collomia is suitable for a public **technical beta** aimed at developers and
 technical users who want an interactive, inspectable local terminal agent.
@@ -24,8 +46,9 @@ execution is risk-free or that every roadmap feature is complete.
 W7a retained task context passed its offline and user manual-testing gates.
 Bounded model notes and original evidence survive compaction/resume, but notes
 can be stale, long/older requests require retrieval, and model use is not
-guaranteed. W7b adds durable Standard obligations and bounded workspace
-checkpoints; it passed its offline and user manual-testing gates. Interrupted actions require
+guaranteed. W7b adds durable Standard obligations (kept only under `strict`
+since v0.7.0) and bounded workspace checkpoints; it passed its offline and
+user manual-testing gates. Interrupted actions require
 inspection, retained history has explicit limits, and external effects cannot
 be restored. See [Task context](TASK_CONTEXT.md) and [Standard recovery](RECOVERY.md).
 
@@ -35,8 +58,10 @@ Retained image inspection and XLSX structural checks are general tools; they do
 not prescribe an analysis or document-generation method. Images require model
 support, and structural validation does not prove calculations or appearance.
 
-Observed ordinary native shell exits permit inspection and repair without a
-manual recovery acknowledgement. Failed checks still require resolution;
+Under the default completion policy a failed, timed-out or interrupted command
+is an ordinary tool result and never locks the session. Under `strict`,
+observed ordinary native shell exits permit inspection and repair without a
+manual recovery acknowledgement, failed checks still require resolution, and
 interruptions and failed opaque external tools retain the recovery guard. Each
 action retains its permissions, and remote mutations are not automatically
 replayed. Command analysis cannot identify every effect hidden inside scripts.
@@ -50,13 +75,36 @@ replayed. Command analysis cannot identify every effect hidden inside scripts.
 - Provider, MCP, skills, hooks, LSP, web lookup, and headless evaluation in
   non-production environments.
 - Default `auto` sandboxing after reviewing the platform-specific behavior and
-  granting only the dependency/cache roots a toolchain actually needs.
+  granting only the dependency roots a toolchain needs beyond the default
+  tool caches.
 
 Keep valuable repositories backed up, review permission dialogs and diffs, and
 use ordinary Git branches for recoverability. Start with non-sensitive projects
 when evaluating new providers, MCP servers, hooks, skills, or agent profiles.
 
 ## Important limitations
+
+- Under the default completion policy the runtime does not check that work is
+  finished, verified or correct. The model ends the turn, and a model that
+  stops early or reports success it did not achieve is not caught.
+  - The line under an answer reports observations only. It counts files
+    changed through Collomia's file tools, so a file changed by a shell
+    command is not seen, and "passed" means a recognized build, lint or test
+    command exited zero after the last tracked change.
+  - `nudge` adds at most one reminder per turn and never blocks.
+  - `options.completion: "strict"` or a `stop` hook is the way to enforce a
+    rule. See [Completion](COMPLETION.md).
+- Read-only command approval is a judgement about a command's text, on macOS
+  and Linux only. The list is closed and conservative, but a symlink inside
+  the workspace that points outside it is followed, and what the command
+  prints goes to the model provider like any tool result. It is withheld
+  while any rule asks or denies by path. Set `read_only_commands: "prompt"`
+  to be asked as before.
+- The default command environment under a sandbox is a filter by name and
+  shape, not a boundary. A secret under an unremarkable name that the
+  configuration does not use reaches commands, and `SSH_AUTH_SOCK` passes by
+  design, so a command can have the SSH agent sign with the keys it holds.
+  `command_env: "minimal"` is the stricter allowlist.
 
 - `collo eval` is an experimental, controlled Standard-mode quality harness
   with 12 synthetic coding/Work tasks. Machine checks and human acceptance are
@@ -67,7 +115,7 @@ when evaluating new providers, MCP servers, hooks, skills, or agent profiles.
   review found unsupported details and a technical explanation error; these fixtures do
   not establish a SOTA ranking. See [Quality evaluations](QUALITY_EVALUATIONS.md).
 
-- Work's final-artifact gate checks current-turn validated files and declared
+- Under `strict`, Work's final-artifact gate checks current-turn validated files and declared
   deliverables, not every file a script might create or every remote effect.
   Artifact roles are model-authored task intent. Rechecks are bounded to 64
   receipt paths and 64 declarations per turn, with at most 64 MiB per file;
@@ -95,9 +143,12 @@ when evaluating new providers, MCP servers, hooks, skills, or agent profiles.
     carrying it. Follow the gated
   [improvement plan](IMPROVEMENT_PLAN.md) for provider/state follow-up work.
 - Sandboxing defaults to capability-aware `auto`, while command network access
-  and broad command reads remain available for compatibility. External caches
-  may need narrow writable grants, sandboxed commands receive the minimal
-  environment by default, and Windows AppContainer always confines user-data
+  and broad command reads remain available for compatibility. On macOS and
+  Linux the usual tool caches are writable by default, which means a sandboxed
+  command could tamper with a cache that a later build outside the sandbox
+  uses; a cache outside that list may still need a narrow writable grant.
+  Sandboxed commands receive the filtered environment by default, and Windows
+  AppContainer always confines user-data
   reads and blocks ordinary unpackaged localhost services. `auto` warns and
   continues when a backend is unavailable; use `require` for fail-closed
   operation.
@@ -120,10 +171,18 @@ when evaluating new providers, MCP servers, hooks, skills, or agent profiles.
   provider, so a secret an agent legitimately reads still reaches the model.
 - `autopilot` is not a promise that arbitrary commands are safe. Built-in
   catastrophic denials, policy, and OS sandboxing reduce risk but do not replace
-  review, backups, source control, or host isolation. It also does not approve
-  everything: actions classified as external risk, which includes MCP tool
-  calls and both web tools, still require a rule, a session grant, or a person —
-  and neither does it approve publishing.
+  review, backups, source control, or host isolation.
+  - A command the analyzer cannot read, such as `python3 -c "…"` or
+    `bash -c "…"`, runs without a prompt when the OS sandbox will confine it.
+    The sandbox confines writes. Unless `sandbox_allow_network` and
+    `sandbox_allow_read_outside_workspace` are off, such a command can still
+    use the network and read files outside the workspace.
+    `unanalyzed_commands: "prompt"` restores the prompt.
+  - It approves the built-in `web_search` and `web_fetch`, which read the
+    public internet only.
+  - It does not approve everything: MCP tool calls and other actions
+    classified as external risk still require a rule, a session grant, or a
+    person, and neither does it approve publishing.
 - Publishing, deploying, and pushing require their own decision by default
   (`permissions.publication`), covering package and container registries,
   source remotes, code-forge writes, infrastructure applies, and commands run
@@ -199,7 +258,7 @@ when evaluating new providers, MCP servers, hooks, skills, or agent profiles.
 - Standard mode's `max_iterations` is a consecutive no-progress lease rather
   than a whole-turn guillotine. Novel tool evidence renews it; equivalent
   repeated output does not. Independent `max_turn_iterations` (256 by default)
-  stops continuous churn; `--max-turns` and live `/limits` let users raise it. After a verification gap is named, Collomia
+  stops continuous churn; `--max-turns` and live `/limits` let users raise it. Under `strict`, after a verification gap is named, Collomia
   explains why an ad hoc or composed passing command did not count and emits a
   receipt when a recognized check does count. If proof alone remains missing,
   the terminal outcome is `needs_verification`, not a claim that the work is

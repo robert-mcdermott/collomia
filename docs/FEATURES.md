@@ -1,12 +1,12 @@
 # Collomia — High-Level Feature and Security Summary
 
-Standard completion accepts task-specific checks through
-`run_command.verification`, alongside native artifact checks. It preserves
-file freshness and automatically recognizes verified native file repairs.
-See [Completion](COMPLETION.md); Orchestrated Goal retains its own gates.
+By default the model decides when a Standard turn is finished, and the runtime
+reports what it observed in one line under the answer. The evidence-checking
+completion controller of earlier releases is `options.completion: "strict"`;
+an Orchestrated Goal always uses it. See [Completion](COMPLETION.md).
 
-_Updated for v0.6.0 release preparation, 2026-09-30; source reviewed at `e4ffe32`
-plus the MCP protocol upgrade in this release branch. Features are implemented unless identified
+_Updated for v0.7.0 release preparation, 2026-12-17; source reviewed at `d44f08a`.
+Features are implemented unless identified
 as experimental or unsupported; the generated
 [capability matrix](CAPABILITIES.md) is the canonical current status._
 
@@ -25,10 +25,13 @@ as experimental or unsupported; the generated
   - Full-screen terminal interface with 19 themes, syntax highlighting, tabs, status indicators, command palette, responsive layouts, and configurable keybindings.
   - Honors `NO_COLOR`, includes a color-independent `plain` theme, and supports configurable alternate-screen behavior.
   - Integrated approval, question, diff, and hunk-review dialogs.
+  - The approval dialog can also deny with typed guidance that reaches the model as the refused call's result, run a command the user edited (assessed and ruled on from scratch, with no lasting grant), and approve every tool of one MCP server for the session.
   - Full-screen change review supports responsive unified and side-by-side diffs, folding, file and hunk navigation, line numbers, and safe external-editor handoff.
   - Activity center, session status dashboard, transcript browser, prompt history, draft preservation, notifications, and OSC52 clipboard support.
   - Workspace-aware `@` file and folder selection, saved prompt insertion, and image attachments.
   - Mouse reporting can be toggled while the application is running, allowing either in-application scrolling and tab selection or ordinary terminal text selection.
+  - With the mouse on, status-bar badges are controls: the model and autonomy badges open their pickers, and `✿ ▾` or `/controls` opens one menu for model, task mode, autonomy, reasoning effort, plan mode, completion policy, and mouse.
+  - A one-line summary under each answer states what the runtime observed: files changed through tracked tools, and whether a recognized build or test passed, ran, failed, or was not run afterwards. It is never sent to the model.
   - A running turn can be steered by typing and pressing enter. Guidance arrives at the next iteration boundary, never interrupting an executing tool or a pending approval, and grants no permissions of its own.
   - The status bar keeps the cancel key visible at every terminal width, shortening or dropping lower-priority segments first.
   - Generates completion scripts for Bash, Zsh, Fish, and PowerShell without requiring a shell plugin.
@@ -48,6 +51,7 @@ as experimental or unsupported; the generated
   - `collo schema events` publishes the machine-readable event schema used by automation consumers.
   - Supports durable or ephemeral headless sessions.
   - Returns structured completion, failure, refusal, cancellation, and budget-exhaustion outcomes.
+  - The turn summary is carried on the `turn.end` event's `text`, and `--completion-policy` selects the completion policy for a run.
   - Offline trace replay validates and renders recorded execution without loading configuration, providers, MCP servers, or tools.
   - Privacy-conscious support bundles exclude source code, prompts, session contents, audit records, and configuration values by default.
 
@@ -109,11 +113,12 @@ as experimental or unsupported; the generated
   - Foreground and background command execution with live output.
   - Timeouts, output limits, cancellation, and process-tree termination.
   - Pseudo-terminal execution on every platform: a Unix PTY, or a Windows pseudoconsole whose child is created suspended and joined to a job object before it runs, so cancellation reaches the whole process tree with no window for a descendant to escape it.
-  - Sandboxed commands default to a documented minimal environment that omits common API tokens, cloud credentials, proxy settings, and unrelated toolchain state.
-  - Full parent-environment inheritance remains an explicit compatibility option, and individual values can instead be supplied narrowly through the command itself or a wrapper.
+  - Sandboxed commands default to a filtered environment: the parent's, without variables whose names or values look like secrets and without any credential the loaded configuration uses. It is a filter by name and shape, not a boundary, and `SSH_AUTH_SOCK` passes by design.
+  - A documented minimal allowlist (`command_env: "minimal"`) also omits proxy settings, cloud profiles, and unrelated toolchain state; full inheritance remains an explicit compatibility option, and individual values can be supplied through the command itself or a wrapper.
   - Background-process listing, output retrieval, and termination through the `/ps` interface.
   - Background processes use the same permission and sandbox rules as foreground commands and are stopped when the session exits.
   - Command analysis recognizes risk based on the command’s likely outcome, rather than relying only on executable names.
+  - On macOS and Linux, a command whose whole effect is to print — a closed, conservative list such as `ls`, `grep`, `git status`, and `git log | head` — is classified read-only. A flag that writes or executes, a path outside the workspace, a variable expansion, a redirection to a file, or network use takes a command off the list.
   - Outcome classification covers both destruction and publication, so applying infrastructure, pushing an image, opening a pull request, or publishing a package is treated as consequential rather than ordinary.
   - Read verbs and rehearsal switches such as `--dry-run` are excluded from publication classification, and a download-direction copy is distinguished from an upload.
 
@@ -131,13 +136,15 @@ as experimental or unsupported; the generated
 - **Planning and agent workflow**
 
   - Developer and Work are persisted task profiles independent of execution strategy, planning state, and permission autonomy. Developer remains the software/repository default; `--mode work` and `/mode work` support non-Git Q&A, research, analysis, automation, knowledge retrieval, document artifacts, and governed external actions without changing the safety boundary.
-  - Work matches evidence to the outcome: `validate_artifact` emits a typed path- and SHA-256-bound structural/content receipt for bounded text, Markdown, JSON, CSV/TSV, XLSX, DOCX, PPTX, PDF, and binary files; analysis records inputs/calculations, research records sources/inference, and external actions retain receipts/read-back. Artifact validation explicitly does not claim factual correctness or visual quality.
+  - `validate_artifact` emits a typed path- and SHA-256-bound structural/content receipt for bounded text, Markdown, JSON, CSV/TSV, XLSX, DOCX, PPTX, PDF, and binary files. It is available under every completion policy and creates an obligation only under `strict`, where Work also matches evidence to the outcome: analysis records inputs/calculations, research records sources/inference, and external actions retain receipts/read-back. Artifact validation explicitly does not claim factual correctness or visual quality.
   - The initial Work profile uses Standard execution and refuses Orchestrated Goal and write-capable delegation while those mechanisms depend on Git state tokens and isolated worktrees.
+  - `options.completion` selects who decides a Standard turn is finished. `auto`, the default, is `nudge` for Developer and `trust` for Work: the turn ends when the model stops calling tools, answers stream as written, a failed, denied, or timed-out call is an ordinary tool result with no session lock, and the plan is a task list. `nudge` adds at most one reminder per turn, when source files changed, nothing ran afterwards, and the project has a build or test to run. `--completion-policy` and `/completion` set it for a run or a session.
+  - `strict` restores the evidence-checking completion controller that the items below marked "under `strict`" describe; an Orchestrated Goal always uses it.
   - Structured plans can be created and updated through a dedicated planning tool; partial updates preserve omitted steps unless replacement is explicit.
-  - Housekeeping errors and native input rejected before execution are correction feedback, not task-failure obligations. Supported plain Standard project builds capture input scope before execution when explicit verification metadata is absent; explicit scopes remain authoritative.
+  - Under `strict`, housekeeping errors and native input rejected before execution are correction feedback, not task-failure obligations. Supported plain Standard project builds capture input scope before execution when explicit verification metadata is absent; explicit scopes remain authoritative.
   - Plans are persisted with sessions and can remain pinned in the interface.
-  - In primary execution mode, a bounded completion controller refuses an ordinary final response while an active plan is unfinished, a terminal plan step lacks evidence/reason, a relevant project change lacks current verification, or an actual task failure lacks automatic recovery or a validated structured disposition. Failed calls are named by ID; `update_plan.resolved_failures` binds retries/alternatives to exact successful tool-call receipts and distinguishes unnecessary skipped attempts from genuine blockers. Recovery notices advertise bounded exact receipt candidates and distinguish provider-envelope call IDs from provenance identifiers embedded inside tool output. Refused or unrecognized verification is explained in the next tool result, and recognized proof receives a current-state receipt.
-  - The controller provides at most two deterministic continuation notices while actual completion gaps do not reach a new low; changing an invalid receipt guess, rewording a diagnostic, or adding a side failure cannot renew the allowance. Standard validation gaps list only the bounded workspace-relative tracked paths still outstanding, omit artifacts with accepted current receipts, and preserve a separate unknown-path warning. A verification-only terminal gap reports `needs_verification` rather than `blocked`. A final answer intercepted only for failed-tool bookkeeping is reused after a metadata-only resolution instead of regenerated. Planning mode remains able to finish with pending implementation steps, and an old terminal plan does not block an unrelated later question.
+  - Under `strict`, in primary execution mode, a bounded completion controller refuses an ordinary final response while an active plan is unfinished, a terminal plan step lacks evidence/reason, a relevant project change lacks current verification, or an actual task failure lacks automatic recovery or a validated structured disposition. Failed calls are named by ID; `update_plan.resolved_failures` binds retries/alternatives to exact successful tool-call receipts and distinguishes unnecessary skipped attempts from genuine blockers. Recovery notices advertise bounded exact receipt candidates and distinguish provider-envelope call IDs from provenance identifiers embedded inside tool output. Refused or unrecognized verification is explained in the next tool result, and recognized proof receives a current-state receipt.
+  - Under `strict`, the controller provides at most two deterministic continuation notices while actual completion gaps do not reach a new low; changing an invalid receipt guess, rewording a diagnostic, or adding a side failure cannot renew the allowance. Standard validation gaps list only the bounded workspace-relative tracked paths still outstanding, omit artifacts with accepted current receipts, and preserve a separate unknown-path warning. A verification-only terminal gap reports `needs_verification` rather than `blocked`. A final answer intercepted only for failed-tool bookkeeping is reused after a metadata-only resolution instead of regenerated. Planning mode remains able to finish with pending implementation steps, and an old terminal plan does not block an unrelated later question.
   - **Orchestrated Goal** is Collomia's optional evidence-gated durable execution workflow. The model proposes a bounded dependency graph; the runtime owns readiness, immutable attempts, evidence freshness, conservative recovery, aggregate accounting, and the terminal outcome. Standard mode remains the permanent default.
   - End-to-end graphs using the serial primary lane and at most two independently ready governed `read_only` workers are supported. The TUI-only flow requires `/orchestrate <goal>` followed by explicit approval; repository content, configuration, instructions, skills, hooks, model output, and persisted graph bytes cannot opt the user in.
   - Candidate-only `isolated_write` waves remain experimental. At most two pairwise-disjoint terminal writers work from one clean stable Git commit in retained worktrees, keep ordinary permission and hook checks, must stay inside declared scopes, and must pass the repository's detected verification in each child tree. A passing wave stops at `awaiting_review` with the parent unchanged.
@@ -146,7 +153,7 @@ as experimental or unsupported; the generated
   - Graph state survives restart but remains inert until explicit resume. Multi-worker recovery preserves stable node order and spent allowance, closes interrupted attempts instead of resuming them in place, safely recomputes eligible reads, and never replays an ambiguous mutation. Retained worktrees remain attributable and have explicit reconcile/discard controls.
   - The whole-graph envelope defaults to 96 provider iterations, 1,000,000 charged tokens, $5 estimated cost when pricing is complete, and 30 active minutes. The user may size it through `options.orchestration_*` and grant another configured envelope with `/orchestrate extend`; repository-controlled input and the model cannot widen it, and no resource extension weakens permission, verification, write-scope, or publication gates.
   - Optional branches/node cancellation, automatic candidate selection or integration, and headless activation are not implemented.
-  - Headless results preserve the schema-v1 `ok`/`error`/`cancelled` process status and add a goal-level `done`/`blocked`/`needs_verification`/`cancelled`/`budget_exhausted` outcome.
+  - Headless results preserve the schema-v1 `ok`/`error`/`cancelled` process status and add a goal-level `done`/`blocked`/`needs_verification`/`cancelled`/`budget_exhausted` outcome. Outside `strict`, a turn the model ended itself is `done`, `cancelled`, or `budget_exhausted`, never `blocked` or `needs_verification`.
   - The agent can request structured user decisions through a terminal dialog.
   - Tool iterations, tokens, cost, and elapsed time can be bounded.
   - Named profiles can define provider, model, role, reasoning effort, tools, skills, iteration limits, and financial or time budgets.
@@ -170,6 +177,10 @@ as experimental or unsupported; the generated
   - Per-capability approvals separate file access, command execution, network endpoints, and credential access.
   - A session grant covers only the exact declared capability; all required dimensions must be independently authorized.
   - Blanket tool approval and autopilot do not implicitly authorize protected credential access.
+  - Read-only commands run without a prompt in every mode (`read_only_commands`, `allow` by default). Rules, credential protection, one-time confirmations, and the `allowlist` posture are evaluated first, and the approval is withheld while any rule asks or denies by path.
+  - In `autopilot`, a command the analyzer cannot read (`python3 -c`, `bash -c`, `$(…)`) runs without a prompt when the OS sandbox will confine it (`unanalyzed_commands`). A credential store, a publishing operation, or a destructive operation named in it still prompts, and with the sandbox off or unavailable it prompts as before.
+  - `autopilot` approves the built-in `web_search` and `web_fetch`; MCP calls and other external actions still need a rule, a session grant, or a person.
+  - One session grant can cover every tool of an MCP server; a `deny` or `prompt` rule for one of its tools still wins.
   - Catastrophic command protections include non-overridable denials and one-time confirmation for narrowly legitimate destructive actions.
   - Publishing, deploying, and pushing are governed separately by `publication` (`off`, `prompt` by default, `deny`): package and container registries, source remotes, code-forge writes, infrastructure applies, and commands executed on another host are not covered by autonomy mode, a tool-wide approval, or an allow rule naming only an executable.
   - Rule `command` patterns match either an executable name or, when the pattern contains a space, an operation such as `npm publish` or `gh pr create`, so a policy can permit dependency installation while gating releases.
@@ -179,7 +190,7 @@ as experimental or unsupported; the generated
 
   - Configuration is layered from built-in defaults through user, project, and environment settings.
   - Repository or project configuration may tighten containment but cannot weaken the user’s established security posture.
-  - Monotonic enforcement applies to sandbox policy, sandbox network and outside-workspace reads, the command environment, outside-workspace access, command posture, network posture, scoped egress, credential protection, publication posture, and containment presets.
+  - Monotonic enforcement applies to sandbox policy, sandbox network and outside-workspace reads, sandbox tool caches, the command environment, outside-workspace access, command posture, unanalyzed and read-only command handling, network posture, scoped egress, credential protection, publication posture, and containment presets.
   - Attempts by project configuration to weaken containment are refused and reported.
   - Only the global configuration owner can explicitly disable the operating-system sandbox.
   - Configuration inspection reports both effective values and their origins.
@@ -190,7 +201,7 @@ as experimental or unsupported; the generated
   - `frictionless`, `standard`, and `hardened` presets expand into ordinary, inspectable configuration fields.
   - Explicit settings override preset-derived values.
   - Presets do not silently change the selected autonomy mode.
-  - Hardened mode requires stronger sandbox, read, credential, publication, command, and network postures.
+  - Hardened mode requires stronger sandbox, read, credential, publication, command, and network postures. It also keeps the minimal command environment, grants no tool caches, and prompts for read-only and unanalyzed commands.
   - The current hardened preset does not itself disable all network access or enable the scoped-egress broker; those remain separate explicit choices.
 
 - **Operating-system sandbox** — _experimental_
@@ -198,7 +209,7 @@ as experimental or unsupported; the generated
   - macOS containment uses Seatbelt through `sandbox-exec`.
   - Linux containment uses Landlock.
   - Windows 11 containment uses AppContainer with Job Objects.
-  - Command writes can be confined to the workspace and approved temporary locations.
+  - Command writes are confined to the workspace, approved temporary locations, and, by default on macOS and Linux, the usual tool caches (`sandbox_tool_caches`); directories holding programs on `PATH` are not included.
   - Reads outside the workspace can optionally be prohibited.
   - Remote network access can be denied while retaining controlled loopback communication.
   - Sandbox state is always visible: contained, unsandboxed, or degraded.
@@ -230,7 +241,7 @@ as experimental or unsupported; the generated
   - Provider secrets follow defined configuration, environment, provider-family, and secure-store precedence; `collo auth status` reports which source won.
   - Linux has no credential-store backend, and there is intentionally no silent plaintext-file fallback.
   - Sensitive values are redacted from displays, diagnostics, support artifacts, and applicable logs.
-  - Sandboxed commands receive a minimized environment to reduce unintended credential exposure.
+  - Sandboxed commands receive a filtered environment by default, which drops secret-looking variables and the credentials the configuration uses; `command_env: "minimal"` is the stricter allowlist.
   - Credential recognition is primarily path- and convention-based rather than general content inspection.
 
 - **Auditability and review**
@@ -286,6 +297,7 @@ as experimental or unsupported; the generated
 
   - Hooks are available for session, prompt, permission, tool, file-change, compaction, subagent, and stop events.
   - Prompt and tool-start hooks can block an operation through defined exit status or decision JSON.
+  - A `stop` hook can send a finished turn back to work with a reason, at most three times per turn.
   - Hooks can tighten policy or stop actions but cannot grant permission, bypass the sandbox, or weaken containment.
   - Hook execution remains within the same permission and trust framework as the rest of the system.
   - An optional external reviewer command receives structured action metadata before automatic non-read actions and may deny or escalate them, but can never turn a prompt or denial into an approval.
@@ -320,13 +332,16 @@ as experimental or unsupported; the generated
   - The operating-system sandbox and scoped-egress broker are marked experimental.
   - Default `sandbox=auto` is fail-visible but fail-open; deployments requiring strict containment should use `sandbox=require`.
   - The standard preset permits command network access and outside-workspace reads unless explicitly tightened.
+  - Under the default completion policy the runtime does not verify that work is finished or correct; the turn summary reports observations only. `strict` is the setting that checks evidence.
+  - In `autopilot`, a command the analyzer cannot read is answered for by the sandbox, which confines writes; under the standard preset such a command can still use the network and read files outside the workspace.
+  - Read-only classification and the filtered environment are judgements about text and names, not enforcement: a symlink inside the workspace is followed, and a secret under an unremarkable name that the configuration does not use reaches commands. Writable tool caches mean a sandboxed command could tamper with a cache a later build uses.
   - Provider HTTP traffic, remote MCP connections, hooks, and LSP processes run in the Collomia process and are outside the command sandbox and command egress broker.
   - MCP and skills are governed by trust and integrity checks, but installing or enabling them still extends the trusted computing base.
   - The audit ledger records what the permission layer decided and what the resulting execution returned. It is not a system-call audit: a program that was approved and then opened a socket or read a file on its own is outside its view. A ledger write failure is reported and declared rather than silently dropped, but no setting causes it to stop an action.
   - Publication classification is a policy layer, not egress enforcement. It describes what a command's text says it will do, so a program that uploads an artifact without naming the operation on its command line is outside its view, and its catalogue of publishing tools is finite.
   - There is no hosted enterprise identity plane, centralized SSO/RBAC service, or remote policy administration layer.
 
-Standard task-scoped completion accepts native artifact receipts in both modes.
+Under `strict`, task-scoped completion accepts native artifact receipts in both modes.
 Disposable `.collomia-tmp/` helpers and declared scratch files do not require
 separate checks; requested outputs and unrelated application changes remain
 tracked. See [Completion](COMPLETION.md).

@@ -18,16 +18,17 @@ changed.
 
 The project is built around an unusually explicit trust boundary. Model-proposed
 actions pass through layered permissions, command analysis, OS sandboxing,
-network controls, audit, and evidence-based completion checks. Standard
+network controls, and audit. Standard
 execution is the permanent default. For work that benefits from a visible dependency graph,
 Orchestrated Goal adds optional evidence-gated durable execution in which the
 runtime—not model prose—owns readiness, evidence freshness, recovery, budgets,
 and the terminal outcome.
 
-In Standard execution, the agent can select task-specific checks and the
-runtime records their outcomes against current files. It does not require a
-second generic file check when suitable scoped evidence already exists. See
-[evidence-based completion](docs/COMPLETION.md) and the
+In Standard execution the model decides when a turn is finished, and the
+runtime states what it observed in one line under the answer: files changed,
+and whether a build or test passed afterwards. The evidence-checking
+completion controller of earlier releases is one setting away
+(`options.completion: "strict"`). See [completion](docs/COMPLETION.md) and the
 [documentation guide](docs/README.md).
 
 ## Why Collomia stands out
@@ -51,20 +52,23 @@ second generic file check when suitable scoped evidence already exists. See
   command operations, hosts, and MCP servers. Credential-store access and
   publishing, deploying, or pushing are protected decisions that autonomy mode
   and broad tool grants cannot silently cover.
-- **Evidence-gated Standard mode.** A final-sounding response does not complete
-  an active goal while plan work is open, verification is stale after a write,
-  or an actual task failure remains unresolved. Housekeeping mistakes and native
-  input rejected before execution are correction feedback. A verification command
-  Collomia cannot accept is explained in its tool result, accepted proof receives an explicit
-  receipt, and work that is complete but still unverified is reported as
-  `needs_verification` rather than falsely `blocked`. Standard mode stays fast
-  and model-directed while the runtime checks the evidence it can actually
-  observe.
+- **The model decides when it is done; the runtime says what it saw.** A turn
+  ends when the model stops calling tools, answers stream as they are written,
+  and a failed, denied, or timed-out call is an ordinary tool result that never
+  locks the session. A one-line summary under each answer reports files
+  changed and whether a build or test passed afterwards. When you want a hard
+  rule, `options.completion: "strict"` restores the evidence-checking
+  controller, and a `stop` hook can send a finished turn back to work.
+- **Fewer interruptions.** Commands that only read run without a prompt in
+  every mode. In `autopilot`, the OS sandbox answers for commands the analyzer
+  cannot read. The approval dialog can deny with guidance the model receives,
+  run a command you edited, or approve a whole MCP server for the session.
+  With the mouse on, the status-bar badges are controls. Each loosened default
+  can be turned back; the [changelog](CHANGELOG.md) lists how.
 - **General-purpose Work mode.** `--mode work` or `/mode work` changes the task
-  and evidence profile without changing permissions. Git becomes optional,
-  direct Q&A needs no synthetic ceremony, and document/data artifacts receive
-  path- and digest-bound structural validation while research, analysis, and
-  external actions retain sources, calculations, receipts, or safe read-back.
+  profile without changing permissions. Git becomes optional, direct Q&A needs
+  no ceremony, and `validate_artifact` gives document and data files a path-
+  and digest-bound structural check when you or the model want one.
   Developer remains the default.
 - **Orchestrated Goal.** An explicit TUI-only workflow turns a proposed
   dependency graph into durable runtime state. Supported end-to-end graphs can
@@ -208,16 +212,16 @@ The top-level command surface is intentionally small:
 work and prefers repository inspection, scoped edits, and build/lint/test
 evidence.
 
-**Work** is the general-purpose task profile. It does not require Git and
-matches evidence to the requested result: artifact validation, reproducible
-analysis, sourced research, external-action receipts/read-back, or a direct
-answer. Select it at startup with `collo --mode work`, in a session with
+**Work** is the general-purpose task profile. It does not require Git, and by
+default its turns end when the model stops calling tools, with no reminder or
+gate from the runtime. Select it at startup with `collo --mode work`, in a session with
 `/mode work`, and in headless use with `collo run --mode work ...`. The choice
 is persisted per session. See the [Work mode contract](docs/WORK_MODE.md).
 
 Work mode uses the available tools and user-installed skills to choose an approach
 for your request. It does not require a starter project or bundled workflow.
-See [Work mode](docs/WORK_MODE.md) for capabilities and evidence requirements.
+See [Work mode](docs/WORK_MODE.md) for capabilities and the evidence contract
+that applies under `strict`.
 
 **Standard execution** is the default: describe the task and Collomia works through
 its ordinary governed tool loop. `max_iterations` is a consecutive no-progress
@@ -226,10 +230,9 @@ user turn at 256 provider responses by default. Use `--max-turns 500` for a long
 task or `/limits 500` in the TUI, including while it runs. See
 [completion and recovery](docs/COMPLETION.md).
 
-Standard completion uses the same file-evidence rules in Developer and Work.
-Disposable helpers belong in `.collomia-tmp/` and do not need separate
-acceptance; requested outputs and project changes still receive appropriate
-checks. Executable discovery is available during planning through
+Under `options.completion: "strict"`, completion uses the same file-evidence
+rules in Developer and Work. Disposable helpers belong in `.collomia-tmp/`,
+which neither the turn summary nor `strict` counts. Executable discovery is available during planning through
 `inspect_environment`, and command tools preserve the PATH used to launch
 Collo. See [runtime discovery](docs/USER_GUIDE.md#runtime-discovery-and-command-path).
 
