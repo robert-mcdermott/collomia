@@ -915,6 +915,13 @@ func (m *Model) handleEvent(e runtimeevent.Event) {
 		} else {
 			m.blocks = append(m.blocks, block{role: "system", content: e.Text})
 		}
+	case runtimeevent.KindTurnEnd:
+		// The runtime's one-line account of a finished turn: what changed and
+		// whether anything checked it. It is an observation for the reader,
+		// shown under the answer, and was never sent to the model.
+		if strings.TrimSpace(e.Text) != "" {
+			m.blocks = append(m.blocks, block{role: "system", content: "· " + e.Text})
+		}
 	}
 	if m.transcript != nil {
 		atBottom := m.transcript.viewport.AtBottom()
@@ -1286,6 +1293,11 @@ func (m *Model) sessionSections(width int) string {
 	}
 	b.WriteString(kv("provider", providerName+"/"+model) + "\n")
 	b.WriteString(kv("task mode", m.runtime.TaskMode.String()) + "\n")
+	if setting, effective := m.runtime.Completion(); setting == effective {
+		b.WriteString(kv("completion", effective) + "\n")
+	} else {
+		b.WriteString(kv("completion", effective+" ("+setting+")") + "\n")
+	}
 	b.WriteString(kv("agent", activeProfile) + "\n")
 	b.WriteString(kv("reasoning", reasoningEffort) + "\n")
 	b.WriteString(kv("autonomy", m.runtime.Permissions.Mode()) + "\n")
@@ -1694,6 +1706,13 @@ func (m Model) renderHeader() string {
 }
 
 func (m Model) renderStatusBar() string {
+	segments, controls := m.statusBarParts()
+	return m.composeStatusBar(segments, controls)
+}
+
+// statusBarParts builds the bar's badges and control hints. Rendering and
+// click handling both start here, so a click lands on what was drawn.
+func (m Model) statusBarParts() ([]statusSegment, []string) {
 	provider, model := m.runtime.Agent.Selection()
 	mode := m.runtime.Permissions.Mode()
 	modeColor := m.theme.Success
@@ -1711,21 +1730,27 @@ func (m Model) renderStatusBar() string {
 	// Concatenating and truncating can only honor one of them, and which one
 	// it honors depends on which end the ellipsis lands on. The `drop` field
 	// orders what is given up first; segments without one are never dropped.
-	segments := []statusSegment{{text: badge("✿", m.theme.Primary)}}
+	// With the mouse on, the anchor is also the way into every session
+	// control, so it shows that it opens something.
+	anchor := "✿"
+	if m.mouseOn {
+		anchor = "✿ ▾"
+	}
+	segments := []statusSegment{{text: badge(anchor, m.theme.Primary), control: controlMenu}}
 	if m.runtime.ActiveAgent != "" {
 		segments = append(segments, statusSegment{text: badge(m.runtime.ActiveAgent, m.theme.Accent), drop: 15})
 	}
-	segments = append(segments, statusSegment{text: badge(provider+"/"+model, m.theme.Border), drop: 10})
+	segments = append(segments, statusSegment{text: badge(provider+"/"+model, m.theme.Border), drop: 10, control: controlModel})
 	if m.runtime.TaskMode.String() == "work" {
-		segments = append(segments, statusSegment{text: badge("WORK", m.theme.Accent), drop: 20})
+		segments = append(segments, statusSegment{text: badge("WORK", m.theme.Accent), drop: 20, control: controlMode})
 	}
 	// Autonomy and containment are one statement about risk, so the shield
 	// rides along in the mode badge: always visible, two columns, and it
 	// cannot be pushed off by a crowded bar. A louder named form is offered
 	// separately below when the stance deviates and there is room.
-	segments = append(segments, statusSegment{text: badge(strings.ToUpper(mode)+" "+m.stanceGlyph(), modeColor), stance: true})
+	segments = append(segments, statusSegment{text: badge(strings.ToUpper(mode)+" "+m.stanceGlyph(), modeColor), stance: true, control: controlAutonomy})
 	if m.runtime.Agent.Plan() {
-		segments = append(segments, statusSegment{text: badge("PLAN", m.theme.Accent), drop: 30})
+		segments = append(segments, statusSegment{text: badge("PLAN", m.theme.Accent), drop: 30, control: controlPlan})
 	}
 	if phase := m.runtime.OrchestratedGoalPhase(); phase != "" {
 		label := "GOAL · EXP"
@@ -1857,7 +1882,7 @@ func (m Model) renderStatusBar() string {
 	if spend := m.spendReadout(); spend != "" {
 		segments = m.addIfFree(segments, controls, statusSegment{text: spend, drop: 100}, false)
 	}
-	return m.composeStatusBar(segments, controls)
+	return segments, controls
 }
 
 // addIfFree returns segments with extra inserted, but only when inserting it
@@ -1899,6 +1924,9 @@ type statusSegment struct {
 	// stance marks the autonomy/containment badge, so the named form can be
 	// inserted directly after it.
 	stance bool
+	// control names the session control a click on this badge opens, or ""
+	// for a badge that only reports.
+	control string
 }
 
 // composeStatusBar lays the bar out widest-first, and treats the controls as

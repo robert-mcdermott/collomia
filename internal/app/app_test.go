@@ -1110,7 +1110,9 @@ func TestEndToEndRunIsFullyRepresentedByEventSchema(t *testing.T) {
 		}
 		kinds = append(kinds, e.Kind)
 	}
-	wantOrder := []event.Kind{event.KindTurnStart, event.KindPermissionDecision, event.KindToolStart, event.KindToolResult, event.KindUsage, event.KindTextDelta, event.KindTurnEnd}
+	// The answer streams as it is generated, ahead of the response's usage
+	// record. Only the strict completion policy holds it back for review.
+	wantOrder := []event.Kind{event.KindTurnStart, event.KindPermissionDecision, event.KindToolStart, event.KindToolResult, event.KindTextDelta, event.KindUsage, event.KindTurnEnd}
 	pos := 0
 	for _, kind := range kinds {
 		if pos < len(wantOrder) && kind == wantOrder[pos] {

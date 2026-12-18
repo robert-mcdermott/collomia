@@ -38,6 +38,7 @@ func ConfiguredRunCommandTool(workspace string, cfg appconfig.Config, maxOutput 
 	command.AllowReadOutsideWorkspace = cfg.Permissions.SandboxAllowReadOutsideWorkspace
 	command.ExtraReadableRoots = append([]string(nil), cfg.Permissions.SandboxReadableRoots...)
 	command.ExtraWritableRoots = append([]string(nil), cfg.Permissions.SandboxWritableRoots...)
+	command.ToolCaches = cfg.Permissions.SandboxToolCaches
 	// Sandboxed configurations default to the minimal environment; an
 	// explicit command_env setting always wins.
 	sandboxed := command.SandboxMode == sandbox.ModeAuto || command.SandboxMode == sandbox.ModeRequire

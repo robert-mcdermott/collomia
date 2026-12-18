@@ -5,6 +5,116 @@ reconstructing them after the fact would produce a plausible account rather than
 an accurate one; their history is in the Git log and in
 [docs/ROADMAP_HISTORY.md](docs/ROADMAP_HISTORY.md).
 
+## Unreleased
+
+The model now decides when a turn is finished. This is the first wave of the
+[autonomy plan](docs/AUTONOMY_PLAN.md).
+
+### Changed
+
+- **A turn ends when the model stops calling tools.** The completion
+  controller that held each answer and sent the model back to repair plan
+  steps, file receipts and failed tool calls is no longer the default. It
+  remains available as `options.completion: "strict"`, and an Orchestrated
+  Goal still always uses it.
+  - `trust` (the Work default) adds nothing to the turn.
+  - `nudge` (the Developer default) adds at most one reminder, when source
+    files changed, nothing ran afterwards, and the project has a build or test
+    to run.
+  - `--completion-policy` sets it for a run and `/completion` for a session.
+- **Answers stream as they are written.** They were held until the controller
+  accepted them.
+- **A failed tool call is a tool result.** Failures, permission denials and
+  hook blocks are no longer debts to be resolved through
+  `update_plan.resolved_failures`.
+- **A timed-out command no longer locks the session.** It returns "The outcome
+  is unknown: check the current state before repeating this." and work
+  continues. `/recovery acknowledge` is only needed under `strict`.
+- **The plan is a task list.** Outside `strict`, a done step needs no evidence,
+  steps need no dependency order, and a goal is optional.
+- **In autopilot, the sandbox answers for commands that cannot be read.**
+  `python3 -c "…"`, `bash -c "…"`, `$(…)` and `curl … | sh` always stopped
+  for approval, even in autopilot, and failed outright in headless runs. They
+  now run without a prompt when the OS sandbox will confine them.
+  - A credential store or a publishing operation named anywhere in the
+    command, and a destructive operation, still prompt. Credential names are
+    now read out of inline Python, Node, Perl and Ruby code as well as shell
+    payloads.
+  - Nothing changes in `ask` or `workspace`, when the sandbox is off or
+    unavailable, under the `allowlist` or `scoped` postures, or for
+    `osascript`.
+  - If the sandbox cannot be applied, the command is refused.
+  - The sandbox confines writes. Unless you have turned off
+    `sandbox_allow_network` and `sandbox_allow_read_outside_workspace`, such a
+    command can still reach the network and read files outside the workspace,
+    as any script run in autopilot already could.
+  - `"permissions": {"unanalyzed_commands": "prompt"}` restores the prompt.
+- **Sandboxed commands can write the usual tool caches.** On macOS and
+  Linux the sandbox now admits `~/Library/Caches`, `~/.cache`, `~/.npm`, the
+  Cargo registry and Git caches, and the Go build and module caches, so
+  `go test`, `uv run` and `npm install` work without a per-tool cache
+  variable.
+  - Directories holding programs on `PATH` (`~/.cargo/bin`, `~/go/bin`,
+    `~/.local/bin`) and configuration are not included.
+  - The cost is that a sandboxed command could tamper with a cache a later
+    build outside the sandbox uses.
+  - `"permissions": {"sandbox_tool_caches": false}` turns it off; the
+    `hardened` preset does. No change on Windows.
+- **Autopilot approves `web_search` and `web_fetch`.** They prompt in `ask`
+  and `workspace` as before. A `{"action": "prompt", "tool": "web_fetch"}`
+  rule restores the prompt in autopilot.
+- **The prompt is under half the size.** Outside `strict` the system prompt is
+  3 KB instead of 7 to 8 KB, and the `run_command` and `update_plan`
+  descriptions no longer teach the evidence protocol.
+
+### Added
+
+- **Status-bar badges are controls.** With the mouse on, click the model or
+  autonomy badge to change it, or `✿ ▾` for a menu of every session control:
+  model, task mode, autonomy, reasoning effort, plan mode, completion, and
+  mouse. Menu rows accept clicks and the wheel. `/controls` opens the same
+  menu from the keyboard.
+- **A one-line summary under each answer** says what the runtime observed:
+  files changed, and whether a build or test passed, ran, failed or was not
+  run afterwards. It is on the `turn.end` event's `text` for automation and is
+  never sent to the model.
+- **A `stop` hook can send a finished turn back to work.** Exit `2` with a
+  reason, as for `tool_start`. One turn can be sent back at most three times.
+- `collo eval run --completion-policy` records which policy a scorecard used.
+  Scorecards that differ only in this can still be compared.
+
+### Fixed
+
+- **The Go baseline moves from 1.26.8 to 1.26.12, and `golang.org/x/net`
+  from v0.59.0 to v0.64.0.** `govulncheck` had started reporting 19 reachable
+  advisories in the Go standard library (mostly `net/http`) and
+  `golang.org/x/net`, published since the scan last passed on `main` on
+  2026-10-01. It now reports none.
+  - `golang.org/x/crypto`, `sys`, `term`, `text` and `sync` move with it.
+  - The newer `golang.org/x/sys` renames the Landlock ruleset fields and
+    lengthens the struct; the Linux sandbox is updated to match, and its
+    tests pass on a 6.15 kernel.
+  - Building from source needs Go 1.26.12; `GOTOOLCHAIN=auto` fetches it.
+- **Menus fit the terminal.** A picker whose rows or hint were wider than the
+  terminal wrapped, and one with more rows than the terminal had room for was
+  drawn anyway. Either pushed the screen past its height and scrolled the
+  header away. Lines are now cut to the box and the row count follows the
+  space available, with "N more" shown for the rest.
+
+### Upgrade notes
+
+- To keep the previous behavior, set `"options": {"completion": "strict"}`.
+- To keep sandboxed writes to the workspace and temporary directories only,
+  set `"permissions": {"sandbox_tool_caches": false}`.
+- To keep the approval prompt for unanalyzed commands in autopilot, set
+  `"permissions": {"unanalyzed_commands": "prompt"}`. The `hardened` preset
+  already does.
+- A `stop` hook that exits `2` used to be reported as a failed hook and
+  ignored. It now continues the turn with the hook's output as feedback.
+- Headless consumers: outside `strict`, `run.result.outcome` is no longer
+  `blocked` or `needs_verification` for a turn the model ended itself, and
+  `text.delta` events for the answer now precede that response's `usage` event.
+
 ## v0.6.0
 
 This release makes provider and model configuration something you do inside

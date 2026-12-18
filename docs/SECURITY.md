@@ -63,11 +63,12 @@ non-Git folder.
 - Commands classified as publication always prompt (or are refused) under
   `permissions.publication`, whose default is `prompt`.
 - Commands the static analyzer cannot fully read (substitutions, `eval`,
-  inline interpreter payloads, variable commands) always require an
-  interactive approval.
+  inline interpreter payloads, variable commands) require an interactive
+  approval, with one exception described under
+  [Unanalyzed commands in autopilot](#unanalyzed-commands-in-autopilot).
 
 Allow rules, tool/session grants, autopilot, and an interactive "always allow"
-choice cannot bypass these constraints. "Always allow" never sticks for an
+choice cannot bypass these constraints, apart from that one exception. "Always allow" never sticks for an
 uninspectable or one-time-confirmation command.
 
 Command denials are monotonic across configuration scopes. Built-in
@@ -76,7 +77,56 @@ and trusted project patterns append to the combined set. A lower scope cannot
 remove inherited patterns, including by specifying an empty list.
 
 MCP tool calls (`external` risk) always prompt unless a rule or session
-grant allows them; they never ride along with autopilot.
+grant allows them; they never ride along with autopilot. The built-in
+`web_search` and `web_fetch` are external too, and are the one exception:
+`autopilot` approves them, as described under
+[Built-in web tools](#built-in-web-tools-a-real-address-boundary).
+
+### Unanalyzed commands in autopilot
+
+`permissions.unanalyzed_commands` decides what `autopilot` does with a command
+the analyzer could not read. Under `sandbox` (the default) it runs without a
+prompt when the OS sandbox will confine it. Under `prompt` it always asks, as
+every release before this setting did.
+
+The sandbox stands in only when all of these hold:
+
+- the mode is `autopilot` (a delegated agent's stricter mode counts);
+- the command will actually be wrapped by a backend that confines writes; if
+  the wrap then fails, the command is refused, not run unconfined;
+- `permissions.network` and `permissions.commands` are both `open`, since an
+  unread command cannot show that its endpoints or executables were granted;
+- the command stays inside the workspace, unless `allow_outside_workspace`;
+- the unread code is not AppleScript (`osascript -e`), which acts by driving
+  other applications that the sandbox does not contain.
+
+What still prompts or is refused, because the analyzer reads it out of the
+command text before this rule is reached:
+
+- a catastrophic outcome is refused;
+- a credential store named anywhere in the text, including inside
+  `bash -c "…"`, `$(…)`, and Python, Node, Perl or Ruby inline code;
+- a publishing operation named in the text, including inside `bash -c "…"`
+  and `$(…)`;
+- a destructive operation that needs one-time confirmation.
+
+What this does **not** give you. The default sandbox confines writes. It does
+not deny network access or reads outside the workspace unless
+`sandbox_allow_network` and `sandbox_allow_read_outside_workspace` are `false`.
+So under default settings an unanalyzed command can read any file your user
+can read and can reach the network, without a prompt, provided its text does
+not name a credential store or a publishing operation. Code that builds such a
+path or runs such an operation at run time is not caught.
+
+That is the exposure `autopilot` already had: a script the agent writes to a
+file and then runs has always been approved without a prompt, and can do the
+same things. The prompt this setting removes did not close that path; it asked
+about one spelling of it. If you rely on that prompt, set `"prompt"`, or deny
+network and outside reads in the sandbox so the boundary is the operating
+system's.
+
+The decision is recorded with source `sandbox`, and the rule text names why
+the command could not be analyzed.
 
 ### What the checks can and cannot stop
 
@@ -302,12 +352,14 @@ a hidden mode:
 | `sandbox` | `off` | `auto` | `require` |
 | `sandbox_allow_network` | `true` | `true` | `true` |
 | `sandbox_allow_read_outside_workspace` | `true` | `true` | `false` |
+| `sandbox_tool_caches` | `true` | `true` | `false` |
 | `allow_outside_workspace` | `false` | `false` | `false` |
 | `network` | `open` | `open` | `scoped` |
 | `commands` | `open` | `open` | `allowlist` |
 | `command_env` | `full` | `minimal` | `minimal` |
 | `protect_credentials` | `off` | `prompt` | `deny` |
 | `publication` | `off` | `prompt` | `deny` |
+| `unanalyzed_commands` | `sandbox` | `sandbox` | `prompt` |
 
 - Fields you set explicitly always win over the preset in the same layer,
   whichever is stricter.
@@ -322,9 +374,10 @@ a hidden mode:
   unchanged.
 - **A repository can tighten containment but never weaken it.** This is one
   rule with no exceptions, covering `sandbox`, `sandbox_allow_network`,
-  `sandbox_egress`, `sandbox_allow_read_outside_workspace`, `command_env`,
-  `network`, `commands`, `allow_outside_workspace`, `protect_credentials`, and
-  `publication`, and applying identically to an explicit field and to a preset.
+  `sandbox_egress`, `sandbox_allow_read_outside_workspace`,
+  `sandbox_tool_caches`, `command_env`, `network`, `commands`,
+  `allow_outside_workspace`, `protect_credentials`, `publication`, and
+  `unanalyzed_commands`, and applying identically to an explicit field and to a preset.
   A project file's `frictionless` cannot undo
   a global `hardened`, and neither can a project file's explicit
   `"sandbox": "off"`. Refusals are listed by `collo config show` and
@@ -473,9 +526,22 @@ become approval for wherever a redirector points. `web_search` symmetrically
 declares *every* endpoint it may fail over to, so a host-scoped `allow` rule
 that covers only the primary endpoint does not cover the action at all.
 
-Both tools carry external risk, so autopilot never approves them silently, and
-both are subject to `permissions.network: "scoped"` like any other
-network-bearing action. `options.disabled_tools` removes them entirely.
+Both tools carry external risk. In `ask` and `workspace` they prompt. In
+`autopilot` they are approved without a prompt: that mode already runs `curl`
+without asking, and these tools make the same kind of request with the address
+guard above and without following cross-site redirects. Two things follow that
+a reader should know:
+
+- A request leaves the machine carrying whatever the model put in the query
+  or URL. That is true of any command `autopilot` runs with network access.
+- The response is untrusted text entering the context. It is framed as
+  external data, and nothing in it is treated as an instruction.
+
+To keep the prompt in `autopilot`, add a rule:
+`{"action": "prompt", "tool": "web_fetch"}` (and the same for `web_search`),
+or a `deny` rule for hosts that should never be contacted. Both tools remain
+subject to `permissions.network: "scoped"` like any other network-bearing
+action, and `options.disabled_tools` removes them entirely.
 
 ### Configuration denials remain additive
 
@@ -503,8 +569,25 @@ the inherited mode is kept — a repository can tighten containment but never
 weaken it.
 `sandbox_allow_network` and `sandbox_allow_read_outside_workspace` both
 default to `true`, preserving the network and dependency reads used by package
-installation and developer toolchains. Write confinement can still require a
-narrow external cache grant, and the sandbox's implicit minimal command
+installation and developer toolchains. `sandbox_tool_caches` also defaults to
+`true`: on macOS and Linux, write confinement admits the per-user tool caches
+(the platform cache directory, `~/.cache`, `~/.npm`, the Cargo registry and
+Git caches, and the Go build and module caches) in addition to the workspace
+and temporary directories.
+
+That is a deliberate weakening of write confinement, made because a sandbox
+that fails the first write of every `go test` and `uv run` gets turned off. Its
+cost is cache poisoning: a tool trusts its cache, so a command inside the
+sandbox can replace a cached build object or package that a later build
+outside the sandbox will use. Directories holding programs on `PATH`
+(`~/.cargo/bin`, `~/go/bin`, `~/.local/bin`) and configuration are never
+granted, and an environment variable cannot widen the grant to the home
+directory or a parent of it. Set `sandbox_tool_caches` to `false` to keep
+writes to the workspace and temporary directories; the `hardened` preset does.
+Windows grants no caches.
+
+A cache outside that list can still require a narrow grant in
+`sandbox_writable_roots`, and the sandbox's implicit minimal command
 environment can require a deliberate environment override. Users opt into
 network denial or user-data read confinement by setting the corresponding
 value to `false` explicitly.
@@ -514,8 +597,9 @@ process and are not blocked by command-sandbox read/network policy.
 
 **macOS: Seatbelt** (`sandbox-exec`):
 
-- File writes are confined to the workspace, the temp directories, and
-  `/dev`; everything else is deny-by-default.
+- File writes are confined to the workspace, the temp directories, `/dev`,
+  the tool caches described above unless `sandbox_tool_caches` is `false`,
+  and `sandbox_writable_roots`; everything else is deny-by-default.
 - With `sandbox_allow_read_outside_workspace: false`, file-content reads from
   user homes and mounted volumes are denied except for the workspace,
   temporary directories, executable directories from `PATH`, explicit

@@ -27,7 +27,7 @@ func recoveryCall(id, name, args string) provider.Response {
 func TestRecoveryObligationsSurviveTurnsAndRestart(t *testing.T) {
 	isolateGlobalFiles(t)
 	workspace := t.TempDir()
-	r, err := New(t.Context(), Options{Autonomy: "autopilot", Workspace: workspace, TaskMode: "work"})
+	r, err := New(t.Context(), Options{Completion: "strict", Autonomy: "autopilot", Workspace: workspace, TaskMode: "work"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +39,7 @@ func TestRecoveryObligationsSurviveTurnsAndRestart(t *testing.T) {
 	}
 	id := r.Session.Meta.ID
 	r.Close()
-	next, err := New(t.Context(), Options{Autonomy: "autopilot", Workspace: workspace, Resume: id})
+	next, err := New(t.Context(), Options{Completion: "strict", Autonomy: "autopilot", Workspace: workspace, Resume: id})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func TestRecoveryCheckpointRestoresAcrossRestartAndRejectsDrift(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := New(t.Context(), Options{Autonomy: "autopilot", Workspace: workspace, TaskMode: "work"})
+	r, err := New(t.Context(), Options{Completion: "strict", Autonomy: "autopilot", Workspace: workspace, TaskMode: "work"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestRecoveryCheckpointRestoresAcrossRestartAndRejectsDrift(t *testing.T) {
 	r.LogEvent(event.New(event.KindTurnEnd))
 	id := r.Session.Meta.ID
 	r.Close()
-	resumed, err := New(t.Context(), Options{Autonomy: "autopilot", Workspace: workspace, Resume: id})
+	resumed, err := New(t.Context(), Options{Completion: "strict", Autonomy: "autopilot", Workspace: workspace, Resume: id})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +118,7 @@ func TestRecoveryCheckpointRestoresAcrossRestartAndRejectsDrift(t *testing.T) {
 	}
 	branch := resumed.Session.Meta.ID
 	resumed.Close()
-	final, err := New(t.Context(), Options{Autonomy: "autopilot", Workspace: workspace, Resume: branch})
+	final, err := New(t.Context(), Options{Completion: "strict", Autonomy: "autopilot", Workspace: workspace, Resume: branch})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +135,7 @@ func TestRecoveryCheckpointRestoresAcrossRestartAndRejectsDrift(t *testing.T) {
 }
 func TestRecoveryUnknownFailurePreventsReplayUntilUserInspection(t *testing.T) {
 	isolateGlobalFiles(t)
-	r, err := New(t.Context(), Options{Workspace: t.TempDir(), Autonomy: "autopilot"})
+	r, err := New(t.Context(), Options{Completion: "strict", Workspace: t.TempDir(), Autonomy: "autopilot"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +171,7 @@ func TestRecoveryUnknownFailurePreventsReplayUntilUserInspection(t *testing.T) {
 func TestRecoveryCancelledWriteRetainsObligationAndCheckpoint(t *testing.T) {
 	isolateGlobalFiles(t)
 	workspace := t.TempDir()
-	r, err := New(t.Context(), Options{Workspace: workspace, TaskMode: "work", Autonomy: "autopilot"})
+	r, err := New(t.Context(), Options{Completion: "strict", Workspace: workspace, TaskMode: "work", Autonomy: "autopilot"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,7 +190,7 @@ func TestRecoveryCancelledWriteRetainsObligationAndCheckpoint(t *testing.T) {
 	}
 	id := r.Session.Meta.ID
 	r.Close()
-	next, err := New(t.Context(), Options{Workspace: workspace, Resume: id, Autonomy: "autopilot"})
+	next, err := New(t.Context(), Options{Completion: "strict", Workspace: workspace, Resume: id, Autonomy: "autopilot"})
 	if err != nil {
 		t.Fatal(err)
 	}

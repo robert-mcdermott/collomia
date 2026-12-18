@@ -9,9 +9,21 @@ import (
 	appconfig "github.com/robert-mcdermott/collomia/internal/config"
 	"github.com/robert-mcdermott/collomia/internal/egress"
 	"github.com/robert-mcdermott/collomia/internal/permission"
+	"github.com/robert-mcdermott/collomia/internal/sandbox"
 	"github.com/robert-mcdermott/collomia/internal/shell"
 	"github.com/robert-mcdermott/collomia/internal/tools"
 )
+
+// sandboxWouldConfine reports whether a command run under cfg on this machine
+// would be wrapped by a backend that confines writes.
+func sandboxWouldConfine(cfg appconfig.Config) bool {
+	mode := sandbox.Mode(strings.ToLower(strings.TrimSpace(cfg.Permissions.Sandbox)))
+	if mode != sandbox.ModeAuto && mode != sandbox.ModeRequire {
+		return false
+	}
+	backend := sandbox.ForPlatform()
+	return backend.Available() == nil && backend.Capabilities().WriteIsolation
+}
 
 // runPolicyCommand implements `collo policy check <command…>`: it evaluates a
 // shell command against the configured rules and autonomy mode without
@@ -30,6 +42,9 @@ func runPolicyCommand(opts options) error {
 	}
 	analysis := shell.AnalyzeInWorkspace(command, opts.cwd)
 	action := tools.ActionFromAnalysis("run: "+command, command, analysis)
+	// The live decision depends on whether the command would be sandboxed,
+	// so the forecast asks the same question of this machine.
+	action.Sandboxed = sandboxWouldConfine(cfg)
 	manager := permission.New(cfg.Permissions, nil)
 	if opts.autonomy != "" {
 		if err := manager.SetMode(opts.autonomy); err != nil {
@@ -70,7 +85,15 @@ func runPolicyCommand(opts options) error {
 	if analysis.Inspectable {
 		fmt.Println("analysis:     inspectable")
 	} else {
-		fmt.Printf("analysis:     UNINSPECTABLE (%s) — interactive approval always required\n", strings.Join(analysis.Reasons, "; "))
+		note := "interactive approval required"
+		if grant.Source == permission.SandboxGrant {
+			note = "allowed in autopilot because the OS sandbox will confine it"
+		} else if outcome == "deny" {
+			note = "refused for the reason shown below"
+		} else if outcome == "prompt" && grant.Source != "analysis" {
+			note = "and it needs approval for another reason, shown below"
+		}
+		fmt.Printf("analysis:     UNINSPECTABLE (%s) — %s\n", strings.Join(analysis.Reasons, "; "), note)
 	}
 	if len(analysis.CredentialTargets) > 0 {
 		fmt.Printf("credentials:  %s\n", strings.Join(analysis.CredentialTargets, "; "))

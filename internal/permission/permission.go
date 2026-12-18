@@ -126,6 +126,10 @@ type Manager struct {
 	// rather than among the postures for the same reason — refusing to publish
 	// on the agent's own initiative is a defensible default.
 	publication string
+	// unanalyzed decides what autopilot does with a command whose effect
+	// could not be read from its text: let an enforcing sandbox stand in for
+	// a person, or always ask.
+	unanalyzed string
 	// allowedCommands and allowedHosts are session grants scoped to one
 	// executable or one endpoint, the narrow counterpart of "always allow
 	// this tool".
@@ -177,10 +181,15 @@ func New(cfg appconfig.Permissions, approver Approver) *Manager {
 	if publication == "" {
 		publication = appconfig.PublicationPrompt
 	}
+	unanalyzed := strings.ToLower(strings.TrimSpace(cfg.UnanalyzedCommands))
+	if unanalyzed == "" {
+		unanalyzed = appconfig.UnanalyzedSandbox
+	}
 	return &Manager{
 		mode: cfg.Mode, baseMode: cfg.Mode, allowed: allowed, denied: denied,
 		network: network, commands: commands, protectCredentials: protectCredentials,
 		publication:     publication,
+		unanalyzed:      unanalyzed,
 		allowedCommands: map[string]bool{}, allowedHosts: map[string]bool{}, allowedCredentials: map[string]bool{},
 		allowedPublications: map[string]bool{},
 		profileDenied:       map[string]bool{}, allowOutside: cfg.AllowOutsideWorkspace,
@@ -316,6 +325,7 @@ func (m *Manager) decideBase(tool string, action tools.Action) (Grant, string, s
 	commandPosture := m.commands
 	protectCredentials := m.protectCredentials
 	publicationSetting := m.publication
+	unanalyzed := m.unanalyzed
 	scopes := m.scopeSnapshotLocked()
 	m.mu.RUnlock()
 	credentials := credentialTargets(action, protectCredentials)
@@ -402,10 +412,25 @@ func (m *Manager) decideBase(tool string, action tools.Action) (Grant, string, s
 	if action.Risk == tools.RiskRead && !action.Outside {
 		return Grant{Source: "implicit-read"}, "allow", ""
 	}
-	// A command whose full effect cannot be determined statically always
-	// needs a human, regardless of autonomy mode.
+	// A command whose full effect cannot be determined statically needs a
+	// human, with one exception: in autopilot, a command the OS sandbox will
+	// confine is in the same position as a script the agent wrote to a file
+	// and ran, which autopilot has always allowed. Asking about one and not
+	// the other only taught people to approve without reading.
+	//
+	// Everything the analysis did read out of the command has already been
+	// ruled on above (hard denials, credential stores, publication) or is
+	// ruled on just below (destructive operations), so the sandbox stands in
+	// only for the part nobody could read.
 	if action.Uninspectable && action.Risk == tools.RiskExecute {
-		return Grant{Source: "analysis"}, "prompt", "command could not be fully analyzed: " + strings.Join(action.AnalysisReasons, "; ")
+		standIn := mode == "autopilot" && unanalyzed == appconfig.UnanalyzedSandbox &&
+			sandboxStandsIn(action, networkPosture, commandPosture, allowOutside)
+		if !standIn {
+			return Grant{Source: "analysis"}, "prompt", "command could not be fully analyzed: " + strings.Join(action.AnalysisReasons, "; ")
+		}
+		if len(action.ConfirmReasons) == 0 {
+			return Grant{Source: "sandbox", Rule: "not fully analyzed (" + strings.Join(action.AnalysisReasons, "; ") + "); confined by the OS sandbox"}, "allow", ""
+		}
 	}
 	if len(action.ConfirmReasons) > 0 && action.Risk == tools.RiskExecute {
 		reason := strings.Join(action.ConfirmReasons, "; ")
@@ -426,7 +451,10 @@ func (m *Manager) decideBase(tool string, action tools.Action) (Grant, string, s
 	if sessionAllowed {
 		return Grant{Source: "session"}, "allow", ""
 	}
-	if mode == "autopilot" && action.Risk != tools.RiskExternal {
+	// External actions do not ride along with autopilot, except a read of
+	// the public internet through the built-in guarded client. MCP calls and
+	// anything else external still reach a person.
+	if mode == "autopilot" && (action.Risk != tools.RiskExternal || action.PublicRead) {
 		if !action.Outside || allowOutside {
 			return Grant{Source: "mode"}, "allow", ""
 		}
@@ -645,6 +673,34 @@ func (g scopeGrants) describe(action tools.Action) string {
 		parts = append(parts, "session grant for host "+strings.Join(action.Hosts, ", "))
 	}
 	return strings.Join(parts, "; ")
+}
+
+// SandboxGrant is the Grant.Source of a command allowed because the OS sandbox
+// stood in for a person. The caller must run such a command under
+// tools.RequireSandbox so it cannot start unconfined.
+const SandboxGrant = "sandbox"
+
+// sandboxStandsIn reports whether an enforcing sandbox is a sufficient answer
+// for a command the analyzer could not read.
+//
+// It is not when the tool will not sandbox the command; when a posture asks
+// for every executable or endpoint to be granted by name, which an unread
+// command cannot satisfy; when the command reaches outside the workspace
+// without that being allowed; or when the unread code is AppleScript, which
+// acts by driving other applications that the sandbox does not contain.
+func sandboxStandsIn(action tools.Action, network, commands string, allowOutside bool) bool {
+	if !action.Sandboxed || network != "open" || commands != "open" {
+		return false
+	}
+	if action.Outside && !allowOutside {
+		return false
+	}
+	for _, executable := range action.Executables {
+		if executable == "osascript" {
+			return false
+		}
+	}
+	return true
 }
 
 // posturePrompt returns the reason an otherwise automatic approval must be

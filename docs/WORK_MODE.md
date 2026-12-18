@@ -15,6 +15,13 @@ profile with concrete evidence behavior, and it can coexist with planning,
 permission autonomy, and—after a future non-Git state contract—other execution
 strategies.
 
+> **Completion default.** Work uses `options.completion: trust` unless you
+> choose otherwise: a turn ends when the model stops calling tools, and the
+> runtime shows a one-line summary instead of gating the answer. The evidence
+> contract, artifact receipts, deliverable declarations and validation notes
+> below apply only under `strict`. See
+> [Completion](COMPLETION.md#who-decides-a-turn-is-finished).
+
 ## Product model
 
 Task profile and execution strategy are separate axes:

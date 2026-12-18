@@ -49,9 +49,23 @@ type Action struct {
 	HostReasons []string
 	Server      string
 	// Uninspectable marks actions (typically shell commands) whose full
-	// effect could not be statically determined; they always require
-	// interactive approval.
-	Uninspectable   bool
+	// effect could not be statically determined. They require interactive
+	// approval unless the autonomy mode and an enforcing sandbox together
+	// allow the sandbox to stand in; see Sandboxed.
+	Uninspectable bool
+	// PublicRead marks an external action that only reads the public
+	// internet through Collomia's own guarded client: no credentials are
+	// attached, private and local addresses are refused at connect time, and
+	// a redirect to another site is not followed. Autopilot approves these as
+	// it approves a command that does the same thing with less protection.
+	PublicRead bool
+	// Sandboxed reports that the tool will run this action inside an OS
+	// sandbox that confines its writes to the workspace, temporary
+	// directories and explicit grants. It says nothing about network or
+	// reads, which follow configuration. The permission layer uses it to
+	// decide whether the sandbox can stand in for a person on a command it
+	// could not analyze.
+	Sandboxed       bool
 	AnalysisReasons []string
 	// HardDenyReasons are catastrophic outcomes that cannot be approved or
 	// overridden by autonomy mode, rules, or session grants.

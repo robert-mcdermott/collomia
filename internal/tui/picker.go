@@ -7,6 +7,7 @@ import (
 	"unicode"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // pickerItem is one selectable row in a fuzzy picker overlay.
@@ -176,30 +177,44 @@ func (m *Model) handlePickerKey(key tea.KeyMsg) (tea.Cmd, bool) {
 
 const pickerMaxRows = 9
 
+// pickerRows is how many matches are drawn at once. It is bounded by the
+// terminal as well as by pickerMaxRows: a picker taller than the room left
+// under the transcript pushes the screen past its height, which scrolls the
+// header away and puts every row somewhere a click does not expect it.
+func (m *Model) pickerRows() int {
+	total := len(m.picker.matches)
+	rows := min(total, pickerMaxRows)
+	// Header, status bar, composer, the transcript's three-row minimum, and
+	// the picker's own title, hint and borders.
+	if room := m.height - 2 - 1 - m.composerHeight() - 3 - 4; rows > room {
+		// One of the remaining rows goes to the "N more" line.
+		rows = room - 1
+	}
+	return max(rows, 1)
+}
+
 func (m *Model) pickerHeight() int {
 	if m.picker == nil {
 		return 0
 	}
-	rows := len(m.picker.matches)
-	if rows > pickerMaxRows {
-		rows = pickerMaxRows
+	height := m.pickerRows() + 4 // title+query, rows, hint, borders
+	if len(m.picker.matches) > m.pickerRows() {
+		height++ // the "N more" line
 	}
-	if rows == 0 {
-		rows = 1
-	}
-	return rows + 4 // title+query, rows, hint, borders
+	return height
 }
 
 func (m *Model) renderPicker() string {
 	p := m.picker
-	rows := len(p.matches)
-	if rows > pickerMaxRows {
-		rows = pickerMaxRows
-	}
+	rows := min(len(p.matches), m.pickerRows())
 	start := 0
 	if p.sel >= rows && rows > 0 {
 		start = p.sel - rows + 1
 	}
+	// Every line is cut to the box's text width. A wrapped row would make
+	// the box taller than pickerHeight says, with the same effect as above.
+	inner := max(1, m.width-8)
+	clip := func(line string) string { return ansi.Truncate(line, inner, "…") }
 	titleWidth := 0
 	for _, item := range p.matches {
 		if len(item.title) > titleWidth {
@@ -209,7 +224,7 @@ func (m *Model) renderPicker() string {
 	if titleWidth > 48 {
 		titleWidth = 48
 	}
-	header := m.styles.accent.Render(p.title) + "  " + m.styles.paletteCmd.Render("🔎 "+p.query+"▌")
+	header := clip(m.styles.accent.Render(p.title) + "  " + m.styles.paletteCmd.Render("🔎 "+p.query+"▌"))
 	var lines []string
 	if len(p.matches) == 0 {
 		lines = append(lines, m.styles.paletteDesc.Render("  no matches — esc to dismiss"))
@@ -222,16 +237,20 @@ func (m *Model) renderPicker() string {
 		}
 		title += strings.Repeat(" ", max(0, titleWidth-len(title)))
 		if i == p.sel {
-			lines = append(lines, m.styles.paletteSel.Render("▸ "+title)+"  "+m.styles.paletteDesc.Render(item.desc))
+			lines = append(lines, clip(m.styles.paletteSel.Render("▸ "+title)+"  "+m.styles.paletteDesc.Render(item.desc)))
 		} else {
-			lines = append(lines, "  "+m.styles.paletteCmd.Render(title)+"  "+m.styles.paletteDesc.Render(item.desc))
+			lines = append(lines, clip("  "+m.styles.paletteCmd.Render(title)+"  "+m.styles.paletteDesc.Render(item.desc)))
 		}
 	}
 	extra := ""
 	if len(p.matches) > rows {
-		extra = m.styles.paletteDesc.Render(fmt.Sprintf("  … %d more (keep typing to narrow)", len(p.matches)-rows))
+		extra = clip(m.styles.paletteDesc.Render(fmt.Sprintf("  … %d more (keep typing to narrow)", len(p.matches)-rows)))
 	}
-	hint := m.styles.paletteDesc.Render("type to filter · ↑↓ select · enter choose · esc dismiss")
+	hintText := "type to filter · ↑↓ select · enter choose · esc dismiss"
+	if m.mouseOn {
+		hintText = "type to filter · ↑↓ or wheel · enter or click to choose · esc dismiss"
+	}
+	hint := clip(m.styles.paletteDesc.Render(hintText))
 	body := header + "\n" + strings.Join(lines, "\n")
 	if extra != "" {
 		body += "\n" + extra

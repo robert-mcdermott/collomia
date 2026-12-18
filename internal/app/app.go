@@ -15,6 +15,7 @@ import (
 
 	"github.com/robert-mcdermott/collomia/internal/agent"
 	"github.com/robert-mcdermott/collomia/internal/audit"
+	"github.com/robert-mcdermott/collomia/internal/completionpolicy"
 	appconfig "github.com/robert-mcdermott/collomia/internal/config"
 	"github.com/robert-mcdermott/collomia/internal/diffmodel"
 	"github.com/robert-mcdermott/collomia/internal/event"
@@ -246,8 +247,11 @@ type Options struct {
 	// avoids putting the value in the process environment on platforms without
 	// an OS credential store.
 	MaxIterations, MaxTurnIterations int
-	ProviderCredential               string
-	Plan, Debug, Ephemeral           bool
+	// Completion overrides options.completion for this run: trust, nudge,
+	// strict, or auto. Empty uses the configured value.
+	Completion             string
+	ProviderCredential     string
+	Plan, Debug, Ephemeral bool
 	// Resume loads an existing session ID; Continue resumes the most
 	// recently updated session. Otherwise a new session is created.
 	Resume   string
@@ -547,6 +551,15 @@ func New(ctx context.Context, opts Options) (*Runtime, error) {
 	}
 	agentOptions.SessionID = sessionID
 	agentOptions.AuditFailure = auditFailure
+	completionValue := cfg.Options.Completion
+	if strings.TrimSpace(opts.Completion) != "" {
+		completionValue = opts.Completion
+	}
+	completionSetting, err := completionpolicy.Parse(completionValue)
+	if err != nil {
+		return nil, err
+	}
+	agentOptions.Completion = completionSetting
 	agentRuntime := agent.New(agentOptions)
 	team := agent.NewTeam()
 	attachTeam(team, sess)
@@ -2065,6 +2078,31 @@ func (r *Runtime) Select(providerName, model string) error {
 // SetTaskMode changes the task profile between turns without changing
 // execution strategy, planning state, provider, or permissions. Durable
 // sessions record the choice before the live prompt changes.
+// SetCompletion changes who decides that a Standard turn is finished, for the
+// rest of this process. It takes effect at the next turn and is not written
+// to configuration.
+func (r *Runtime) SetCompletion(value string) error {
+	if r == nil || r.Agent == nil {
+		return errors.New("runtime is unavailable")
+	}
+	setting, err := completionpolicy.Parse(value)
+	if err != nil {
+		return err
+	}
+	r.Agent.SetCompletion(setting)
+	return nil
+}
+
+// Completion reports the configured setting and the policy the next Standard
+// turn will actually use. They differ when the setting is auto, and while an
+// Orchestrated Goal is attached, which always runs strict.
+func (r *Runtime) Completion() (setting, effective string) {
+	if r == nil || r.Agent == nil {
+		return "", ""
+	}
+	return string(r.Agent.CompletionSetting()), string(r.Agent.CompletionPolicy())
+}
+
 func (r *Runtime) SetTaskMode(value string) error {
 	mode, err := taskmode.Parse(value)
 	if err != nil {

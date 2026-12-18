@@ -186,7 +186,8 @@ schema, and run `collo config validate --strict`. The
 Security-critical containment lives under `permissions`: `sandbox`,
 `command_env`, `network`, `commands`, `sandbox_allow_network`,
 `sandbox_egress`, `sandbox_allow_read_outside_workspace`,
-`allow_outside_workspace`, `protect_credentials`, and `publication`. Their
+`sandbox_tool_caches`, `allow_outside_workspace`, `protect_credentials`,
+`publication`, and `unanalyzed_commands`. Their
 platform-specific semantics and safe combinations are defined in the
 [security model](docs/SECURITY.md), not duplicated in the starter file.
 
@@ -293,7 +294,7 @@ the two-task smoke test and repeated baseline workflow.
 
 ## Build from source
 
-Building requires the Go version declared in `go.mod` (currently Go 1.26.8):
+Building requires the Go version declared in `go.mod` (currently Go 1.26.12):
 
 ```sh
 git clone https://github.com/robert-mcdermott/collomia.git

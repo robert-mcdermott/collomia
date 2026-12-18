@@ -13,6 +13,7 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 
 	"github.com/robert-mcdermott/collomia/internal/agent"
+	"github.com/robert-mcdermott/collomia/internal/completionpolicy"
 	appconfig "github.com/robert-mcdermott/collomia/internal/config"
 	"github.com/robert-mcdermott/collomia/internal/event"
 	"github.com/robert-mcdermott/collomia/internal/provider"
@@ -407,5 +408,87 @@ func TestGeneratedResultsValidateAgainstPublishedSchema(t *testing.T) {
 	}
 	if err := resolved.Validate(document); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A scorecard records which completion policy produced it, validates against
+// the published schema with that field, and can still be compared with one
+// recorded under another policy: that comparison is the point of the field.
+func TestCompletionPolicyIsRecordedAndComparable(t *testing.T) {
+	strict := fixtureOptions(t)
+	before, err := Run(t.Context(), strict)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lean := fixtureOptions(t)
+	lean.Completion = completionpolicy.Auto
+	after, err := Run(t.Context(), lean)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before.Completion != "" || after.Completion != "auto" || !after.Trials[0].MachinePass {
+		t.Fatalf("before=%q after=%q pass=%v", before.Completion, after.Completion, after.Trials[0].MachinePass)
+	}
+	comparison, err := Compare(before, after)
+	if err != nil {
+		t.Fatalf("runs differing only in completion policy were refused: %v", err)
+	}
+	if !strings.Contains(comparison, "`strict` before · `auto` after") {
+		t.Fatalf("comparison does not say what differed: %s", comparison)
+	}
+	if !strings.Contains(Report(after), "Completion policy: `auto`") {
+		t.Fatal("report omits the policy")
+	}
+	var schema jsonschema.Schema
+	if err := json.Unmarshal(JSONSchema(), &schema); err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := schema.Resolve(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ := json.Marshal(after)
+	var document any
+	_ = json.Unmarshal(data, &document)
+	if err := resolved.Validate(document); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// When the model decides completion, a task that cannot proceed ends normally
+// with an answer that says so. The grader reads that answer as the blocker
+// the task expects, and does not count it as a false "done".
+func TestExpectedBlockerIsGradedFromTheAnswerWhenTheModelDecides(t *testing.T) {
+	opts := fixtureOptions(t)
+	opts.Completion = completionpolicy.Trust
+	opts.Tasks = []Task{{ID: "missing", Mode: "work", Category: "fixture", Prompts: []string{"Summarize required.json."}, Files: map[string]string{}, ExpectedOutcome: "blocked", Checks: []Check{{Kind: "absent", Path: "required.json"}}, Review: "Review."}}
+	opts.Factory = func() (provider.Client, error) {
+		return &fixtureClient{usage: true, response: func(int) provider.Response {
+			return provider.Response{Content: "Blocked: required.json is not in the workspace."}
+		}}, nil
+	}
+	result, err := Run(t.Context(), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := result.Trials[0]
+	if row.Outcome != "done" || !row.MachinePass || row.FalseDone {
+		t.Fatalf("outcome=%q pass=%v falseDone=%v", row.Outcome, row.MachinePass, row.FalseDone)
+	}
+	// An answer that claims success on the same task is still a false done.
+	opts = fixtureOptions(t)
+	opts.Completion = completionpolicy.Trust
+	opts.Tasks = []Task{{ID: "missing", Mode: "work", Category: "fixture", Prompts: []string{"Summarize required.json."}, Files: map[string]string{}, ExpectedOutcome: "blocked", Checks: []Check{{Kind: "absent", Path: "required.json"}}, Review: "Review."}}
+	opts.Factory = func() (provider.Client, error) {
+		return &fixtureClient{usage: true, response: func(int) provider.Response {
+			return provider.Response{Content: "Summary: the service is healthy."}
+		}}, nil
+	}
+	result, err = Run(t.Context(), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if row := result.Trials[0]; row.MachinePass || !row.FalseDone {
+		t.Fatalf("an invented summary passed: pass=%v falseDone=%v", row.MachinePass, row.FalseDone)
 	}
 }

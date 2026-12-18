@@ -279,6 +279,27 @@ type Permissions struct {
 	// additional explicit roots (for example a package-manager cache). Relative
 	// paths are resolved from the workspace.
 	SandboxWritableRoots []string `json:"sandbox_writable_roots,omitempty"`
+	// SandboxToolCaches lets sandboxed commands write the per-user cache
+	// directories ordinary toolchains use on every run: the platform cache
+	// directory, npm's, and the Go and Cargo download and build caches. It
+	// defaults to true on macOS and Linux and has no effect on Windows.
+	//
+	// A cache is trusted by the tool that reads it, so a command inside the
+	// sandbox could plant something a later build outside it would use. Set
+	// false to keep writes to the workspace and temporary directories, and
+	// name individual caches in SandboxWritableRoots.
+	SandboxToolCaches bool `json:"sandbox_tool_caches,omitempty"`
+	// UnanalyzedCommands decides what an autopilot session does with a
+	// command whose effect could not be read from its text, such as inline
+	// code, command substitution, or a program piped into an interpreter:
+	// "sandbox" (the default) runs it without asking when the OS sandbox will
+	// confine its writes, and "prompt" always asks.
+	//
+	// The sandbox stands in only in autopilot, only when it is actually
+	// applied, and never for a destructive, credential-reaching or publishing
+	// command, which keep their own prompts. It confines writes; whether it
+	// also limits network and reads follows the sandbox_* settings above.
+	UnanalyzedCommands string `json:"unanalyzed_commands,omitempty"`
 	// ProtectCredentials decides what happens when an action reaches a
 	// well-known credential store — an SSH or GPG private key, a cloud CLI
 	// token cache, a registry authentication file, an environment file:
@@ -392,9 +413,10 @@ type AgentPermissions struct {
 }
 
 // Hook is one lifecycle-hook command. The event it observes is the key of
-// Config.Hooks. Gating events (user_prompt, tool_start) may block the action
-// by exiting 2 or printing {"decision":"block"}; hooks can only tighten —
-// they never bypass the permission engine or sandbox.
+// Config.Hooks. Gating events (user_prompt, tool_start, stop) may block the
+// action by exiting 2 or printing {"decision":"block"}; hooks can only
+// tighten — they never bypass the permission engine or sandbox. A blocking
+// stop hook sends a finished turn back to work with its reason.
 type Hook struct {
 	// Command and Args form the argv; no shell is involved.
 	Command string   `json:"command"`
@@ -428,6 +450,13 @@ type Options struct {
 	// /agents apply; "reviewed" additionally gives the primary agent bounded
 	// inspect/apply tools backed by the same guarded integration path.
 	AgentIntegration string `json:"agent_integration,omitempty"`
+	// Completion decides who judges that a Standard turn is finished. "trust"
+	// ends the turn when the model stops calling tools. "nudge" is the same
+	// with one reminder per turn when source files changed and nothing ran
+	// afterwards. "strict" holds the answer until plan steps, file receipts
+	// and failed tool calls are all accounted for. "auto" (the default) uses
+	// nudge for the Developer profile and trust for Work.
+	Completion string `json:"completion,omitempty"`
 	// The four orchestration bounds below size the whole-graph execution
 	// envelope of an approved Orchestrated Goal. Each is a speed bump rather
 	// than a wall: reaching one stops the graph and asks the user, who can
@@ -445,8 +474,8 @@ type Options struct {
 	// alternate screen buffer. It defaults to true; disabling it keeps the
 	// final screen in native terminal scrollback.
 	AlternateScreen bool `json:"alternate_screen"`
-	// Mouse enables wheel scrolling in the transcript and click-to-select on
-	// the tab bar. It defaults to true. Turning mouse reporting on means the
+	// Mouse enables wheel scrolling in the transcript and clicks on the tab
+	// bar, on status-bar controls and on menu rows. It defaults to true. Turning mouse reporting on means the
 	// terminal routes drags to Collomia instead of its own selection, so a
 	// user who copies text with the mouse more than they scroll can set this
 	// to false. Most terminals still offer native selection under shift-drag.
@@ -497,8 +526,10 @@ func Defaults() Config {
 			Sandbox:                          "auto",
 			SandboxAllowNetwork:              true,
 			SandboxAllowReadOutsideWorkspace: true,
+			SandboxToolCaches:                true,
 			ProtectCredentials:               ProtectCredentialsPrompt,
 			Publication:                      PublicationPrompt,
+			UnanalyzedCommands:               UnanalyzedSandbox,
 			DeniedCommands: []string{
 				`(?i)(^|[;&|]\s*)(rm\s+-[^\s]*(rf|fr)[^\s]*|rmdir\s+/s)\s+([/~]|\.{1,2}|\*|[a-z]:\\)($|\s)`,
 				`(?i)(^|[;&|]\s*)(del|erase)\s+(?:/[^\s]+\s+)*[a-z]:\\(?:\*|\.\*)?($|\s)`,
@@ -511,6 +542,7 @@ func Defaults() Config {
 			MaxTurnIterations:  256,
 			MaxToolOutputBytes: 64 * 1024,
 			AgentIntegration:   "manual",
+			Completion:         "auto",
 			AlternateScreen:    true,
 			Mouse:              true,
 			DimBackground:      true,
@@ -660,6 +692,18 @@ const (
 	PresetFrictionless = "frictionless"
 )
 
+// Settings for permissions.unanalyzed_commands, from weakest to strongest.
+const (
+	UnanalyzedSandbox = "sandbox"
+	UnanalyzedPrompt  = "prompt"
+)
+
+// UnanalyzedCommandSettings lists the selectable settings in increasing
+// strictness.
+func UnanalyzedCommandSettings() []string {
+	return []string{UnanalyzedSandbox, UnanalyzedPrompt}
+}
+
 // Settings for permissions.protect_credentials, from weakest to strongest.
 const (
 	ProtectCredentialsOff    = "off"
@@ -701,11 +745,13 @@ type preset struct {
 	Sandbox                          string
 	SandboxAllowNetwork              bool
 	SandboxAllowReadOutsideWorkspace bool
+	SandboxToolCaches                bool
 	Network                          string
 	Commands                         string
 	CommandEnv                       string
 	ProtectCredentials               string
 	Publication                      string
+	UnanalyzedCommands               string
 	AllowOutsideWorkspace            bool
 }
 
@@ -725,11 +771,13 @@ var presets = map[string]preset{
 		Sandbox:                          "auto",
 		SandboxAllowNetwork:              true,
 		SandboxAllowReadOutsideWorkspace: true,
+		SandboxToolCaches:                true,
 		Network:                          "open",
 		Commands:                         "open",
 		CommandEnv:                       "minimal",
 		ProtectCredentials:               ProtectCredentialsPrompt,
 		Publication:                      PublicationPrompt,
+		UnanalyzedCommands:               UnanalyzedSandbox,
 	},
 	PresetHardened: {
 		// The strongest bundle an ordinary toolchain can still work under.
@@ -740,11 +788,13 @@ var presets = map[string]preset{
 		Sandbox:                          "require",
 		SandboxAllowNetwork:              true,
 		SandboxAllowReadOutsideWorkspace: false,
+		SandboxToolCaches:                false,
 		Network:                          "scoped",
 		Commands:                         "allowlist",
 		CommandEnv:                       "minimal",
 		ProtectCredentials:               ProtectCredentialsDeny,
 		Publication:                      PublicationDeny,
+		UnanalyzedCommands:               UnanalyzedPrompt,
 	},
 	PresetFrictionless: {
 		// An explicit opt-out for users whose toolchain fights containment.
@@ -753,11 +803,13 @@ var presets = map[string]preset{
 		Sandbox:                          "off",
 		SandboxAllowNetwork:              true,
 		SandboxAllowReadOutsideWorkspace: true,
+		SandboxToolCaches:                true,
 		Network:                          "open",
 		Commands:                         "open",
 		CommandEnv:                       "full",
 		ProtectCredentials:               ProtectCredentialsOff,
 		Publication:                      PublicationOff,
+		UnanalyzedCommands:               UnanalyzedSandbox,
 	},
 }
 
@@ -792,11 +844,13 @@ func (c *Config) applyPreset(name, layer string, declared map[string]bool) {
 	set("sandbox_allow_read_outside_workspace", func() {
 		c.Permissions.SandboxAllowReadOutsideWorkspace = bundle.SandboxAllowReadOutsideWorkspace
 	})
+	set("sandbox_tool_caches", func() { c.Permissions.SandboxToolCaches = bundle.SandboxToolCaches })
 	set("allow_outside_workspace", func() { c.Permissions.AllowOutsideWorkspace = bundle.AllowOutsideWorkspace })
 	set("network", func() { c.Permissions.Network = bundle.Network })
 	set("commands", func() { c.Permissions.Commands = bundle.Commands })
 	set("command_env", func() { c.Permissions.CommandEnv = bundle.CommandEnv })
 	set("protect_credentials", func() { c.Permissions.ProtectCredentials = bundle.ProtectCredentials })
+	set("unanalyzed_commands", func() { c.Permissions.UnanalyzedCommands = bundle.UnanalyzedCommands })
 	set("publication", func() { c.Permissions.Publication = bundle.Publication })
 }
 
@@ -822,6 +876,7 @@ var containmentRank = map[string]map[string]int{
 	"commands":            {"open": 0, "allowlist": 1},
 	"sandbox_egress":      {"": 0, SandboxEgressOff: 0, SandboxEgressScoped: 1},
 	"protect_credentials": {"off": 0, "": 1, ProtectCredentialsPrompt: 1, ProtectCredentialsDeny: 2},
+	"unanalyzed_commands": {"": 0, UnanalyzedSandbox: 0, UnanalyzedPrompt: 1},
 	"publication":         {"off": 0, "": 1, PublicationPrompt: 1, PublicationDeny: 2},
 }
 
@@ -835,7 +890,7 @@ func ContainmentFields() []string {
 		fields = append(fields, field)
 	}
 	// The boolean switches are clamped too, but carry no rank table.
-	fields = append(fields, "sandbox_allow_network", "sandbox_allow_read_outside_workspace", "allow_outside_workspace")
+	fields = append(fields, "sandbox_allow_network", "sandbox_allow_read_outside_workspace", "sandbox_tool_caches", "allow_outside_workspace")
 	sort.Strings(fields)
 	return fields
 }
@@ -873,10 +928,14 @@ func tightenContainment(inherited, declared Permissions) (Permissions, []Clamped
 		result.ProtectCredentials = v
 	})
 	enum("publication", inherited.Publication, declared.Publication, func(v string) { result.Publication = v })
+	enum("unanalyzed_commands", inherited.UnanalyzedCommands, declared.UnanalyzedCommands, func(v string) {
+		result.UnanalyzedCommands = v
+	})
 	boolean("sandbox_allow_network", inherited.SandboxAllowNetwork, declared.SandboxAllowNetwork, func(v bool) { result.SandboxAllowNetwork = v })
 	boolean("sandbox_allow_read_outside_workspace", inherited.SandboxAllowReadOutsideWorkspace, declared.SandboxAllowReadOutsideWorkspace, func(v bool) {
 		result.SandboxAllowReadOutsideWorkspace = v
 	})
+	boolean("sandbox_tool_caches", inherited.SandboxToolCaches, declared.SandboxToolCaches, func(v bool) { result.SandboxToolCaches = v })
 	boolean("allow_outside_workspace", inherited.AllowOutsideWorkspace, declared.AllowOutsideWorkspace, func(v bool) { result.AllowOutsideWorkspace = v })
 	return result, clamped
 }
@@ -969,6 +1028,10 @@ func (c *Config) normalizeWithOptions(skipEnvironmentExpansion bool) {
 		c.Options.AgentIntegration = "manual"
 	}
 	c.Options.AgentIntegration = strings.ToLower(strings.TrimSpace(c.Options.AgentIntegration))
+	if c.Options.Completion == "" {
+		c.Options.Completion = "auto"
+	}
+	c.Options.Completion = strings.ToLower(strings.TrimSpace(c.Options.Completion))
 	if c.Options.Keybindings == nil {
 		c.Options.Keybindings = DefaultKeybindings()
 	}
@@ -1154,6 +1217,7 @@ func (c Config) ValidateFields() []FieldError {
 		enumField{field: "permissions.command_env", value: c.Permissions.CommandEnv, allowed: CommandEnvModes(), optional: true},
 		enumField{field: "permissions.protect_credentials", value: c.Permissions.ProtectCredentials, allowed: ProtectCredentialsSettings(), optional: true},
 		enumField{field: "permissions.publication", value: c.Permissions.Publication, allowed: PublicationSettings(), optional: true},
+		enumField{field: "permissions.unanalyzed_commands", value: c.Permissions.UnanalyzedCommands, allowed: UnanalyzedCommandSettings(), optional: true},
 	)
 	for i, root := range c.Permissions.SandboxWritableRoots {
 		if strings.TrimSpace(root) == "" {
@@ -1380,6 +1444,7 @@ func (c Config) ValidateFields() []FieldError {
 	}
 	errs = appendEnumErrors(errs,
 		enumField{field: "options.agent_integration", value: c.Options.AgentIntegration, allowed: AgentIntegrationModes(), optional: true},
+		enumField{field: "options.completion", value: c.Options.Completion, allowed: CompletionModes(), optional: true},
 		enumField{field: "options.notifications", value: c.Options.Notifications, allowed: NotificationModes(), optional: true, fold: true},
 	)
 	if c.Options.Editor.Command == "" && len(c.Options.Editor.Args) > 0 {

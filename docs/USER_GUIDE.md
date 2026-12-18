@@ -1085,12 +1085,14 @@ get `standard`, which is exactly what earlier releases did.
 | `sandbox` | `off` | `auto` | `require` |
 | `sandbox_allow_network` | `true` | `true` | `true` |
 | `sandbox_allow_read_outside_workspace` | `true` | `true` | `false` |
+| `sandbox_tool_caches` | `true` | `true` | `false` |
 | `allow_outside_workspace` | `false` | `false` | `false` |
 | `network` | `open` | `open` | `scoped` |
 | `commands` | `open` | `open` | `allowlist` |
 | `command_env` | `full` | `minimal` | `minimal` |
 | `protect_credentials` | `off` | `prompt` | `deny` |
 | `publication` | `off` | `prompt` | `deny` |
+| `unanalyzed_commands` | `sandbox` | `sandbox` | `prompt` |
 
 No preset sets `sandbox_egress`. Scoped egress is enforceable on macOS only,
 so folding it into a cross-platform bundle would make one preset name mean
@@ -1141,7 +1143,8 @@ ambiguous.
 **Rule 2 — a project file can tighten containment, never weaken it.** This
 applies to `sandbox`, `sandbox_allow_network`, `sandbox_egress`,
 `sandbox_allow_read_outside_workspace`, `command_env`, `network`, `commands`,
-`allow_outside_workspace`, `protect_credentials`, and `publication`, and it
+`sandbox_tool_caches`, `allow_outside_workspace`, `protect_credentials`,
+`publication`, and `unanalyzed_commands`, and it
 applies the same way to an explicit field and to a preset:
 
 | global (`~/.collomia/config.json`) | project (`.collomia.json`) | effective |
@@ -1190,9 +1193,11 @@ layer is read at all; these rules decide what it may do once it is trusted.
 | `sandbox_egress` | `off` \| `scoped` | Narrows the switch above from all-or-nothing to per-host. Under `scoped`, the OS sandbox denies direct remote traffic and commands are routed through a Collomia-owned loopback broker that dials only the hosts named by `allow` rules. macOS only; refused under `sandbox: "require"` elsewhere and visibly degraded under `auto`. See [Scoped egress](#scoped-egress-macos-only). |
 | `sandbox_allow_read_outside_workspace` | boolean | Allows broad user-data reads inside sandboxed commands. Defaults to `true` for toolchain compatibility; set `false` to request OS-enforced workspace-scoped user-data reads. Windows AppContainer remains read-confined either way. |
 | `sandbox_readable_roots` | string list | Additional narrowly scoped read/execute roots used when reads are confined, resolved from the workspace when relative. Useful for dependency stores and read-only SDKs. |
+| `sandbox_tool_caches` | boolean | Lets sandboxed commands write the per-user tool caches, so `go`, `uv`, `npm` and `cargo` work without a per-tool cache variable. Defaults to `true` on macOS and Linux; no effect on Windows. Set `false` to keep writes to the workspace and temporary directories. See [Tool caches](#tool-caches). |
 | `sandbox_writable_roots` | string list | Additional narrowly scoped read/write roots for sandboxed commands, resolved from the workspace when relative. Every writable root is implicitly readable. |
 | `protect_credentials` | string | `off`, `prompt` (default), or `deny`. Protects recognized credential-store locations from file tools and commands; a matching operation-scoped rule may authorize `prompt`, while `deny` cannot be overridden by a session grant. See [Credential files](#credential-files). |
 | `publication` | string | `off`, `prompt` (default), or `deny`. Decides what happens when an action puts something outside this machine: publishing a package or image, opening a pull request or release, applying infrastructure, pushing to a Git remote, or running a command on another host. Under `prompt` it is not covered by autopilot or a tool-wide "always allow"; a rule naming the operation is. See [Publishing outside this machine](#publishing-outside-this-machine). |
+| `unanalyzed_commands` | string | `sandbox` (default) or `prompt`. What `autopilot` does with a command whose effect could not be read from its text: inline code, command substitution, or a program piped into an interpreter. `sandbox` runs it without asking when the OS sandbox will confine its writes; `prompt` always asks. Destructive, credential-reaching and publishing commands keep their own prompts. See [Commands the analyzer cannot read](#commands-the-analyzer-cannot-read). |
 | `command_env` | string | `full` or `minimal`; if omitted while sandboxing is enabled, minimal is used. |
 | `reviewer_command` | string | Optional external policy reviewer for otherwise auto-approved non-read actions. |
 
@@ -1443,6 +1448,7 @@ with the brackets removed: `http://[2001:db8::1]/x` declares `2001:db8::1`.
 | `delegate_max_concurrency` | Session-wide delegated-task limit, `1`–`6`; defaults to `4`. It applies across simultaneous `delegate` calls. |
 | `delegate_provider_concurrency` | Optional map of provider name to a tighter `1`–`6` task limit. Omitted providers use the global limit. |
 | `agent_integration` | `manual` (default) keeps publication behind `/agents apply`; `reviewed` additionally gives the primary freshness-bound inspect, child-worktree verification, candidate comparison, and selective publication tools. Verification still uses ordinary command policy and never authorizes publication. |
+| `completion` | Who decides that a Standard turn is finished. `trust` ends the turn when the model stops calling tools and shows a one-line summary of what changed and whether anything checked it. `nudge` adds one reminder per turn when source files changed and nothing ran afterwards. `strict` holds the answer until plan steps, file receipts and failed tool calls are accounted for. `auto` (default) uses `nudge` for Developer and `trust` for Work. Override with `--completion-policy` or `/completion`. |
 | `orchestration_max_iterations` | Provider iterations one approved Orchestrated Goal may use before it stops and asks you; defaults to `96`, and `0` keeps that default. Reaching it is a speed bump, not a failure: accepted nodes and retained candidates are kept and `/orchestrate extend` grants another envelope of the same size. |
 | `orchestration_max_tokens` | Charged tokens one approved Orchestrated Goal may use before it stops and asks you; defaults to `1000000`, and `0` keeps that default. Charged means new input plus output — prompt tokens the provider served from its cache are reported in `/orchestrate status` but not charged. |
 | `orchestration_max_cost_usd` | Estimated spend one approved Orchestrated Goal may reach before it stops and asks you; defaults to `5`, and `0` keeps that default. It is enforced only when the selected provider has complete pricing, and is an estimate rather than a billing guarantee. |
@@ -1451,7 +1457,7 @@ with the brackets removed: `http://[2001:db8::1]/x` declares `2001:db8::1`.
 | `transcript_directory` | Reserved configuration field. The current durable session store does not use it; sessions remain under the global `.collomia/sessions` directory. |
 | `theme` | Persistent TUI theme name; defaults to `collomia`. |
 | `alternate_screen` | Whether the TUI uses the terminal's clean alternate buffer; defaults to `true`. Set `false` to keep the final frame in native terminal scrollback. |
-| `mouse` | Whether the TUI requests mouse reporting for wheel scrolling and tab clicks; defaults to `true`. While it is on, the terminal routes drags to Collomia rather than to its own selection, so set it to `false` if you copy text with the mouse more than you scroll. This is only the starting state: `alt+m` releases and reclaims the mouse at any point in a session. Most terminals also offer native selection under shift-drag (option-drag on macOS Terminal.app and iTerm2). |
+| `mouse` | Whether the TUI requests mouse reporting for wheel scrolling and for clicks on tabs, status-bar controls, and menu rows; defaults to `true`. While it is on, the terminal routes drags to Collomia rather than to its own selection, so set it to `false` if you copy text with the mouse more than you scroll. This is only the starting state: `alt+m` releases and reclaims the mouse at any point in a session. Most terminals also offer native selection under shift-drag (option-drag on macOS Terminal.app and iTerm2). |
 | `reduced_motion` | Optional static working indicator. Defaults to `false`, so animations remain enabled; it never changes input, commands, cancellation, or other controls. |
 | `dim_background` | Whether the screen behind an approval, question, or other modal drops its colour so the dialog is plainly the focused element; defaults to `true`. Set `false` to keep the transcript at full saturation — useful for documentation screenshots. The cleared gutter around a dialog is kept either way, so the modal is still separated from what it covers. |
 | `keybindings` | Named global TUI action-to-key overrides. Omitted actions inherit defaults; approval and question decision keys are intentionally fixed. |
@@ -2115,10 +2121,14 @@ The following constraints hold in every mode:
   approval option.
 - A destructive command classified for one-time confirmation always prompts;
   autopilot, allow rules, and session grants cannot skip it.
-- A command the static analyzer cannot fully understand always prompts.
+- A command the static analyzer cannot fully understand prompts, except in
+  `autopilot` when the OS sandbox will confine it. See
+  [Commands the analyzer cannot read](#commands-the-analyzer-cannot-read).
 - An “always allow” choice never sticks for an uninspectable or mandatory
   one-time-confirmation command.
-- MCP/external actions do not inherit autopilot approval.
+- MCP actions do not inherit autopilot approval. The built-in `web_search`
+  and `web_fetch` do: `autopilot` approves them, and a
+  `{"action": "prompt", "tool": "web_fetch"}` rule restores the prompt.
 - `denied_tools` and matching deny rules remain denials.
 
 ### Tool lists
@@ -2500,13 +2510,48 @@ The current setting is shown in the Session tab's Security block and in
 Before a shell action reaches approval, Collomia extracts executables and
 declared network endpoints, and looks for command substitutions, `eval`,
 inline interpreter payloads, variable commands, and other constructs it cannot
-fully analyze. An uninspectable command always requires a human in the
-interactive TUI. In headless mode it fails because no approver is available.
+fully analyze. Outside `autopilot`, an uninspectable command requires a human
+in the interactive TUI, and in headless mode it fails because no approver is
+available.
 
 An interpreter that takes its program from a pipe — the `curl … | sh` install
 pattern — is uninspectable by the same rule: the code that will run is not in
 the command text and does not exist yet. The endpoint the pipeline fetches
 from is still reported, so a `deny` host rule applies to it.
+
+#### Commands the analyzer cannot read
+
+In `autopilot`, a command the analyzer cannot read runs without a prompt when
+the OS sandbox will confine it:
+
+```jsonc
+"permissions": {
+  "unanalyzed_commands": "sandbox"   // sandbox | prompt
+}
+```
+
+- **What it covers.** `python3 -c "…"`, `bash -c "…"`, `node -e "…"`,
+  `$(…)` and backticks, and `curl … | sh`.
+- **When it applies.** Only in `autopilot`, only when the status bar shows the
+  sandbox as enforcing (`⛨`), and only while `permissions.network` and
+  `permissions.commands` are `open`. In `ask` and `workspace` the prompt is
+  unchanged.
+- **What still asks.** A credential store or a publishing operation named
+  anywhere in the command text, and a destructive operation. These are read
+  out of `bash -c` payloads, substitutions, and inline Python, Node, Perl and
+  Ruby code. `osascript -e` always asks.
+- **What the sandbox does and does not do.** It confines writes to the
+  workspace and temporary directories. With default settings it does not
+  limit network access or reads elsewhere on the machine, so such a command
+  can read files and reach the network as any command in `autopilot` can.
+- **If the sandbox cannot be applied** the command is refused, not run
+  without it.
+- **To get the prompt back** set `"unanalyzed_commands": "prompt"`. The
+  `hardened` preset does.
+
+`collo policy check <command>` shows which of these a command would get, and
+the audit record's source is `sandbox`. The reasoning and limits are in the
+[security model](SECURITY.md#unanalyzed-commands-in-autopilot).
 
 Collomia uses an outcome-aware built-in classifier in addition to regex
 denials. It tracks common wrappers and literal shell payloads, resolves paths
@@ -2687,6 +2732,38 @@ directory. Read [Security model](SECURITY.md) for the precise platform
 boundary—including macOS metadata/system-runtime visibility and Linux
 pseudo-filesystem limits—before using autopilot with untrusted repositories or
 instructions.
+
+#### Tool caches
+
+On macOS and Linux, sandboxed commands can write these per-user caches by
+default:
+
+| Directory | Used by |
+| --- | --- |
+| `~/Library/Caches` (macOS) | Go build cache, pip, Homebrew downloads, and most macOS tools |
+| `~/.cache`, or `$XDG_CACHE_HOME` | uv, pip, and most Linux tools |
+| `~/.npm` | npm |
+| `~/.cargo/registry`, `~/.cargo/git` | Cargo downloads |
+| `$GOCACHE` when set | Go build cache |
+| `$GOMODCACHE`, or `<GOPATH>/pkg/mod`, or `~/go/pkg/mod` | Go modules |
+
+- **Why.** Without them the first write of `go test`, `uv run` or
+  `npm install` is denied, and the agent spends requests finding a
+  workspace-local cache variable for each tool.
+- **What it costs.** A cache is trusted by the tool that reads it. A command
+  inside the sandbox could replace a cached build object or package, and a
+  later build outside the sandbox could use it.
+- **What is never included.** Directories that hold programs on `PATH`
+  (`~/.cargo/bin`, `~/go/bin`, `~/.local/bin`), configuration directories,
+  and any environment-supplied path that is the home directory or a parent
+  of it.
+- **Windows.** No caches are granted, because a writable root there is made
+  by changing the directory's access-control list.
+- **To turn it off** set `"sandbox_tool_caches": false` and name the caches
+  you need in `sandbox_writable_roots`. The `hardened` preset does. A project
+  file can turn it off and cannot turn it on.
+
+`collo doctor` lists the caches in effect.
 
 ### Command environment
 
@@ -2869,6 +2946,7 @@ complete set is worth having:
 | `implicit-read` | the always-available in-workspace read path |
 | `denied-tool` | the tool is disabled by configuration |
 | `analysis` | command analysis, e.g. an uninspectable command |
+| `sandbox` | an unanalyzed command allowed in `autopilot` because the OS sandbox confines it |
 | `safety` | a built-in catastrophic denial or one-time confirmation |
 | `credentials` | `permissions.protect_credentials` |
 | `publication` | `permissions.publication` — the action puts something outside this machine |
@@ -3066,7 +3144,7 @@ reasoning is tracked as W2b3 in the [improvement plan](IMPROVEMENT_PLAN.md).
 | `ctrl+y` | Open the full-screen transcript search/copy view. |
 | `ctrl+d` | Open the interactive session diff viewer. |
 | `alt+r` | Show or hide the context rail. It appears on its own at 146 columns and is unavailable below 116. |
-| Mouse wheel / click | Scroll the transcript; click a tab to select it. Set `options.mouse` to `false` to hand mouse handling back to the terminal. |
+| Mouse wheel / click | Scroll the transcript; click a tab to select it; click a status-bar badge to change that setting. See [Session controls](#session-controls). Set `options.mouse` to `false` to hand mouse handling back to the terminal. |
 | `alt+m` | Release the mouse so the terminal can drag-select and copy, and press again to take it back. The status bar shows `SELECT` while the mouse is released and `MOUSE` when it is captured against your configured default. |
 | `shift`-drag / `option`-drag | Select text without releasing the mouse at all. Most terminals bypass mouse reporting while `shift` is held; macOS Terminal.app and iTerm2 use `option`. |
 | `f` in Activity | Cycle the activity categories present in this session. |
@@ -3097,6 +3175,34 @@ The global actions in this table are configurable. The Help tab always shows
 the effective bindings after defaults, user configuration, and project
 configuration are merged. See [Terminal behavior and keybindings](#terminal-behavior-and-keybindings).
 
+### Session controls
+
+The status bar's badges are controls. With the mouse on, a click opens a menu
+of the valid choices with the current one marked:
+
+| Click | Changes |
+| --- | --- |
+| `✿ ▾` | Opens a menu of every control below, each with its current value |
+| The `provider/model` badge | Provider and model |
+| The autonomy badge (`ASK`, `WORKSPACE`, `AUTOPILOT`) | Autonomy |
+| `WORK` | Task mode |
+| `PLAN` | Plan mode |
+
+Task mode, reasoning effort, plan mode and completion have no badge in their
+default state, so reach them through `✿ ▾`. In a menu, click a row to choose
+it, turn the wheel to move, and click anywhere outside to close it.
+
+- `/controls` opens the same menu from the keyboard.
+- Every choice runs the slash command you would have typed (`/model`,
+  `/mode`, `/autonomy`, `/effort`, `/plan`, `/completion`), so the result,
+  the confirmation line and any refusal are the same.
+- Controls are refused while a turn is running, as those commands are.
+- The effort menu lists the levels the current model accepts. A model whose
+  levels are not published is offered every level.
+- Sandbox, credential and publication protections are not in the menu.
+- A badge dropped because the terminal is narrow is not clickable; `✿ ▾` is
+  never dropped.
+
 ### Slash commands
 
 | Command | Purpose |
@@ -3106,6 +3212,8 @@ configuration are merged. See [Terminal behavior and keybindings](#terminal-beha
 | `/model [provider[/model]]` | Pick or switch the provider/model. A bare provider selects its configured model. |
 | `/agent [name]` | Pick or switch a primary profile. `default` restores the ordinary primary; context and cumulative accounting are preserved. |
 | `/mode [developer\|work]` | Show or switch the task profile. The choice is persisted with the session and changes neither provider nor permissions. |
+| `/completion [trust\|nudge\|strict\|auto]` | Show or set who decides that a turn is finished, for this session. See [Who decides a turn is finished](COMPLETION.md#who-decides-a-turn-is-finished). |
+| `/controls` | Open the [session controls](#session-controls) menu: model, task mode, autonomy, reasoning effort, plan mode, completion, and mouse. |
 | `/providers [name\|save-ceiling]` (alias `/setup`) | Run provider setup inside the session. Add a provider, or open a configured one's menu to re-verify, make it the default, switch or add a model, edit its connection, temperature, or headers, rename it, or remove it. Changes are saved to your user configuration and applied to this session from the next turn, without a restart. `save-ceiling` saves an output ceiling a provider stated when it rejected `max_tokens`. Unavailable while a turn is running. |
 | `/effort [level\|default\|reset]` | Show the reasoning effort the next request carries, which setting decided it, and the levels the model accepts; or change it for the rest of this session. `default` sends no effort, `reset` returns to configuration. A level the model is known not to accept is refused. Never written to configuration. See [Reasoning effort](#reasoning-effort). |
 | `/models` | Inspect configured provider defaults, capabilities, constraints, and live catalog availability. |
@@ -4218,8 +4326,9 @@ collo run --autopilot "Fix the failing tests and verify the result"
 collo run --mode work --autopilot "Create and validate status.md"
 ```
 
-Uninspectable commands still require interactive approval even in autopilot,
-so they fail headlessly. This is intentional.
+An uninspectable command runs in autopilot when the OS sandbox will confine
+it. Where the sandbox is off or unavailable, or `unanalyzed_commands` is
+`prompt`, it still requires interactive approval and so fails headlessly.
 
 ### Quality evaluations
 
@@ -4458,6 +4567,7 @@ Common flags:
 --model <id>                         model/deployment override
 --agent <name>                       named primary-agent profile
 --mode developer|work               task profile; default developer, persisted per session
+--completion-policy trust|nudge|strict|auto  who decides a turn is finished; default auto
 --autonomy ask|workspace|autopilot   permission policy override
 --autopilot                          shorthand for autopilot
 --workspace                          shorthand for workspace mode
@@ -4535,6 +4645,11 @@ ordinary truncation marker. In either case, omitted output is not evidence
 that an unseen operation succeeded—narrow the request or inspect the reference.
 
 ### Evidence-gated completion
+
+This section describes `options.completion: "strict"`. By default the model
+decides when a turn is finished (`trust` for Work, `nudge` for Developer) and
+none of the gating below applies; see
+[Who decides a turn is finished](COMPLETION.md#who-decides-a-turn-is-finished).
 
 `update_plan` progress updates merge by step ID. Omitted steps, acceptance
 criteria and other fields remain in the plan; existing steps may supply just
@@ -5635,7 +5750,7 @@ audit/metrics system, notify another process, or block selected prompts/tools.
 | `compaction` | After active context is summarized | replaced-message count |
 | `subagent_start` | Before a delegated task | name as subject; task/write/profile, normalized write scopes, and budgets in detail |
 | `subagent_end` | After a delegated task | name, changed paths, normalized write scopes, any scope violations, usage, and terminal state |
-| `stop` | A turn completes normally | iteration count |
+| `stop` | A turn is about to complete normally | iteration count, outcome, and how many times this turn was already sent back; can send the turn back |
 | `session_end` | Runtime closes | session ID |
 
 Every hook receives one compact JSON object on stdin:
@@ -5663,7 +5778,7 @@ script when shell composition is intentional. Hook stdout/stderr is capped at
 
 ### Blocking
 
-Only `user_prompt` and `tool_start` are gating events. A matching hook blocks by:
+`user_prompt`, `tool_start` and `stop` are gating events. A matching hook blocks by:
 
 - Exiting with status `2`; its stdout (or stderr if stdout is empty) is the
   reason.
@@ -5675,6 +5790,21 @@ permission denial, bypass an approval, or weaken a sandbox. A timeout, missing
 executable, unreadable response, or non-block failure becomes a logged warning
 and does not brick the session; the ordinary permission boundary remains.
 Block-shaped output on observational events has no control effect.
+
+A `stop` hook that blocks does not fail the turn. Its reason is given to the
+model as feedback and the turn continues, so a project can say "do not finish
+until `make test` passes" without that rule living in every task:
+
+```json
+"hooks": {
+  "stop": [{ "command": "./scripts/require-tests.sh", "timeout_seconds": 120 }]
+}
+```
+
+The script exits `0` to let the turn end, or exits `2` and prints what is
+missing. One turn can be sent back at most three times; after that it ends
+normally. The payload's `detail.continuation` counts the times so far. A hook
+that observes `stop` and never blocks behaves as before.
 
 Hook programs are not run through `run_command`, `command_env`, or the OS
 sandbox. They are trusted code. Keep them in global config or a reviewed,
@@ -6655,7 +6785,9 @@ always confines user-data reads). Set `sandbox_allow_network: true` when the
 command genuinely needs package registries or online documentation. When read
 confinement is enabled, add immutable dependencies or SDKs to
 `sandbox_readable_roots`; add only caches that must change to
-`sandbox_writable_roots`. Avoid granting the whole home directory.
+`sandbox_writable_roots`. Avoid granting the whole home directory. The common
+tool caches are already writable unless `sandbox_tool_caches` is `false`; see
+[Tool caches](#tool-caches).
 If `command_env` is minimal, proxy, registry, compiler, cloud, or package
 credentials may be absent; select `full` deliberately when those values are
 required. Windows AppContainer also blocks loopback to ordinary unpackaged
@@ -6712,9 +6844,9 @@ occurs. Prefer a narrow fix over globally disabling controls.
 ### A headless run says interactive approval is required
 
 Headless mode has no approver. Use `--plan` for read-only work, add a narrowly
-scoped allow rule, or explicitly select autopilot. If the command is
-uninspectable, redesign it into a direct inspectable command; autopilot does
-not bypass that prompt.
+scoped allow rule, or explicitly select autopilot. An uninspectable command
+needs autopilot and an enforcing OS sandbox; without the sandbox, redesign it
+into a direct inspectable command.
 
 ### `collo audit` or `collo doctor` reports an INCOMPLETE record
 

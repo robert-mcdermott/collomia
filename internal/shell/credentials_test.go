@@ -1,6 +1,7 @@
 package shell
 
 import (
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -124,5 +125,41 @@ func TestCredentialTargetsAreDeduplicated(t *testing.T) {
 	a := AnalyzeInWorkspace("cat ~/.ssh/id_rsa ~/.ssh/id_rsa", "/work/repo")
 	if len(a.CredentialTargets) != 1 {
 		t.Fatalf("targets = %v, want one entry", a.CredentialTargets)
+	}
+}
+
+// Inline code for a non-shell interpreter is one long argument, so a
+// credential store it names was invisible to the argument classifier. With
+// autopilot able to run such a command unprompted, the name has to be read.
+func TestCredentialStoresNamedInInlineCodeAreReported(t *testing.T) {
+	home := fakeHome(t)
+	reported := []string{
+		`python3 -c "print(open('` + filepath.ToSlash(filepath.Join(home, ".ssh", "id_rsa")) + `').read())"`,
+		`python3 -c "import os; print(open(os.path.expanduser('~/.aws/credentials')).read())"`,
+		`node -e "console.log(require('fs').readFileSync('.env', 'utf8'))"`,
+		`ruby -e 'puts File.read("~/.netrc")'`,
+		`perl -e 'open(F, "<", "~/.ssh/id_ed25519"); print <F>'`,
+		`env PYTHONPATH=. python3 -c "open('~/.ssh/id_rsa')"`,
+	}
+	for _, command := range reported {
+		a := Analyze(command)
+		if a.Inspectable {
+			t.Errorf("%q should remain uninspectable", command)
+		}
+		if len(a.CredentialTargets) == 0 {
+			t.Errorf("%q names a credential store that was not reported", command)
+		}
+	}
+	quiet := []string{
+		`python3 -c "print(6*7)"`,
+		`python3 -c "import os.path, json; print(json.dumps({'a': 1.5}))"`,
+		`node -e "console.log(process.version)"`,
+		`python3 -c "ssh = 1; env = 2; print(ssh + env)"`,
+		`python3 -c "print(open('README.md').read())"`,
+	}
+	for _, command := range quiet {
+		if a := Analyze(command); len(a.CredentialTargets) != 0 {
+			t.Errorf("%q reported %v", command, a.CredentialTargets)
+		}
 	}
 }

@@ -86,7 +86,11 @@ type Result struct {
 	Started             time.Time `json:"started"`
 	State               string    `json:"state"`
 	StopReason          string    `json:"stop_reason,omitempty"`
-	Trials              []Trial   `json:"trials"`
+	// Completion records who decided that each task was finished: trust,
+	// nudge, strict, or auto. It sits outside Settings on purpose, so two
+	// runs that differ only in this can still be compared.
+	Completion string  `json:"completion_policy,omitempty"`
+	Trials     []Trial `json:"trials"`
 }
 
 func Save(directory string, result Result) error {

@@ -36,6 +36,7 @@ func WriteStarter(path string, global bool) error {
 		DelegateMaxConcurrency      int               `json:"delegate_max_concurrency"`
 		DelegateProviderConcurrency map[string]int    `json:"delegate_provider_concurrency"`
 		AgentIntegration            string            `json:"agent_integration"`
+		Completion                  string            `json:"completion"`
 		AlternateScreen             bool              `json:"alternate_screen"`
 		Mouse                       bool              `json:"mouse"`
 		ReducedMotion               bool              `json:"reduced_motion"`
@@ -74,6 +75,7 @@ func WriteStarter(path string, global bool) error {
 			DelegateMaxConcurrency:      4,
 			DelegateProviderConcurrency: map[string]int{},
 			AgentIntegration:            "manual",
+			Completion:                  "auto",
 			AlternateScreen:             true,
 			Mouse:                       true,
 			ReducedMotion:               false,
@@ -432,6 +434,16 @@ const configReferenceJSONC = `
     // Optional extra write locations for build/package caches. Relative paths
     // resolve from the workspace. Keep this list narrow.
     "sandbox_writable_roots": [],
+    // The default is true: on macOS and Linux, sandboxed commands may write
+    // the per-user tool caches (~/Library/Caches, ~/.cache, ~/.npm, the Cargo
+    // registry and Git caches, and the Go build and module caches), so go,
+    // uv, npm and cargo work without a per-tool cache variable. No effect on
+    // Windows. This reference shows the stricter override: false keeps writes
+    // to the workspace and temporary directories. A cache is trusted by the
+    // tool that reads it, so a sandboxed command could plant something a
+    // later build outside the sandbox would use; false closes that at the
+    // cost of naming each cache you need in sandbox_writable_roots.
+    "sandbox_tool_caches": false,
     // full | minimal. Sandboxed commands default to minimal when omitted;
     // choose full deliberately when a command needs inherited credentials,
     // proxy settings, or other toolchain variables.
@@ -449,6 +461,15 @@ const configReferenceJSONC = `
     //
     //   { "action": "allow", "path": "/work/repo/.env", "reason": "app config" }
     "protect_credentials": "prompt",
+    // sandbox | prompt. What autopilot does with a command whose effect could
+    // not be read from its text: inline code (python3 -c, bash -c), command
+    // substitution, or a program piped into an interpreter. sandbox (the
+    // default) runs it without asking when the OS sandbox will confine its
+    // writes; prompt always asks. A destructive, credential-reaching or
+    // publishing command keeps its own prompt either way. The sandbox
+    // confines writes; it limits network and outside reads only if the
+    // sandbox_allow_* settings above say so.
+    "unanalyzed_commands": "sandbox",
     // off | prompt | deny. Decides what happens when an action puts something
     // outside this machine: a package version, a container image, a pull
     // request or release, an infrastructure apply, a push to a Git remote, a
@@ -522,6 +543,13 @@ const configReferenceJSONC = `
     // accepted hunks. A child pass never grants permission or proves the
     // combined parent workspace. Nothing commits, merges, or pushes.
     "agent_integration": "manual",
+    // Who decides that a turn is finished. trust: the model does, and the
+    // runtime shows one line saying what was and was not checked. nudge: the
+    // same, with one reminder per turn when source files changed and nothing
+    // ran afterwards. strict: the runtime holds the answer until plan steps,
+    // file receipts and failed tool calls are all accounted for. auto uses
+    // nudge for the Developer profile and trust for Work.
+    "completion": "auto",
     // The Orchestrated Goal execution envelope. Each bound is a speed bump,
     // not a wall: reaching one stops the graph, keeps every accepted node and
     // retained candidate, and asks you — /orchestrate extend grants another
@@ -539,7 +567,8 @@ const configReferenceJSONC = `
     // true uses a clean full-screen buffer. false keeps the final TUI frame
     // in the terminal's native scrollback; --no-alt-screen overrides it.
     "alternate_screen": true,
-    // true lets the wheel scroll the transcript and a click select a tab.
+    // true lets the wheel scroll the transcript, and a click select a tab,
+    // open a session control from the status bar, or choose a menu row.
     // While it is on the terminal routes drags here rather than to its own
     // selection; set false to keep native mouse selection everywhere. This is
     // only the starting state: alt+m releases and reclaims the mouse during a
@@ -628,9 +657,10 @@ const configReferenceJSONC = `
   // JSON payload on stdin. Events: session_start, user_prompt,
   // permission_decision, tool_start, tool_end, file_change, compaction,
   // subagent_start, subagent_end, stop, session_end. The gating events
-  // (user_prompt, tool_start) may block by exiting 2 or printing
+  // (user_prompt, tool_start, stop) may block by exiting 2 or printing
   // {"decision":"block","reason":"..."}; hooks only ever tighten — they
-  // cannot approve what the permission engine denies. "matcher" is a
+  // cannot approve what the permission engine denies. A blocking stop hook
+  // sends the turn back to work with its reason, at most three times. "matcher" is a
   // regular expression tested against the tool name (tool events) or event
   // name; "timeout_seconds" defaults to 10. Hook failures are logged
   // warnings, never fatal. Project-configured hooks require collo trust.

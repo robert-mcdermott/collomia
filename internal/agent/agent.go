@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/robert-mcdermott/collomia/internal/audit"
+	"github.com/robert-mcdermott/collomia/internal/completionpolicy"
 	appconfig "github.com/robert-mcdermott/collomia/internal/config"
 	"github.com/robert-mcdermott/collomia/internal/event"
 	"github.com/robert-mcdermott/collomia/internal/failureid"
@@ -103,8 +104,12 @@ type Agent struct {
 	onUserPrompt           func()
 	completionStore        CompletionStore
 	completionPlan         *plan.Board
-	goalGraph              *goalgraph.Graph
-	graphWorker            bool
+	// completionSetting selects who decides that a Standard turn is finished.
+	// Empty keeps the strict controller for embedders that predate the
+	// setting; the application passes Auto or an explicit choice.
+	completionSetting completionpolicy.Policy
+	goalGraph         *goalgraph.Graph
+	graphWorker       bool
 	// goalSteering retains the user's mid-graph guidance so a node-boundary
 	// handoff cannot silently discard an instruction they were told applies to
 	// the remaining task.
@@ -166,6 +171,11 @@ type Options struct {
 	// completion controller. Nil preserves the legacy ungated loop for
 	// specialized embedders; the application runtime always provides its board.
 	CompletionPlan *plan.Board
+	// Completion selects who decides that a Standard turn is finished: the
+	// runtime (Strict), or the model (Trust, Nudge). Auto resolves from the
+	// task profile each turn. The zero value keeps Strict so embedders and
+	// tests written before the setting existed behave as they did.
+	Completion completionpolicy.Policy
 	// GoalGraph enables the runtime-owned primary execution controller. OG-1
 	// evaluations provide it at construction; the OG-2A TUI preview may attach
 	// one explicitly between turns after proposal approval.
@@ -225,7 +235,7 @@ func New(opts Options) *Agent {
 	if opts.TaskMode == "" {
 		opts.TaskMode = taskmode.Developer
 	}
-	return &Agent{client: opts.Client, providerName: opts.ProviderName, model: opts.Model, providerConfig: opts.ProviderConfig, registry: opts.Registry, permissions: opts.Permissions, workspace: opts.Workspace, catalog: opts.Catalog, projectInstructions: opts.ProjectInstructions, maxIterations: opts.MaxIterations, maxTurnIterations: opts.MaxTurnIterations, maxToolOutput: opts.MaxToolOutput, tokenBudget: opts.TokenBudget, costBudgetUSD: opts.CostBudgetUSD, disabled: disabled, taskMode: opts.TaskMode, planMode: opts.PlanMode, subagent: opts.Subagent, graphWorker: opts.GraphWorker, onMessage: opts.OnMessage, onUserPrompt: opts.OnUserPrompt, completionStore: opts.CompletionStore, onCompaction: opts.OnCompaction, pinnedContext: opts.PinnedContext, completionPlan: opts.CompletionPlan, goalGraph: opts.GoalGraph, goalStateToken: opts.GoalStateToken, artifacts: opts.Artifacts, attachments: opts.Attachments, lifecycle: opts.Hooks, auditRedact: opts.AuditRedact, onUsage: opts.OnUsage, onAction: opts.OnAction, takeSteering: opts.TakeSteering, persistenceError: opts.PersistenceError, auditFailure: opts.AuditFailure, sessionID: opts.SessionID}
+	return &Agent{client: opts.Client, providerName: opts.ProviderName, model: opts.Model, providerConfig: opts.ProviderConfig, registry: opts.Registry, permissions: opts.Permissions, workspace: opts.Workspace, catalog: opts.Catalog, projectInstructions: opts.ProjectInstructions, maxIterations: opts.MaxIterations, maxTurnIterations: opts.MaxTurnIterations, maxToolOutput: opts.MaxToolOutput, tokenBudget: opts.TokenBudget, costBudgetUSD: opts.CostBudgetUSD, disabled: disabled, taskMode: opts.TaskMode, planMode: opts.PlanMode, subagent: opts.Subagent, graphWorker: opts.GraphWorker, onMessage: opts.OnMessage, onUserPrompt: opts.OnUserPrompt, completionStore: opts.CompletionStore, onCompaction: opts.OnCompaction, pinnedContext: opts.PinnedContext, completionPlan: opts.CompletionPlan, completionSetting: opts.Completion, goalGraph: opts.GoalGraph, goalStateToken: opts.GoalStateToken, artifacts: opts.Artifacts, attachments: opts.Attachments, lifecycle: opts.Hooks, auditRedact: opts.AuditRedact, onUsage: opts.OnUsage, onAction: opts.OnAction, takeSteering: opts.TakeSteering, persistenceError: opts.PersistenceError, auditFailure: opts.AuditFailure, sessionID: opts.SessionID}
 }
 
 func standardHardIterationLimit(noProgressLimit int) int {
@@ -385,12 +395,32 @@ func (a *Agent) RunWithParts(ctx context.Context, prompt string, parts []provide
 	if err := a.checkPersistence(); err != nil {
 		return "", reportError(send, err)
 	}
+	// Under Trust and Nudge the model decides when the turn is finished. The
+	// strict controller is constructed disabled, exactly as planning mode has
+	// always done, so it still measures progress for the no-progress lease but
+	// holds no obligations, restores none and refuses nothing. A ledger takes
+	// over the observing half so the runtime can still say what happened.
+	policy := a.CompletionPolicy()
+	lean := policy != completionpolicy.Strict
 	a.mu.RLock()
-	completion := newCompletionController(a.completionPlan, a.workspace, a.planMode, a.taskMode)
+	completion := newCompletionController(a.completionPlan, a.workspace, a.planMode || lean, a.taskMode)
 	completion.ctx = ctx
 	store := a.completionStore
+	board := a.completionPlan
+	var ledger *turnLedger
+	if lean && board != nil && !a.planMode && !a.subagent {
+		ledger = newTurnLedger(a.workspace, a.taskMode)
+	}
 	a.mu.RUnlock()
 	if !a.graphEnabled() {
+		if board != nil {
+			board.SetLenient(lean)
+		}
+		if lean {
+			if err := discardCompletionState(store); err != nil {
+				return "", reportError(send, err)
+			}
+		}
 		if err := completion.restoreCompletion(store); err != nil {
 			return "", reportError(send, err)
 		}
@@ -398,6 +428,7 @@ func (a *Agent) RunWithParts(ctx context.Context, prompt string, parts []provide
 			a.appendMessage(provider.Message{Role: "user", Content: notice})
 		}
 	}
+	stopContinuations := 0
 	standardLastProgressIteration := 0
 	standardProgressVersion := completion.progressVersion
 	// A controller-intercepted final answer is already visible and already paid
@@ -825,13 +856,44 @@ func (a *Agent) RunWithParts(ctx context.Context, prompt string, parts []provide
 			decision := completion.assess()
 			switch {
 			case decision.done:
+				if policy == completionpolicy.Nudge && ledger.shouldNudge() {
+					notice := ledger.nudge()
+					warning := event.New(event.KindWarning)
+					warning.Text = notice
+					send(warning)
+					a.appendMessage(provider.Message{Role: "user", Content: notice})
+					if err := a.checkPersistence(); err != nil {
+						return response.Content, reportError(send, err)
+					}
+					continue
+				}
+				hookRan := false
+				if !a.subagent {
+					var feedback string
+					feedback, hookRan = a.gateStop(ctx, iteration, stopContinuations)
+					if feedback != "" {
+						stopContinuations++
+						warning := event.New(event.KindWarning)
+						warning.Text = feedback
+						send(warning)
+						a.appendMessage(provider.Message{Role: "user", Content: feedback})
+						if err := a.checkPersistence(); err != nil {
+							return response.Content, reportError(send, err)
+						}
+						continue
+					}
+				}
 				if err := completion.saveRecovery(true); err != nil {
 					return "", reportError(send, err)
 				}
 				if holdText {
 					publishText(response.Content)
 				}
-				a.endTurn(ctx, send, iteration, GoalDone)
+				summary := ""
+				if ledger != nil {
+					summary = ledger.summary(board.Current())
+				}
+				a.endTurnDone(ctx, send, iteration, summary, hookRan)
 				return response.Content, nil
 			case decision.blocked:
 				blocked := reportError(send, fmt.Errorf("%w: %s", ErrGoalBlocked, decision.reason))
@@ -887,6 +949,7 @@ func (a *Agent) RunWithParts(ctx context.Context, prompt string, parts []provide
 				}
 			} else {
 				completion.observe(observation)
+				ledger.observe(observation)
 				if err := completion.finishEffect(observation); err != nil {
 					return response.Content, reportError(send, err)
 				}
@@ -932,6 +995,19 @@ func (a *Agent) RunWithParts(ctx context.Context, prompt string, parts []provide
 func (a *Agent) endTurn(ctx context.Context, send Emit, iteration int, outcome GoalOutcome) {
 	send(event.New(event.KindTurnEnd))
 	a.lifecycle.Fire(ctx, hooks.Payload{Event: "stop", Workspace: a.workspace, Subject: "stop", Detail: map[string]any{"iterations": iteration, "outcome": string(outcome)}})
+}
+
+// endTurnDone ends a finished Standard turn. summary is the runtime's own
+// one-line account of what it observed, carried on turn.end for the user; it
+// is never sent to the model. hookRan is true when gateStop already ran the
+// stop hooks for this ending, so they are not run a second time.
+func (a *Agent) endTurnDone(ctx context.Context, send Emit, iteration int, summary string, hookRan bool) {
+	end := event.New(event.KindTurnEnd)
+	end.Text = summary
+	send(end)
+	if !hookRan {
+		a.lifecycle.Fire(ctx, hooks.Payload{Event: "stop", Workspace: a.workspace, Subject: "stop", Detail: map[string]any{"iterations": iteration, "outcome": string(GoalDone)}})
+	}
 }
 
 // applySteering installs queued parent guidance as an explicit conversational
@@ -1097,8 +1173,15 @@ func (a *Agent) executeTool(ctx context.Context, call provider.ToolCall, plan bo
 			return tools.Result{Content: "Tool blocked: skill " + input.Name + " is not available to the active agent profile."}, observation, nil
 		}
 	}
+	// A lean turn keeps no evidence ledger, so it neither captures project
+	// scopes automatically nor honors a verification scope the model sends.
+	lean := a.lean()
 	if _, native := item.(*tools.RunCommandTool); native && !a.graphEnabled() && !a.graphWorker && !plan {
-		call.Arguments = automaticProjectVerification(call.Arguments, a.workspace)
+		if lean {
+			call.Arguments = stripVerification(call.Arguments)
+		} else {
+			call.Arguments = automaticProjectVerification(call.Arguments, a.workspace)
+		}
 	}
 	action, err := a.registry.Assess(call.Name, call.Arguments)
 	if err != nil {
@@ -1134,6 +1217,10 @@ func (a *Agent) executeTool(ctx context.Context, call provider.ToolCall, plan bo
 		hookTool = identity.HookToolName()
 	}
 	grant, err := a.permissions.Authorize(ctx, permissionTool, action)
+	if err == nil && grant.Source == permission.SandboxGrant {
+		// The approval rests on the sandbox, so the run must too.
+		ctx = tools.RequireSandbox(ctx)
+	}
 	if hasItem {
 		if observer, ok := item.(tools.AuthorizationObserver); ok {
 			observer.ObserveAuthorization(call.Arguments, err)
@@ -1284,7 +1371,12 @@ func (a *Agent) executeTool(ctx context.Context, call provider.ToolCall, plan bo
 			result.Content += "\n"
 		}
 		result.Content += "Tool error: " + err.Error()
-		if completionMetaTool(call.Name) {
+		if lean {
+			// One plain sentence, and only where it changes what to do next.
+			if observation.Effects.Unknown && !commandFailureAllowsRepair(observation) {
+				result.Content += "\nThe outcome is unknown: check the current state before repeating this."
+			}
+		} else if completionMetaTool(call.Name) {
 			result.Content += "\nThis housekeeping error does not invalidate task work or require a recovery receipt. Correct it only if needed for the task; finish when the requested work and checks are complete."
 		} else if commandFailureAllowsRepair(observation) {
 			result.Content += "\nThe command finished unsuccessfully; diagnosis and repair may continue without recovery acknowledgement. No automatic retry was performed. Local or remote effects may have partially completed: inspect the result before deliberately retrying, especially an external mutation. A normal exit does not prove the work succeeded."
@@ -1301,6 +1393,9 @@ func (a *Agent) executeTool(ctx context.Context, call provider.ToolCall, plan bo
 		}
 		standardAwaitingVerification := completion != nil && completion.awaitingVerificationGuidance()
 		switch {
+		case lean:
+			// Whether a command counts as verification is for the footer to
+			// report to the user. The model is not graded on it here.
 		case err == nil && assessment.Recognized && standardAwaitingVerification:
 			if result.Content != "" {
 				result.Content += "\n\n"
@@ -1473,7 +1568,11 @@ func (a *Agent) retainToolParts(toolName string, parts []provider.ContentPart, s
 }
 
 func (a *Agent) toolDefinitions(plan bool) []provider.ToolDefinition {
-	return a.registry.Definitions(func(tool tools.Tool) bool { return a.toolAvailable(tool, plan) })
+	defs := a.registry.Definitions(func(tool tools.Tool) bool { return a.toolAvailable(tool, plan) })
+	if a.lean() {
+		return leanToolDefinitions(defs)
+	}
+	return defs
 }
 
 // toolAvailable is shared by provider-definition construction and execution.
@@ -1585,7 +1684,19 @@ func (a *Agent) systemPrompt(plan bool) string {
 	if a.taskMode == taskmode.Work {
 		task = prompts.TaskWork
 	}
+	// Not a.lean(): context estimates call this while holding a.mu.
+	lean := a.completionPolicyLocked() != completionpolicy.Strict
+	if lean {
+		task = prompts.TaskDeveloperLean
+		if a.taskMode == taskmode.Work {
+			task = prompts.TaskWorkLean
+		}
+		if !plan {
+			mode = prompts.ModeExecutionLean
+		}
+	}
 	return prompts.Agent(prompts.SystemView{
+		Lean:                lean,
 		Workspace:           a.workspace,
 		OS:                  runtime.GOOS,
 		Arch:                runtime.GOARCH,
@@ -2373,8 +2484,16 @@ func (a *Agent) runDelegateTask(ctx context.Context, id string, task DelegateTas
 		// 2x turn default exceed the iterations reserved for this worker.
 		childNoProgress, childTotal = maxIter, maxIter
 	}
+	// A delegate reads the same kind of prompt as its parent: the short one
+	// when the model decides completion, the full contract otherwise. Graph
+	// workers stay strict through GraphWorker regardless.
+	childCompletion := completionpolicy.Policy("")
+	if parentPolicy := a.CompletionPolicy(); parentPolicy != completionpolicy.Strict {
+		childCompletion = parentPolicy
+	}
 	child := New(Options{
-		Client: client, ProviderName: providerName, Model: model, Workspace: childWorkspace,
+		Completion: childCompletion,
+		Client:     client, ProviderName: providerName, Model: model, Workspace: childWorkspace,
 		ProviderConfig: providerConfig, Registry: childRegistry, Permissions: childManager,
 		Catalog: childCatalog, ProjectInstructions: instructions,
 		MaxIterations: childNoProgress, MaxTurnIterations: childTotal, MaxToolOutput: maxOut, TokenBudget: tokenBudget, CostBudgetUSD: costBudget,

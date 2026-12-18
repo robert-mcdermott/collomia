@@ -46,6 +46,8 @@ func enumFor(key fieldKey) []string {
 		return CommandEnvModes()
 	case fieldKey{"Permissions", "protect_credentials"}:
 		return ProtectCredentialsSettings()
+	case fieldKey{"Permissions", "unanalyzed_commands"}:
+		return UnanalyzedCommandSettings()
 	case fieldKey{"Permissions", "publication"}:
 		return PublicationSettings()
 	case fieldKey{"Rule", "action"}:
@@ -60,6 +62,8 @@ func enumFor(key fieldKey) []string {
 		return AgentAvailabilities()
 	case fieldKey{"Options", "agent_integration"}:
 		return AgentIntegrationModes()
+	case fieldKey{"Options", "completion"}:
+		return CompletionModes()
 	case fieldKey{"Options", "notifications"}:
 		return NotificationModes()
 	case fieldKey{"MCPServer", "transport"}:
@@ -225,11 +229,13 @@ var fieldDescriptions = map[fieldKey]string{
 	{"Permissions", "network"}:                              "Posture for actions that reach the network. Under scoped, a network-bearing action is never auto-approved unless a rule or grant covers every endpoint it declares. A policy layer, not egress enforcement.",
 	{"Permissions", "commands"}:                             "Posture for command execution. Under allowlist, a command is never auto-approved unless a rule or grant covers every executable it runs.",
 	{"Permissions", "sandbox"}:                              "OS sandbox enforcement for commands: auto degrades visibly where a backend is unavailable, require fails closed instead.",
+	{"Permissions", "sandbox_tool_caches"}:                  "Let sandboxed commands write the per-user tool caches (the platform cache directory, npm's, and the Go and Cargo download and build caches). Defaults to true on macOS and Linux; no effect on Windows. A cache is trusted by the tool that reads it, so set false to keep that boundary and grant individual caches with sandbox_writable_roots.",
 	{"Permissions", "sandbox_allow_network"}:                "Permit network egress from inside the sandbox. All-or-nothing; see sandbox_egress for the per-host form.",
 	{"Permissions", "sandbox_egress"}:                       "How a sandboxed command reaches the network. scoped denies direct remote egress and routes through a loopback broker that dials only hosts named by host-scoped allow rules. Enforceable on macOS only.",
 	{"Permissions", "sandbox_allow_read_outside_workspace"}: "Keep the compatibility default of broad filesystem reads inside the sandbox. Set false to confine reads to the workspace, system paths, temp directories, and sandbox_readable_roots.",
 	{"Permissions", "sandbox_readable_roots"}:               "Extra roots a sandboxed command may read when outside-workspace reads are confined. Relative paths resolve from the workspace.",
 	{"Permissions", "sandbox_writable_roots"}:               "Extra roots a sandboxed command may write, such as a package-manager cache. Writable roots are always readable.",
+	{"Permissions", "unanalyzed_commands"}:                  "What autopilot does with a command whose effect could not be read from its text (inline code, command substitution, a program piped into an interpreter). sandbox (default) runs it without asking when the OS sandbox will confine its writes; prompt always asks. Destructive, credential-reaching and publishing commands keep their own prompts either way.",
 	{"Permissions", "protect_credentials"}:                  "What happens when an action reaches a well-known credential store — an SSH or GPG private key, a cloud token cache, a registry auth file, an environment file. Under prompt this is not coverable by a blanket allow rule, a tool-wide grant, or autopilot; a rule naming the path still is.",
 	{"Permissions", "publication"}:                          "What happens when an action puts something outside this machine — a package version, a container image, a pull request, a release, an infrastructure apply, a push, a command on another host. Under prompt this is not coverable by autopilot or a tool-wide grant; a rule naming the operation is.",
 	{"Permissions", "command_env"}:                          "Environment passed to agent commands: full inherits everything, minimal passes PATH, HOME, and other basics only, keeping parent secrets out of child processes.",
@@ -294,11 +300,12 @@ var fieldDescriptions = map[fieldKey]string{
 	{"Options", "orchestration_max_active_wall_seconds"}: "Active execution seconds one approved Orchestrated Goal may use before pausing for the user. Zero uses 1800.",
 	{"Options", "delegate_provider_concurrency"}:         "Tighter concurrency limit for named providers. Providers omitted here inherit the session-wide limit.",
 	{"Options", "agent_integration"}:                     "Who may publish retained delegated-worktree changes into the parent workspace: manual exposes only /agents apply, reviewed additionally gives the primary agent bounded inspect and apply tools.",
+	{"Options", "completion"}:                            "Who decides that a Standard turn is finished. trust ends the turn when the model stops calling tools and shows a one-line summary of what was and was not checked. nudge adds one reminder per turn when source files changed and nothing ran afterwards. strict holds the answer until plan steps, file receipts and failed tool calls are all accounted for. auto uses nudge for Developer and trust for Work.",
 	{"Options", "disabled_tools"}:                        "Built-in tools removed from the model's catalog entirely.",
 	{"Options", "transcript_directory"}:                  "Where /transcript writes. Defaults to the workspace.",
 	{"Options", "theme"}:                                 "TUI colour theme. NO_COLOR selects the plain theme whatever this says.",
 	{"Options", "alternate_screen"}:                      "Use the terminal's alternate screen buffer. Disabling it leaves the final screen in native scrollback.",
-	{"Options", "mouse"}:                                 "Request mouse reporting for wheel scrolling and click-to-select tabs. Turning it on means the terminal routes drags to Collomia instead of its own selection; alt+m releases and reclaims it mid-session.",
+	{"Options", "mouse"}:                                 "Request mouse reporting for wheel scrolling and for clicks on tabs, status-bar controls, and menu rows. Turning it on means the terminal routes drags to Collomia instead of its own selection; alt+m releases and reclaims it mid-session.",
 	{"Options", "keybindings"}:                           "Overrides for named global TUI actions. Modal safety decisions keep fixed keys so a remap cannot make an approval ambiguous.",
 	{"Options", "notifications"}:                         "How the TUI gets your attention for approvals, questions, and finished long turns: on is bell plus desktop notification, bell is the bell alone.",
 	{"Options", "reduced_motion"}:                        "Replace decorative progress animation with a static marker. Never changes input, cancellation, or controls.",

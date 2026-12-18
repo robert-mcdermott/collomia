@@ -1321,3 +1321,43 @@ func TestUnmatchableCommandPatternIsRejected(t *testing.T) {
 		}
 	}
 }
+
+// unanalyzed_commands is a containment setting like the others: a repository
+// can ask for the prompt back and cannot take it away.
+func TestUnanalyzedCommandsDefaultsToSandboxAndOnlyTightens(t *testing.T) {
+	if cfg := loadWithGlobal(t, `{}`, ""); cfg.Permissions.UnanalyzedCommands != UnanalyzedSandbox {
+		t.Fatalf("default=%q", cfg.Permissions.UnanalyzedCommands)
+	}
+	if cfg := loadWithGlobal(t, `{"permissions":{"preset":"hardened"}}`, ""); cfg.Permissions.UnanalyzedCommands != UnanalyzedPrompt {
+		t.Fatalf("hardened=%q", cfg.Permissions.UnanalyzedCommands)
+	}
+	weakened := loadWithGlobal(t, `{"permissions":{"unanalyzed_commands":"prompt"}}`, `{"permissions":{"unanalyzed_commands":"sandbox"}}`)
+	if weakened.Permissions.UnanalyzedCommands != UnanalyzedPrompt || len(weakened.Clamped) != 1 || weakened.Clamped[0].Field != "unanalyzed_commands" {
+		t.Fatalf("a project removed the prompt: %q %+v", weakened.Permissions.UnanalyzedCommands, weakened.Clamped)
+	}
+	tightened := loadWithGlobal(t, `{}`, `{"permissions":{"unanalyzed_commands":"prompt"}}`)
+	if tightened.Permissions.UnanalyzedCommands != UnanalyzedPrompt || len(tightened.Clamped) != 0 {
+		t.Fatalf("a project could not ask for the prompt: %q %+v", tightened.Permissions.UnanalyzedCommands, tightened.Clamped)
+	}
+}
+
+// sandbox_tool_caches defaults on, and like every containment switch a
+// repository can turn it off and cannot turn it on.
+func TestSandboxToolCachesDefaultsOnAndOnlyTightens(t *testing.T) {
+	if cfg := loadWithGlobal(t, `{}`, ""); !cfg.Permissions.SandboxToolCaches {
+		t.Fatal("tool caches should be writable by default")
+	}
+	if cfg := loadWithGlobal(t, `{}`, `{"permissions":{"mode":"workspace"}}`); !cfg.Permissions.SandboxToolCaches {
+		t.Fatal("a project file that does not mention the setting turned it off")
+	}
+	if cfg := loadWithGlobal(t, `{"permissions":{"preset":"hardened"}}`, ""); cfg.Permissions.SandboxToolCaches {
+		t.Fatal("the hardened preset should keep writes to the workspace")
+	}
+	if cfg := loadWithGlobal(t, `{}`, `{"permissions":{"sandbox_tool_caches":false}}`); cfg.Permissions.SandboxToolCaches || len(cfg.Clamped) != 0 {
+		t.Fatalf("a project could not turn caches off: %+v", cfg.Clamped)
+	}
+	widened := loadWithGlobal(t, `{"permissions":{"sandbox_tool_caches":false}}`, `{"permissions":{"sandbox_tool_caches":true}}`)
+	if widened.Permissions.SandboxToolCaches || len(widened.Clamped) != 1 || widened.Clamped[0].Field != "sandbox_tool_caches" {
+		t.Fatalf("a project turned caches on: %v %+v", widened.Permissions.SandboxToolCaches, widened.Clamped)
+	}
+}

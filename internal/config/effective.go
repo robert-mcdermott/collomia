@@ -238,5 +238,6 @@ var containmentWhenUnset = map[string]string{
 	"sandbox_egress":      SandboxEgressOff,
 	"command_env":         "full",
 	"protect_credentials": ProtectCredentialsPrompt,
+	"unanalyzed_commands": UnanalyzedSandbox,
 	"publication":         PublicationPrompt,
 }

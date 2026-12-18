@@ -19,9 +19,11 @@ type commandInfo struct {
 var slashCommands = []commandInfo{
 	{name: "/help", args: "", desc: "show slash commands and keybindings"},
 	{name: "/status", args: "", desc: "workspace, provider, model, and autonomy"},
+	{name: "/controls", args: "", desc: "pick model, mode, autonomy, effort, plan, and completion from a menu"},
 	{name: "/model", args: "[provider[/model]]", desc: "show or switch the active provider/model"},
 	{name: "/agent", args: "[name]", desc: "show or switch the named primary agent profile"},
 	{name: "/mode", args: "[developer|work]", desc: "show or switch the task profile"},
+	{name: "/completion", args: "[trust|nudge|strict|auto]", desc: "show or set who decides a turn is finished"},
 	{name: "/effort", args: "[level|default|reset]", desc: "show or change reasoning effort for this session"},
 	{name: "/providers", args: "[name|save-ceiling]", desc: "add, change, rename, or remove providers and models; alias /setup"},
 	{name: "/models", args: "", desc: "list configured providers and default models"},

@@ -8,4 +8,4 @@ main.go defines an empty Go
 ╭──────────────────────────────────────╮
 │❯ Ask Collomia to build, debug,       │
 ╰──────────────────────────────────────╯
- ✿   ASK ⛨     / commands · ctrl+c quit
+ ✿ ▾   ASK ⛨   / commands · ctrl+c quit

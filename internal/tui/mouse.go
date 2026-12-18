@@ -14,6 +14,9 @@ const mouseScrollLines = 3
 // handleMouse routes wheel and click events. Only the wheel and a plain left
 // click are consumed: drag, motion, and every modifier are left alone so the
 // terminal's own selection and the user's muscle memory keep working.
+//
+// A left click acts in three places only: the tab row, a status-bar badge
+// that names a session control, and a row of an open picker.
 func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	// A dialog owns the screen. Scrolling what is behind it would move
 	// content the user cannot reach and cannot fully see.
@@ -22,6 +25,17 @@ func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	}
 	if view := m.fullScreenViewport(); view != nil {
 		scrollViewport(view, msg)
+		return m, nil
+	}
+	if m.picker != nil {
+		switch {
+		case msg.Button == tea.MouseButtonWheelUp:
+			return m.movePicker(-1), nil
+		case msg.Button == tea.MouseButtonWheelDown:
+			return m.movePicker(1), nil
+		case msg.Button == tea.MouseButtonLeft && msg.Action == tea.MouseActionPress:
+			return m.clickPicker(msg)
+		}
 		return m, nil
 	}
 	switch {
@@ -36,6 +50,9 @@ func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 			m.chatFollow = true
 		}
 	case msg.Button == tea.MouseButtonLeft && msg.Action == tea.MouseActionPress:
+		if msg.Y == m.height-1 && msg.Y != 0 {
+			return m.clickStatusBar(msg)
+		}
 		return m.clickTab(msg)
 	default:
 		return m, nil
@@ -54,7 +71,7 @@ func (m Model) toggleMouse() (tea.Model, tea.Cmd) {
 	notice := ""
 	if m.mouseOn {
 		cmd = tea.EnableMouseCellMotion
-		notice = "mouse on: wheel scrolls, click selects a tab"
+		notice = "mouse on: " + controlsHint()
 	} else {
 		cmd = tea.DisableMouse
 		notice = "mouse off: drag to select and copy with your terminal"
@@ -98,6 +115,14 @@ func (m Model) clickTab(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		x += width
 	}
 	return m, nil
+}
+
+// movePicker moves a picker's selection by one row for a wheel notch.
+func (m Model) movePicker(delta int) Model {
+	if n := len(m.picker.matches); n > 0 {
+		m.picker.sel = min(max(m.picker.sel+delta, 0), n-1)
+	}
+	return m
 }
 
 // fullScreenViewport is the viewport currently covering the whole screen, or

@@ -306,6 +306,33 @@ experimental. See the
 [Orchestrated Goal strategy](docs/ORCHESTRATION_STRATEGY.md) for the contract,
 the clause-by-clause verdict, and the reasoning behind that ordering.
 
+## Active wave — autonomy: the model decides when it is done
+
+**Goal:** make Collomia faster and harder to get stuck, and make Work a
+general-purpose agent, by moving the default from a runtime that decides
+completion to a model that does. The plan, its measurements and the wave order
+are in [docs/AUTONOMY_PLAN.md](docs/AUTONOMY_PLAN.md).
+
+- **Wave A — the model decides done: implemented on `wave41-autonomy`,
+  awaiting user testing.** `options.completion` (`trust`, `nudge`, `strict`,
+  `auto`), a one-line turn summary in place of completion gating, failures and
+  timeouts as ordinary tool results with no session lock, a lenient plan, a
+  3 KB prompt, and a `stop` hook that can send a turn back. The strict
+  controller is unchanged behind `strict` and always governs an Orchestrated
+  Goal, so no orchestration authority boundary moved.
+- **Wave G — controls you can click: implemented on `wave41-autonomy`,
+  awaiting user testing.** Status-bar badges open menus for model and
+  autonomy; `✿ ▾` and `/controls` open a menu of every session control.
+- **Wave B — the sandbox as the permission boundary: partly implemented on
+  `wave41-autonomy`, awaiting user testing.** In autopilot, a command the
+  analyzer cannot read runs under the OS sandbox without a prompt
+  (`permissions.unanalyzed_commands`), the built-in web tools are approved,
+  and sandboxed commands can write the usual tool caches
+  (`permissions.sandbox_tool_caches`). The rest of the wave is not started.
+- Waves C (Work as a general-purpose agent), D (speed), E (long tasks) and F
+  (measure, then delete) are not started. C needs a decision recorded in the
+  plan.
+
 ## Completed wave — Work as a general-purpose task profile
 
 **Goal:** make non-software outcomes first-class without forcing documents,

@@ -23,6 +23,9 @@ func classifySegment(tokens []string, cwd string, a *Analysis) string {
 	classifyNetwork(inv, a)
 	classifyCredentialTargets(inv, cwd, a)
 	classifyOperations(inv, a)
+	if interpreters[inv.name] && !isInlineInterpreter(inv.name) {
+		classifyInlineCodeCredentials(inv, cwd, a)
+	}
 	if isInlineInterpreter(inv.name) {
 		if payload, encoded := inlinePayload(inv.name, inv.args); payload != "" {
 			nested := analyzeAt(payload, a.workspace, cwd)

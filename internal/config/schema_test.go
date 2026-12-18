@@ -105,10 +105,12 @@ func TestSchemaEnumsAreTheValidatorsOwnVocabularies(t *testing.T) {
 		"AgentAvailabilities":   AgentAvailabilities(),
 		"ReasoningEfforts":      ReasoningEfforts(),
 		"AgentIntegrationModes": AgentIntegrationModes(),
+		"CompletionModes":       CompletionModes(),
 		"NotificationModes":     NotificationModes(),
 		"MCPTransports":         MCPTransports(),
 		"PresetNames":           PresetNames(),
 		"ProtectCredentials":    ProtectCredentialsSettings(),
+		"UnanalyzedCommands":    UnanalyzedCommandSettings(),
 		"PublicationSettings":   PublicationSettings(),
 	}
 	for defName, definition := range schemaDefinitions(t) {
