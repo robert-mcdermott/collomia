@@ -79,12 +79,19 @@ The model now decides when a turn is finished. This is the first wave of the
   - `E` lets you edit a proposed command and runs the edited one. It is
     still checked for catastrophic outcomes and `deny` rules, it records no
     lasting grant, and the model is told what actually ran.
-- **`command_env` has a middle setting, `filtered`.** It passes the parent
-  environment without the variables that look like they hold a secret
-  (names containing `KEY`, `TOKEN`, `SECRET`, `PASSWORD` and similar, and
-  URLs with a password in them), so proxies, `AWS_PROFILE`, `KUBECONFIG`,
-  `SSH_AUTH_SOCK` and virtualenvs work where `minimal` drops them. It is
-  opt-in and a filter by name, not a boundary; the default is unchanged.
+- **Sandboxed commands see your environment, minus what looks like a
+  secret.** `command_env` has a new value, `filtered`, and it replaces
+  `minimal` as the default under a sandbox. Proxies, `AWS_PROFILE`,
+  `KUBECONFIG`, `SSH_AUTH_SOCK`, `GOPATH` and virtualenvs now work as they
+  do in your terminal.
+  - Removed: variables whose names contain `KEY`, `TOKEN`, `SECRET`,
+    `PASSWORD`, `CREDENTIAL`, `AUTH` and similar, URLs with a password in
+    them, and every credential Collomia's own configuration uses, whatever
+    its variable is called.
+  - It is a filter by name, not a boundary: a secret under an unremarkable
+    name passes, and `SSH_AUTH_SOCK` passes by design.
+  - `"permissions": {"command_env": "minimal"}` restores the allowlist; the
+    `hardened` preset keeps it.
 - **One answer can approve every tool of an MCP server for the session.**
   The approval dialog's `G` answer for an MCP call now covers the whole
   server, so a server with nine tools asks once and not nine times. A rule
@@ -138,6 +145,10 @@ The model now decides when a turn is finished. This is the first wave of the
 - To keep the previous behavior, set `"options": {"completion": "strict"}`.
 - To keep sandboxed writes to the workspace and temporary directories only,
   set `"permissions": {"sandbox_tool_caches": false}`.
+- To keep the previous command environment, set
+  `"permissions": {"command_env": "minimal"}`. Under the new default,
+  commands that relied on a variable being absent now see it, and a secret
+  kept under a name the filter does not recognize reaches commands.
 - To be asked about read-only commands as before, set
   `"permissions": {"read_only_commands": "prompt"}`.
 - To keep the approval prompt for unanalyzed commands in autopilot, set

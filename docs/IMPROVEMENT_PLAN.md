@@ -20,7 +20,8 @@ boundaries, and non-goals. These waves do not reopen completed milestones.
   (unanalyzed commands under the sandbox, web tools in autopilot, writable
   tool caches) merged with it in pull request 36. The second part of Wave B
   (read-only commands, whole-server MCP approval, deny-with-guidance and
-  edit in the approval dialog, an opt-in `filtered` command environment) is
+  edit in the approval dialog, a `filtered` command environment as the sandbox
+  default) is
   on `wave42-permissions`. All of it awaits user testing. The plan's status table and its
   "as built" sections say what is left and which decisions are open.
 

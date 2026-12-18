@@ -443,7 +443,7 @@ a hidden mode:
 | `allow_outside_workspace` | `false` | `false` | `false` |
 | `network` | `open` | `open` | `scoped` |
 | `commands` | `open` | `open` | `allowlist` |
-| `command_env` | `full` | `minimal` | `minimal` |
+| `command_env` | `full` | `filtered` | `minimal` |
 | `protect_credentials` | `off` | `prompt` | `deny` |
 | `publication` | `off` | `prompt` | `deny` |
 | `unanalyzed_commands` | `sandbox` | `sandbox` | `prompt` |
@@ -675,7 +675,7 @@ writes to the workspace and temporary directories; the `hardened` preset does.
 Windows grants no caches.
 
 A cache outside that list can still require a narrow grant in
-`sandbox_writable_roots`, and the sandbox's implicit minimal command
+`sandbox_writable_roots`, and the sandbox's implicit filtered command
 environment can require a deliberate environment override. Users opt into
 network denial or user-data read confinement by setting the corresponding
 value to `false` explicitly.
@@ -1554,23 +1554,40 @@ disable Entra instance discovery or infer sovereign audiences. Use
 development or production credential set.
 
 When `command_env` is omitted, `sandbox: "auto"` or `"require"` selects the
-minimal environment automatically; that remains true if `auto` visibly
-degrades on a host, so degradation does not re-expose the parent environment.
-With `sandbox: "off"`, omission inherits the full environment, which may
-include unrelated secrets from your shell. Setting
-`permissions.command_env: "minimal"` makes the allowlist explicit and also
-applies it when the sandbox is off.
+**filtered** environment; that remains true if `auto` visibly degrades on a
+host, so degradation does not re-expose the whole parent environment. With
+`sandbox: "off"`, omission inherits the full environment, which may include
+unrelated secrets from your shell.
 
-`permissions.command_env: "filtered"` is a middle setting and is never chosen
-automatically. It passes the parent environment without variables whose name
-contains `KEY`, `TOKEN`, `SECRET`, `PASSWORD`, `PASSWD`, `PASSPHRASE`,
-`CREDENTIAL`, `PRIVATE`, `COOKIE`, `AUTH` or `SIGNATURE` or ends in `_PAT` or
-`_PWD`, and without any variable whose value is a URL carrying a password. It
-is a filter by name and shape, so it is not a boundary: a secret under an
-unremarkable name passes. `SSH_AUTH_SOCK` passes by design, which lets a
-command have the SSH agent sign with the keys it holds. A project file can
-raise `full` to `filtered` and cannot lower `minimal`, or the unset default,
-to it.
+Before this default the omitted setting meant `minimal`. The change was made
+on 2026-12-17 because the allowlist also dropped proxies, cloud profiles,
+virtualenvs and the SSH agent, and commands that work in a terminal failed
+under the agent. It is a deliberate weakening and these are its terms:
+
+- **What is removed.** A variable whose name contains `KEY`, `TOKEN`, `SECRET`, `PASSWORD`, `PASSWD`, `PASSPHRASE`,
+  `CREDENTIAL`, `PRIVATE`, `COOKIE`, `AUTH`, `SIGNATURE`,
+  `BEARER`, `JWT`, `WEBHOOK` or `DSN`,
+  or ends in `_PAT`, `_PWD`, `_PASS` or `_PW`, in any letter case; and any
+  variable whose value is a URL carrying a password.
+- **What is removed whatever it is called.** Every credential the loaded
+  configuration uses: the variable named by a provider's `api_key_env` and
+  the implicit one for its type, and any variable whose value appears in a
+  provider key, a provider header, or an MCP server's `env` or `headers`.
+  So the model provider's own key does not reach a command even when it is
+  kept in a variable with an unremarkable name.
+- **It is a filter, not a boundary.** A secret under an unremarkable name
+  that the configuration does not use passes. In `autopilot`, a command the
+  analyzer could not read can see it, and with command networking on can
+  send it somewhere. `minimal` is the setting that closes this.
+- **`SSH_AUTH_SOCK` passes by design.** A command can have the SSH agent sign
+  with the keys it holds. `permissions.publication` still gates `git push`
+  and its relatives when the analyzer can read them.
+- **Containment.** `hardened` keeps `minimal`. A project file can raise
+  `full` or the default to `filtered`, and cannot lower `minimal` to it or
+  the default to `full`.
+
+Setting `permissions.command_env: "minimal"` restores the allowlist and also
+applies it when the sandbox is off.
 
 The allowlist is exactly `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`,
 `TMPDIR`, `TEMP`, `TMP`, `TERM`, `LANG`, `LC_ALL`, `LC_CTYPE`, `COLUMNS`,

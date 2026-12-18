@@ -53,7 +53,10 @@ type RunCommandTool struct {
 	// FilteredEnv passes the parent environment without the variables that
 	// look like they hold a secret. MinimalEnv wins when both are set.
 	FilteredEnv bool
-	Backend     sandbox.Backend
+	// Secrets are the credentials the configuration itself uses, which the
+	// filtered environment drops whatever their variables are called.
+	Secrets KnownSecrets
+	Backend sandbox.Backend
 	// EgressScoped requests brokered per-host egress instead of the
 	// all-or-nothing AllowNetwork switch. It is honored only where the sandbox
 	// backend can deny direct remote traffic while leaving loopback reachable;
@@ -482,7 +485,7 @@ func (t RunCommandTool) commandEnv(broker *egress.Broker, extra ...string) []str
 	case t.MinimalEnv:
 		env = minimalEnv()
 	case t.FilteredEnv:
-		env = filteredEnv()
+		env = filteredEnv(t.Secrets)
 	default:
 		env = os.Environ()
 	}

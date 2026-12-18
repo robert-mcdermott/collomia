@@ -444,8 +444,9 @@ const configReferenceJSONC = `
     // later build outside the sandbox would use; false closes that at the
     // cost of naming each cache you need in sandbox_writable_roots.
     "sandbox_tool_caches": false,
-    // full | filtered | minimal. Sandboxed commands default to minimal when
-    // omitted. filtered passes the parent environment without the variables
+    // full | filtered | minimal. Sandboxed commands default to filtered when
+    // omitted; this reference shows the stricter allowlist. filtered passes
+    // the parent environment without the variables
     // that look like they hold a secret (names containing KEY, TOKEN, SECRET,
     // PASSWORD, CREDENTIAL, AUTH and similar, and URLs with a password in
     // them), so proxies, cloud profiles, SSH_AUTH_SOCK and virtualenvs keep

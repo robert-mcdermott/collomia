@@ -331,8 +331,9 @@ are in [docs/AUTONOMY_PLAN.md](docs/AUTONOMY_PLAN.md).
   `wave42-permissions`: commands that only read run without a prompt in
   every mode (`permissions.read_only_commands`), one answer approves a whole
   MCP server for the session, the approval dialog can deny with guidance or
-  run an edited command, and `command_env` has an opt-in `filtered` value.
-  One decision is open: whether `filtered` becomes the sandbox default.
+  run an edited command, and sandboxed commands get the parent environment
+  without what looks like a secret (`command_env: "filtered"`, the new
+  default under a sandbox; `minimal` restores the allowlist).
 - Waves C (Work as a general-purpose agent), D (speed), E (long tasks) and F
   (measure, then delete) are not started. C needs a decision recorded in the
   plan.

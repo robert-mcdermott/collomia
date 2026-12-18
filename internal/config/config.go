@@ -346,8 +346,8 @@ type Permissions struct {
 	// CommandEnv controls the environment passed to agent commands: "full"
 	// (inherit everything, the default without a sandbox), "filtered"
 	// (inherit everything except variables that look like they hold a
-	// secret), or "minimal" (PATH, HOME, and other basics only, the default
-	// with a sandbox). "filtered" is a filter by name and shape and not a
+	// secret, the default with a sandbox), or "minimal" (PATH, HOME, and
+	// other basics only). "filtered" is a filter by name and shape and not a
 	// boundary; "minimal" is.
 	CommandEnv string `json:"command_env,omitempty"`
 	// ReviewerCommand, when set, runs before any non-read action is
@@ -802,7 +802,7 @@ var presets = map[string]preset{
 		SandboxToolCaches:                true,
 		Network:                          "open",
 		Commands:                         "open",
-		CommandEnv:                       "minimal",
+		CommandEnv:                       "filtered",
 		ProtectCredentials:               ProtectCredentialsPrompt,
 		Publication:                      PublicationPrompt,
 		UnanalyzedCommands:               UnanalyzedSandbox,
@@ -903,9 +903,9 @@ func (c ClampedField) String() string {
 // reach. Autonomy mode, rules, and denied commands have their own rules.
 var containmentRank = map[string]map[string]int{
 	"sandbox": {"off": 0, "auto": 1, "require": 2},
-	// Unset ranks above filtered: under a sandbox it means minimal, so a
-	// project file naming filtered would be loosening it.
-	"command_env":         {"full": 0, "filtered": 1, "": 2, "minimal": 3},
+	// Unset ranks with filtered: under a sandbox that is what it means, and
+	// without one it means full, which filtered only tightens.
+	"command_env":         {"full": 0, "filtered": 1, "": 1, "minimal": 2},
 	"network":             {"open": 0, "scoped": 1},
 	"commands":            {"open": 0, "allowlist": 1},
 	"sandbox_egress":      {"": 0, SandboxEgressOff: 0, SandboxEgressScoped: 1},

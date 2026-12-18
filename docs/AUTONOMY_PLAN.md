@@ -534,10 +534,18 @@ type to the model as the tool result. `E` edits a proposed command and runs
 the edited one; it is checked again, records no lasting grant, and the model
 is told what ran.
 
-**A middle `command_env`.** `filtered` passes the parent environment without
-variables that look like they hold a secret. It is opt-in. Whether it should
-become the default under a sandbox is the one decision left in this wave,
-because it is a filter by name and `SSH_AUTH_SOCK` passes through it.
+**A fuller command environment, now the default.** `command_env: "filtered"`
+passes the parent environment without variables that look like they hold a
+secret, and replaces `minimal` as the default under a sandbox. You chose this
+on 2026-12-17 ("Make it default") after I recommended keeping it opt-in.
+
+- It is a filter by name, so a secret under an unremarkable name passes, and
+  `SSH_AUTH_SOCK` passes by design.
+- Because it became the default I added one thing the opt-in version lacked:
+  every credential Collomia's own configuration uses is dropped whatever its
+  variable is called, matched by the name in `api_key_env` and by value for
+  provider keys, provider headers and MCP `env` and `headers`.
+- `hardened` keeps `minimal`, and `"command_env": "minimal"` restores it.
 
 **Careful scopes: already there.** A `prompt` rule by path, host, command or
 MCP server is read before the mode and every grant, so it asks in `autopilot`

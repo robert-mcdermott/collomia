@@ -138,7 +138,7 @@ func (m Model) securityContent(width int) string {
 		b.WriteString(m.styles.warning.Render(fitLine("  ⚠ commands are running with less containment than requested; run collo doctor", max(1, width))) + "\n")
 	}
 	b.WriteString(kv("egress", egressSummary(permissions)) + "\n")
-	b.WriteString(kv("command env", orDefault(permissions.CommandEnv, "minimal when sandboxed")) + "\n")
+	b.WriteString(kv("command env", orDefault(permissions.CommandEnv, "filtered when sandboxed")) + "\n")
 	b.WriteString(kv("outside reads", fmt.Sprintf("%t (built-in file tools)", permissions.AllowOutsideWorkspace)) + "\n")
 
 	// The record of what was decided belongs beside the settings that decided
