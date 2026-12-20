@@ -35,10 +35,15 @@ boundaries, and non-goals. These waves do not reopen completed milestones.
     folder holding a store.
   - Work no longer offers the Git wrappers, language-server tools,
     `detect_verification` or `search_symbols`.
+  - Second slice: an outside write asks in every mode and the dialog can
+    allow its folder for the session (file tools and sandbox); a scratch
+    directory per session under `~/.collomia/scratch/`; `collo work`.
   - Checked by unit tests and two live runs with `deepseek-v4.1-flash:cloud`
     in a folder with no Git repository. Not user tested.
-  - Next in the wave: start anywhere with a session scratch directory,
-    per-folder write grants, then long-running commands. Read-only delegates
+  - Open question for the user: in `workspace` mode a command that is not
+    read-only still asks, which is what stands between Work and the wave's
+    gate of one prompt per task.
+  - Next in the wave: the context block, then long-running commands. Read-only delegates
     that run commands touch delegation, so read the orchestration strategy
     first.
 - **Release (2026-12-18): v0.7.0 published.** The tag workflow passed, the

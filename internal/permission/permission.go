@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"slices"
@@ -60,6 +62,11 @@ const (
 	CapabilityExecutable = "executable"
 	CapabilityNetwork    = "network"
 	CapabilityServer     = "server"
+	// CapabilityFolder is a folder outside the workspace that a write
+	// reaches. A grant lets the session write beneath it, as it writes the
+	// workspace, and is offered only where reads may already leave the
+	// workspace.
+	CapabilityFolder = "folder"
 	// CapabilityCredential is the credential store an action reaches. It is
 	// grantable only under protect_credentials=prompt, and a grant covers the
 	// exact target shown and nothing else — never the tool, never the
@@ -178,6 +185,13 @@ type Manager struct {
 	// covers every tool the server offers, which is what "always" per tool
 	// could not say: one server asked seventeen times across nine tools.
 	allowedServers map[string]bool
+	// allowedFolders holds folders outside the workspace approved for
+	// writing this session, by resolved path. A grant covers the folder and
+	// everything beneath it.
+	allowedFolders map[string]bool
+	// onFolderGrant is told about each newly allowed folder, so the file
+	// tools and the command sandbox can admit it too.
+	onFolderGrant func(string)
 
 	profileDenied         map[string]bool
 	profileDeniedCommands []*regexp.Regexp
@@ -237,6 +251,7 @@ func New(cfg appconfig.Permissions, approver Approver) *Manager {
 		publication:     publication,
 		unanalyzed:      unanalyzed,
 		readOnly:        readOnly,
+		allowedFolders:  map[string]bool{},
 		allowedCommands: map[string]bool{}, allowedHosts: map[string]bool{}, allowedCredentials: map[string]bool{},
 		allowedPublications: map[string]bool{}, allowedServers: map[string]bool{},
 		profileDenied: map[string]bool{}, allowOutside: cfg.AllowOutsideWorkspace,
@@ -281,6 +296,79 @@ func (m *Manager) OutsideReads() bool {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return m.outsideReads
+}
+
+// GrantFolder lets this session write beneath a folder outside the
+// workspace without asking, as it writes the workspace. The application uses
+// it for the session's scratch directory; the approval dialog reaches the
+// same state through the folder capability.
+func (m *Manager) GrantFolder(dir string) {
+	dir = filepath.Clean(strings.TrimSpace(dir))
+	if dir == "" || dir == "." {
+		return
+	}
+	m.mu.Lock()
+	m.allowedFolders[dir] = true
+	m.mu.Unlock()
+}
+
+// OnFolderGrant registers the function told about each folder the user
+// allows in the approval dialog.
+func (m *Manager) OnFolderGrant(hook func(dir string)) {
+	m.mu.Lock()
+	m.onFolderGrant = hook
+	m.mu.Unlock()
+}
+
+// GrantedFolders lists the folders outside the workspace this session may
+// write, sorted.
+func (m *Manager) GrantedFolders() []string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	folders := make([]string, 0, len(m.allowedFolders))
+	for folder := range m.allowedFolders {
+		folders = append(folders, folder)
+	}
+	sort.Strings(folders)
+	return folders
+}
+
+// writeFolders names the folders an outside write reaches: the directory of
+// each path it declares.
+func writeFolders(action tools.Action) []string {
+	if !action.Outside || action.Risk != tools.RiskWrite {
+		return nil
+	}
+	var folders []string
+	seen := map[string]bool{}
+	for _, path := range action.Paths {
+		folder := filepath.Dir(filepath.Clean(path))
+		if !seen[folder] {
+			seen[folder] = true
+			folders = append(folders, folder)
+		}
+	}
+	return folders
+}
+
+// grantableFolder reports whether a folder may be allowed for a session.
+//
+// A grant covers everything beneath the folder, so one that holds a
+// credential store, the home directory itself, or a filesystem root is
+// refused: "allow ~/Documents/reports" is a decision a person can make at a
+// glance, and "allow ~" would hand over shell startup files and every key
+// directory in one keypress. A write there can still be approved once.
+func grantableFolder(folder string) bool {
+	if folder == "" || folder == "." || filepath.Dir(folder) == folder {
+		return false
+	}
+	if secrets.Encloses(folder) != "" {
+		return false
+	}
+	if home, err := os.UserHomeDir(); err == nil && home != "" && filepath.Clean(home) == folder {
+		return false
+	}
+	return true
 }
 
 func (m *Manager) Mode() string { m.mu.RLock(); defer m.mu.RUnlock(); return m.mode }
@@ -396,6 +484,14 @@ func (m *Manager) decideBase(tool string, action tools.Action) (Grant, string, s
 	m.mu.RUnlock()
 	credentials := credentialTargets(action, protectCredentials)
 	publications := publicationTargets(action, publicationSetting)
+	// A folder allowed for the session is an extension of the workspace:
+	// from here on the action is decided as one inside it, so the autonomy
+	// mode, rules and credential protection all apply as they would there.
+	grantedFolder := false
+	if action.Outside && (action.Risk == tools.RiskWrite || action.Risk == tools.RiskRead) && scopes.coversFolders(action.Paths) {
+		action.Outside = false
+		grantedFolder = true
+	}
 
 	if denied || profileDenied {
 		return Grant{Source: "denied-tool"}, "deny", ""
@@ -548,6 +644,9 @@ func (m *Manager) decideBase(tool string, action tools.Action) (Grant, string, s
 		}
 	}
 	if mode == "workspace" && !action.Outside && action.Risk == tools.RiskWrite {
+		if grantedFolder {
+			return Grant{Source: "session-scope", Rule: "folder allowed for writing this session"}, "allow", ""
+		}
 		return Grant{Source: "mode"}, "allow", ""
 	}
 	return Grant{Source: "interactive"}, "prompt", ""
@@ -638,6 +737,29 @@ type scopeGrants struct {
 	credentials  map[string]bool
 	publications map[string]bool
 	servers      map[string]bool
+	folders      []string
+}
+
+// coversFolders reports whether every path lies in a folder granted for
+// writing this session.
+func (g scopeGrants) coversFolders(paths []string) bool {
+	if len(paths) == 0 || len(g.folders) == 0 {
+		return false
+	}
+	for _, path := range paths {
+		covered := false
+		for _, folder := range g.folders {
+			rel, err := filepath.Rel(folder, filepath.Clean(path))
+			if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel) {
+				covered = true
+				break
+			}
+		}
+		if !covered {
+			return false
+		}
+	}
+	return true
 }
 
 func (m *Manager) scopeSnapshotLocked() scopeGrants {
@@ -650,6 +772,9 @@ func (m *Manager) scopeSnapshotLocked() scopeGrants {
 	}
 	for server := range m.allowedServers {
 		snapshot.servers[server] = true
+	}
+	for folder := range m.allowedFolders {
+		snapshot.folders = append(snapshot.folders, folder)
 	}
 	for name := range m.allowedCommands {
 		snapshot.commands[name] = true
@@ -846,6 +971,7 @@ func (m *Manager) Capabilities(action tools.Action) []Capability {
 	scopes := m.scopeSnapshotLocked()
 	protectCredentials := m.protectCredentials
 	publicationSetting := m.publication
+	outsideReads := m.outsideReads
 	m.mu.RUnlock()
 	credentials := credentialTargets(action, protectCredentials)
 	publications := publicationTargets(action, publicationSetting)
@@ -907,6 +1033,19 @@ func (m *Manager) Capabilities(action tools.Action) []Capability {
 		}
 		capability.Granted = capability.Grantable && scopes.coversNetwork(action)
 		out = append(out, capability)
+	}
+	if folders := writeFolders(action); len(folders) > 0 && outsideReads {
+		// Offered only where the session already reads outside its
+		// workspace. Elsewhere an outside write keeps the one-time prompt it
+		// has always had.
+		grantable := !oneTime
+		for _, folder := range folders {
+			grantable = grantable && grantableFolder(folder)
+		}
+		out = append(out, Capability{
+			Kind: CapabilityFolder, Values: folders,
+			Grantable: grantable, Granted: scopes.coversFolders(action.Paths),
+		})
 	}
 	if action.Server != "" {
 		// Grantable for the session: the grant covers every tool this server
@@ -970,10 +1109,39 @@ func (m *Manager) applyGrants(action tools.Action, kinds []string) {
 	if len(kinds) == 0 {
 		return
 	}
+	var newFolders []string
+	var folderHook func(string)
+	defer func() {
+		// Outside the lock: the hook reaches into the file tools.
+		if folderHook != nil {
+			for _, folder := range newFolders {
+				folderHook(folder)
+			}
+		}
+	}()
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	folderHook = m.onFolderGrant
 	for _, kind := range kinds {
 		switch kind {
+		case CapabilityFolder:
+			if !m.outsideReads || oneTimeOnly(action, credentialTargets(action, m.protectCredentials), publicationTargets(action, m.publication)) {
+				continue
+			}
+			folders := writeFolders(action)
+			grantable := len(folders) > 0
+			for _, folder := range folders {
+				grantable = grantable && grantableFolder(folder)
+			}
+			if !grantable {
+				continue
+			}
+			for _, folder := range folders {
+				if !m.allowedFolders[folder] {
+					m.allowedFolders[folder] = true
+					newFolders = append(newFolders, folder)
+				}
+			}
 		case CapabilityExecutable:
 			if action.Uninspectable || len(action.ConfirmReasons) > 0 {
 				continue

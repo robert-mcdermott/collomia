@@ -162,9 +162,9 @@ to its folder, as Developer always is.
 This widens what a model can read without a person seeing a prompt, so the
 terms are stated exactly:
 
-- **Reads only.** Writes resolve through a separate strict path and cannot
-  leave the workspace under this setting. The sandbox's write confinement is
-  unchanged.
+- **Reading without asking is all it grants.** A write outside the workspace
+  is asked about in every autonomy mode, including `autopilot`. See
+  [Where Work writes](#where-work-writes).
 - **Credential stores are ruled on first.** A path the credential list
   recognizes gets the `protect_credentials` answer before this setting is
   consulted, for file tools and commands alike.
@@ -191,6 +191,39 @@ names, so a secret in an ordinary file is read as an ordinary file; a symlink
 is followed; and what Work reads enters the model's context and is sent to
 the provider, as everything a session reads is. Every outside read is in the
 audit ledger with the source `outside-read`.
+
+### Where Work writes
+
+Under `work_reach: "anywhere"` a Work session can write in three places.
+
+- **The workspace**, as every session can.
+- **Its scratch directory**, `~/.collomia/scratch/<session>`, created with
+  mode 0700. It is granted at startup, so the file tools and sandboxed
+  commands write it without a prompt.
+- **A folder the user allows for the session.** A file tool given a path
+  outside the workspace resolves it and marks the action as outside, and the
+  permission layer asks. This is the division `allow_outside_workspace` has
+  always used: the path guard resolves, the permission layer decides. The
+  approval dialog offers the file's folder as a session grant.
+
+What a folder grant does, exactly:
+
+- It covers the folder and everything beneath it, by resolved path. A symlink
+  inside the folder that leads out of it is not followed into a write.
+- From then on a write there is decided as a workspace write: allowed by
+  `workspace` and `autopilot`, asked about by `ask`. Rules and credential
+  protection apply as they do in the workspace.
+- The folder is added to the command sandbox's writable roots for the rest
+  of the session.
+- It is never offered for the home directory itself, a filesystem root, or a
+  folder that holds a credential store. Those writes get a one-time prompt.
+- It is not offered at all without reach, so Developer and a session using
+  `allow_outside_workspace` keep the prompt they have always had.
+- It ends with the process. Nothing is written to configuration.
+
+Its limits: a grant is as wide as the folder, so allowing `~/Documents`
+allows every file in it; and an allowed folder is writable by any sandboxed
+command the session later runs, not only by the write that was approved.
 
 It is withheld entirely while any rule, or any delegated agent's restriction,
 asks or denies by `path`. Path rules match the paths a file tool declares and

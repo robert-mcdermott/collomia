@@ -81,7 +81,7 @@ func TestWorkPromptMentionsReachOnlyWhenItApplies(t *testing.T) {
 	}
 	permissions.SetOutsideReads(true)
 	prompt := work.systemPrompt(false)
-	if !strings.Contains(prompt, claim) || !strings.Contains(prompt, "credential store") || !strings.Contains(prompt, "Write only inside the workspace") {
+	if !strings.Contains(prompt, claim) || !strings.Contains(prompt, "credential store") || !strings.Contains(prompt, "can allow the folder for the session") {
 		t.Fatalf("the Work prompt does not describe reach and its limits:\n%s", prompt)
 	}
 	if len(prompt) > 4096 {
@@ -91,5 +91,32 @@ func TestWorkPromptMentionsReachOnlyWhenItApplies(t *testing.T) {
 	developerPermissions.SetOutsideReads(true)
 	if strings.Contains(developer.systemPrompt(false), claim) {
 		t.Fatal("the Developer prompt claims reach")
+	}
+}
+
+// A session with a scratch directory of its own is told to use it, in Work
+// only; everywhere else throwaway files stay in the workspace's own folder.
+func TestWorkPromptNamesTheSessionScratchDirectory(t *testing.T) {
+	work, _ := workProfileAgent(t, taskmode.Work)
+	if !strings.Contains(work.systemPrompt(false), ".collomia-tmp/ in the workspace") {
+		t.Fatal("without a scratch directory the prompt should name the workspace's own")
+	}
+	work.SetScratchDir("/home/dev/.collomia/scratch/abc")
+	prompt := work.systemPrompt(false)
+	if !strings.Contains(prompt, "scratch files in /home/dev/.collomia/scratch/abc") || strings.Contains(prompt, ".collomia-tmp/ in the workspace") {
+		t.Fatalf("the Work prompt does not name the session scratch directory:\n%s", prompt)
+	}
+	developer, _ := workProfileAgent(t, taskmode.Developer)
+	developer.SetScratchDir("/home/dev/.collomia/scratch/abc")
+	if strings.Contains(developer.systemPrompt(false), "/home/dev/.collomia/scratch/abc") {
+		t.Fatal("Developer was pointed at a scratch directory outside the workspace")
+	}
+	ledger := newTurnLedger("/home/dev/work", taskmode.Work)
+	ledger.scratchDir = "/home/dev/.collomia/scratch/abc"
+	if !ledger.scratch("/home/dev/.collomia/scratch/abc/helper.py") || !ledger.scratch("/home/dev/work/.collomia-tmp/x.py") {
+		t.Fatal("a file in either scratch location should not count as a change the user asked for")
+	}
+	if ledger.scratch("/home/dev/.collomia/scratch/abcd/helper.py") || ledger.scratch("/home/dev/work/report.md") {
+		t.Fatal("a file outside the scratch locations was treated as scratch")
 	}
 }

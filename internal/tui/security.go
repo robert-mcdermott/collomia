@@ -162,6 +162,13 @@ func (m Model) securityContent(width int) string {
 	b.WriteString(group("This session"))
 	commands, hosts, credentials, publications, servers := m.runtime.Permissions.SessionGrants()
 	b.WriteString(kv("grants", describeGrants(commands, hosts, credentials, publications, servers)) + "\n")
+	if folders := m.runtime.Permissions.GrantedFolders(); len(folders) > 0 {
+		// Each on its own row: a path is long, and which folders the session
+		// may write is the grant most worth being able to read at a glance.
+		for _, folder := range folders {
+			b.WriteString(kv("may write", folder) + "\n")
+		}
+	}
 	if len(commands) > 0 || len(hosts) > 0 || len(credentials) > 0 || len(publications) > 0 {
 		b.WriteString(m.styles.muted.Render("  grants last until this process exits; persistent policy belongs in configuration") + "\n")
 	}

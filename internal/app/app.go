@@ -32,14 +32,18 @@ import (
 	"github.com/robert-mcdermott/collomia/internal/skills"
 	"github.com/robert-mcdermott/collomia/internal/taskmode"
 	"github.com/robert-mcdermott/collomia/internal/tools"
+	"github.com/robert-mcdermott/collomia/internal/userconfig"
 )
 
 type Runtime struct {
-	Workspace   string
-	TaskMode    taskmode.Mode
-	Config      appconfig.Config
-	Agent       *agent.Agent
-	Registry    *tools.Registry
+	Workspace string
+	TaskMode  taskmode.Mode
+	Config    appconfig.Config
+	Agent     *agent.Agent
+	Registry  *tools.Registry
+	// scratch is this session's scratch directory outside the workspace,
+	// created the first time the Work profile can use one.
+	scratch     string
 	Permissions *permission.Manager
 	Skills      skills.Catalog
 	MCP         *mcpclient.Manager
@@ -2055,6 +2059,10 @@ func (r *Runtime) Close() {
 	if r.Session != nil {
 		r.Session.Close()
 	}
+	if r.scratch != "" {
+		// Removes the directory only when nothing was put in it.
+		_ = os.Remove(r.scratch)
+	}
 	logging.Close(r.Logger)
 }
 func (r *Runtime) Select(providerName, model string) error {
@@ -2158,7 +2166,55 @@ func (r *Runtime) applyReach() {
 	}
 	if r.Permissions != nil {
 		r.Permissions.SetOutsideReads(on)
+		if r.Registry != nil {
+			guard := r.Registry.Guard()
+			// A folder the user allows in the approval dialog becomes
+			// writable by the file tools and the command sandbox as well.
+			r.Permissions.OnFolderGrant(func(dir string) { guard.AddWriteRoot(dir) })
+		}
 	}
+	if r.Agent == nil {
+		return
+	}
+	if !on {
+		r.Agent.SetScratchDir("")
+		return
+	}
+	r.Agent.SetScratchDir(r.ensureScratch())
+}
+
+// ensureScratch creates this session's scratch directory under the user's
+// Collomia root and makes it writable by the tools. It returns "" when the
+// directory cannot be made, and the workspace's .collomia-tmp/ is used.
+//
+// Work can be started in any folder, including the home directory, and a
+// helper script written beside someone's documents is litter they did not
+// ask for.
+func (r *Runtime) ensureScratch() string {
+	if r.scratch != "" {
+		return r.scratch
+	}
+	if r.Registry == nil || r.Permissions == nil {
+		return ""
+	}
+	name := time.Now().UTC().Format("20060102-150405")
+	if r.Session != nil && r.Session.Meta.ID != "" {
+		name = r.Session.Meta.ID
+	}
+	dir, err := userconfig.Path("scratch", name)
+	if err != nil {
+		return ""
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return ""
+	}
+	resolved := r.Registry.Guard().AddWriteRoot(dir)
+	if resolved == "" {
+		return ""
+	}
+	r.Permissions.GrantFolder(resolved)
+	r.scratch = resolved
+	return resolved
 }
 
 // SelectAgent applies a named primary profile without resetting conversation

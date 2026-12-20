@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/robert-mcdermott/collomia/internal/diffmodel"
 )
 
 func TestPathGuardContainsWorkspaceAndSymlinks(t *testing.T) {
@@ -212,7 +214,7 @@ func TestEditFileRequiresUniqueMatch(t *testing.T) {
 	}
 }
 
-func TestReadAnywhereResolvesReadsAndNeverWrites(t *testing.T) {
+func TestReachResolvesOutsidePathsAndMarksThemOutside(t *testing.T) {
 	workspace, outside := t.TempDir(), t.TempDir()
 	notes := filepath.Join(outside, "notes.txt")
 	if err := os.WriteFile(notes, []byte("needle here\n"), 0o600); err != nil {
@@ -225,22 +227,80 @@ func TestReadAnywhereResolvesReadsAndNeverWrites(t *testing.T) {
 	if _, _, err := guard.ResolveRead(notes); err == nil {
 		t.Fatal("an outside read resolved before reach was turned on")
 	}
+	if _, _, err := guard.ResolveWrite(notes); err == nil {
+		t.Fatal("an outside write resolved before reach was turned on")
+	}
 	guard.SetReadAnywhere(true)
-	resolved, isOutside, err := guard.ResolveRead(notes)
-	if err != nil || !isOutside {
-		t.Fatalf("outside read: %q outside=%v err=%v", resolved, isOutside, err)
+	for name, resolve := range map[string]func(string) (string, bool, error){"read": guard.ResolveRead, "write": guard.ResolveWrite} {
+		resolved, isOutside, err := resolve(notes)
+		if err != nil || !isOutside {
+			// Marked outside is what makes the permission layer ask.
+			t.Fatalf("outside %s: %q outside=%v err=%v", name, resolved, isOutside, err)
+		}
 	}
 	if _, _, err := guard.Resolve(notes); err == nil {
-		t.Fatal("the strict path, which every write uses, resolved an outside file")
-	}
-	if _, _, err := guard.MutationTarget(notes); err == nil {
-		t.Fatal("an outside mutation target was opened under the read allowance")
+		t.Fatal("the strict path, which the repository tools use, resolved an outside file")
 	}
 	// A tool that copied the guard before the profile changed still sees it.
 	copied := *guard
 	guard.SetReadAnywhere(false)
 	if _, _, err := copied.ResolveRead(notes); err == nil {
 		t.Fatal("a copy of the guard kept reading outside after reach was turned off")
+	}
+	if _, _, err := copied.MutationTarget(notes); err == nil {
+		t.Fatal("a copy of the guard kept writing outside after reach was turned off")
+	}
+}
+
+func TestWriteRootAdmitsAFolderAndNothingBesideIt(t *testing.T) {
+	workspace, allowed, other := t.TempDir(), t.TempDir(), t.TempDir()
+	guard, err := NewPathGuard(workspace, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := guard.AddWriteRoot(allowed)
+	if root == "" || len(guard.WriteRoots()) != 1 {
+		t.Fatalf("write root not recorded: %q %v", root, guard.WriteRoots())
+	}
+	if guard.AddWriteRoot(filepath.Join(allowed, "missing")) != "" {
+		t.Fatal("a folder that does not exist was recorded")
+	}
+	inside := filepath.Join(allowed, "sub", "report.md")
+	if err := os.MkdirAll(filepath.Dir(inside), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, resolve := range map[string]func(string) (string, bool, error){"read": guard.ResolveRead, "write": guard.ResolveWrite} {
+		if _, isOutside, err := resolve(inside); err != nil || !isOutside {
+			t.Fatalf("%s beneath the write root: outside=%v err=%v", name, isOutside, err)
+		}
+		if _, _, err := resolve(filepath.Join(other, "x.txt")); err == nil {
+			t.Fatalf("%s beside the write root resolved", name)
+		}
+	}
+	args, _ := json.Marshal(map[string]any{"path": inside, "content": "ok\n"})
+	if _, err := (WriteFileTool{Guard: guard, Tracker: diffmodel.NewTracker(workspace)}).Execute(context.Background(), args); err != nil {
+		t.Fatalf("write beneath the write root: %v", err)
+	}
+	if data, _ := os.ReadFile(inside); string(data) != "ok\n" {
+		t.Fatalf("file not written: %q", data)
+	}
+	// A link planted inside the allowed folder does not widen it.
+	if runtime.GOOS != "windows" {
+		link := filepath.Join(allowed, "escape")
+		if err := os.Symlink(other, link); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := guard.ResolveWrite(filepath.Join(link, "x.txt")); err == nil {
+			t.Fatal("a symlink inside the write root led a write out of it")
+		}
+	}
+	command := RunCommandTool{Workspace: workspace, Guard: guard}
+	found := false
+	for _, writable := range command.resolvedWritableRoots() {
+		found = found || writable == root
+	}
+	if !found {
+		t.Fatalf("the command sandbox does not admit the write root: %v", command.resolvedWritableRoots())
 	}
 }
 

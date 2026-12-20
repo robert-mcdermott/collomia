@@ -74,10 +74,13 @@ func (a *Agent) lean() bool { return a.CompletionPolicy() != completionpolicy.St
 // observation half of the strict controller without the enforcement half.
 type turnLedger struct {
 	workspace string
-	mode      taskmode.Mode
-	seq       int
-	changed   map[string]struct{}
-	order     []string
+	// scratchDir is the session's scratch directory outside the workspace,
+	// when it has one.
+	scratchDir string
+	mode       taskmode.Mode
+	seq        int
+	changed    map[string]struct{}
+	order      []string
 	// Sequence numbers place events relative to the last tracked write, which
 	// is what "checked since the last change" means.
 	lastWrite   int
@@ -227,6 +230,11 @@ func checkWithin(command, workspace string) string {
 // scratch reports whether a path is inside the workspace's throwaway
 // directory.
 func (l *turnLedger) scratch(path string) bool {
+	if l.scratchDir != "" {
+		if rel, err := filepath.Rel(l.scratchDir, path); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel) {
+			return true
+		}
+	}
 	rel, err := filepath.Rel(l.workspace, path)
 	if err != nil {
 		return false

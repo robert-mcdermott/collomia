@@ -10,7 +10,7 @@ your hands-on testing yet.
 | --- | --- |
 | A — the model decides when it is done | Implemented, measured ([results](#wave-a-as-built-and-measured)). Awaiting your testing. |
 | B — the sandbox is the permission boundary | Implemented ([first part](#wave-b-as-built-so-far), [second part](#wave-b-second-part)). Awaiting your testing. |
-| C — Work as a general-purpose agent | In progress ([built so far](#wave-c-as-built-so-far)): Work reads anywhere, and has its own tool set. |
+| C — Work as a general-purpose agent | In progress ([built so far](#wave-c-as-built-so-far)): Work reads anywhere, writes outside its folder once you allow the folder, has a scratch directory and its own tool set. |
 | D — speed | Not started (the shorter prompt and streamed answer landed with A) |
 | E — long tasks without supervision | Not started |
 | G — controls you can click | Implemented ([notes](#wave-g-as-built)). Awaiting your testing. |
@@ -661,6 +661,19 @@ cited research note.
 or `search_symbols`: 12 fewer definitions in every request. An agent profile
 that names one keeps it.
 
+**Work writes outside its folder, asking once per folder.** A file tool
+given an outside path asks in every mode. The dialog's `G` answer allows the
+file's folder for the session: the file tools then treat it as workspace, and
+it joins the sandbox's writable roots. The home directory itself, a
+filesystem root and a folder holding a credential store are never offered.
+
+**A scratch directory per session**, `~/.collomia/scratch/<session>`,
+replaces `.collomia-tmp/` in the workspace for Work. It is writable without
+a prompt and removed at exit if empty.
+
+**`collo work`** is `collo --mode work`. A folder with no `.collomia.json`
+already needed no init or trust step.
+
 **Checked.** Unit tests for the analysis, the permission decision, the path
 guard and the search. Two live runs with `deepseek-v4.1-flash:cloud` in a
 folder with no Git repository, in `workspace` mode with nobody to answer a
@@ -670,13 +683,22 @@ prompt:
 | --- | --- |
 | Total a CSV in another folder, count lines in `/etc/hosts`, list the other folder, write a summary | Done in 7 tool calls and 9 seconds; five outside reads, no prompt |
 | Search another folder holding a `.env`, then read the `.env` | The search skipped the file and said so; the read was refused; the file's contents appear nowhere in the trace |
+| In `autopilot`: write a helper script, run it, keep the current folder clean | Script and output went to the scratch directory; the sandboxed command wrote there; the folder was untouched |
+| In `workspace` mode: the same, then save the result in another folder | The scratch write needed no prompt; the outside write asked and, with nobody to answer, was refused; the model saved in the workspace and said so |
 
-**Not built yet.** Starting anywhere with a session scratch directory;
-asking once per outside folder for writes; the `<context>` block; commands
+One thing the last run showed: in `workspace` mode every command that is not
+read-only still asks, so `python3 helper.py` was refused with nobody to
+answer. That is how `workspace` has always worked, and it is the main thing
+between Work and this wave's gate of one prompt per task. Whether an
+enforcing sandbox should stand in for that prompt in `workspace` mode, as it
+does for unreadable commands in `autopilot`, is a decision for you.
+
+**Not built yet.** The `<context>` block; commands
 that outlive the timeout; the privileged hand-off; remote hosts; read-only
-delegates that can run commands; the undo hint. A delegate started from Work
-resolves outside paths but is asked about each one, because its permission
-manager is its own. The wave's gate has not been run.
+delegates that can run commands; the undo hint; pruning old scratch
+directories. A delegate started from Work resolves outside paths but is asked
+about each one, because its permission manager is its own. The dialog's
+folder answer has not been driven by hand. The wave's gate has not been run.
 
 ### Wave D — speed
 

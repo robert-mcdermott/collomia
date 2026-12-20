@@ -96,14 +96,17 @@ type Agent struct {
 	profileName            string
 	profileInstructions    string
 	taskMode               taskmode.Mode
-	planMode               bool
-	subagent               bool
-	onMessage              func(provider.Message)
-	onCompaction           func(summary provider.Message, replaced int)
-	pinnedContext          func() string
-	onUserPrompt           func()
-	completionStore        CompletionStore
-	completionPlan         *plan.Board
+	// scratchDir is a directory outside the workspace for throwaway files,
+	// or empty to use the workspace's .collomia-tmp/.
+	scratchDir      string
+	planMode        bool
+	subagent        bool
+	onMessage       func(provider.Message)
+	onCompaction    func(summary provider.Message, replaced int)
+	pinnedContext   func() string
+	onUserPrompt    func()
+	completionStore CompletionStore
+	completionPlan  *plan.Board
 	// completionSetting selects who decides that a Standard turn is finished.
 	// Empty keeps the strict controller for embedders that predate the
 	// setting; the application passes Auto or an explicit choice.
@@ -410,6 +413,7 @@ func (a *Agent) RunWithParts(ctx context.Context, prompt string, parts []provide
 	var ledger *turnLedger
 	if lean && board != nil && !a.planMode && !a.subagent {
 		ledger = newTurnLedger(a.workspace, a.taskMode)
+		ledger.scratchDir = a.scratchDir
 	}
 	a.mu.RUnlock()
 	if !a.graphEnabled() {
@@ -1772,6 +1776,10 @@ func (a *Agent) systemPrompt(plan bool) string {
 			mode = prompts.ModeExecutionLean
 		}
 	}
+	scratch := ""
+	if a.scratchDir != "" && a.taskMode == taskmode.Work {
+		scratch = a.scratchDir + " (it is outside the workspace, so nothing is left behind in the user's folder)"
+	}
 	taskText := prompts.Text(task)
 	if a.taskMode == taskmode.Work && a.permissions != nil && a.permissions.OutsideReads() {
 		// Said only when it is true: a model told it can read /etc and then
@@ -1789,7 +1797,17 @@ func (a *Agent) systemPrompt(plan bool) string {
 		ProfileInstructions: profileInstructions(a.profileInstructions),
 		ProjectInstructions: a.projectInstructions,
 		SkillsSummary:       a.catalog.Summary(),
+		Scratch:             scratch,
 	})
+}
+
+// SetScratchDir names a directory outside the workspace for throwaway files,
+// or "" to use the workspace's own .collomia-tmp/. The caller is responsible
+// for the directory existing and being writable by the tools.
+func (a *Agent) SetScratchDir(dir string) {
+	a.mu.Lock()
+	a.scratchDir = dir
+	a.mu.Unlock()
 }
 
 // turnState renders the pinned session state as a trailing message, or

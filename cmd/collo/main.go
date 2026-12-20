@@ -107,6 +107,8 @@ func exitCode(err error) int {
 }
 
 type options struct {
+	// workWord records that the line began with `work`.
+	workWord                                                 bool
 	command, cwd, provider, model, agent, autonomy, taskMode string
 	completionPolicy                                         string
 	output                                                   string
@@ -615,6 +617,15 @@ func parse(args []string) (options, error) {
 			opts.args = append(opts.args, args[i+1:]...)
 			return opts, nil
 		}
+		if opts.command == "tui" && len(opts.args) == 0 && !opts.workWord && arg == "work" {
+			// `collo work` is `collo --mode work`: the interactive session,
+			// in the Work task profile, in whatever folder this is. It stays
+			// the "tui" command so every flag means what it already means,
+			// and an explicit --mode later on the line still wins.
+			opts.workWord = true
+			opts.taskMode = "work"
+			continue
+		}
 		if opts.command == "tui" && len(opts.args) == 0 && (arg == "tui" || arg == "run" || arg == "init" || arg == "setup" || arg == "version" || arg == "config" || arg == "trust" || arg == "doctor" || arg == "capabilities" || arg == "support" || arg == "policy" || arg == "auth" || arg == "audit" || arg == "sessions" || arg == "skills" || arg == "mcp" || arg == "review" || arg == "verify" || arg == "completion" || arg == "schema" || arg == "replay") {
 			opts.command = arg
 			continue
@@ -949,6 +960,7 @@ const helpText = `Collomia — a safe, multi-provider terminal coding agent
 Usage:
   collo [flags] [initial prompt]      start the interactive TUI
   collo --web [flags] [initial prompt]  open the interactive TUI in a local browser
+  collo work [flags] [initial prompt] start the TUI in the Work task profile, in any folder (same as --mode work)
   collo run [flags] <prompt>          run once (or read the prompt from stdin)
   collo eval list|run|report|compare|review  opt-in real-model quality scorecards; see collo eval --help
   collo setup [--provider <name>]     find, verify, and configure a provider interactively

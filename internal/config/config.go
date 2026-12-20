@@ -318,10 +318,10 @@ type Permissions struct {
 	//
 	// System administration reads /etc and log directories, and data work
 	// pulls from ~/Downloads; neither lives in one folder. A credential
-	// store still gets its own prompt, a rule that names a path still
-	// applies, and nothing here lets a write leave the workspace. It has no
-	// effect in Developer, or when sandbox_allow_read_outside_workspace is
-	// false.
+	// store still gets its own prompt, and a rule that names a path still
+	// applies. A write outside the workspace asks in every autonomy mode, and
+	// the user may allow its folder for the session. It has no effect in
+	// Developer, or when sandbox_allow_read_outside_workspace is false.
 	WorkReach string `json:"work_reach,omitempty"`
 	// ProtectCredentials decides what happens when an action reaches a
 	// well-known credential store — an SSH or GPG private key, a cloud CLI

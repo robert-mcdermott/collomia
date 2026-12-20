@@ -132,3 +132,111 @@ func TestOutsideReadOnlyCommands(t *testing.T) {
 		t.Error("commands=allowlist did not ask about an outside read-only command")
 	}
 }
+
+func outsideWrite(path string) tools.Action {
+	return tools.Action{Risk: tools.RiskWrite, Summary: "write " + path, Outside: true, Paths: []string{path}}
+}
+
+func folderCapability(m *Manager, action tools.Action) *Capability {
+	for _, capability := range m.Capabilities(action) {
+		if capability.Kind == CapabilityFolder {
+			return &capability
+		}
+	}
+	return nil
+}
+
+// An outside write asks, offers the folder, and after the grant the folder
+// is decided as the workspace is.
+func TestFolderGrantExtendsTheWorkspaceForTheSession(t *testing.T) {
+	home := fakeHome(t)
+	reports := filepath.Join(home, "Documents", "reports")
+	first, second := filepath.Join(reports, "q4.md"), filepath.Join(reports, "data", "q4.csv")
+	for _, mode := range []string{"workspace", "autopilot"} {
+		m := New(appconfig.Permissions{Mode: mode}, nil)
+		m.SetOutsideReads(true)
+		var told []string
+		m.OnFolderGrant(func(dir string) { told = append(told, dir) })
+		if _, decision := m.Evaluate("write_file", outsideWrite(first)); decision != "prompt" {
+			t.Fatalf("%s: an outside write got %q before any grant", mode, decision)
+		}
+		capability := folderCapability(m, outsideWrite(first))
+		if capability == nil || !capability.Grantable || capability.Granted || len(capability.Values) != 1 || capability.Values[0] != reports {
+			t.Fatalf("%s: folder capability = %+v", mode, capability)
+		}
+		m.applyGrants(outsideWrite(first), []string{CapabilityFolder})
+		if len(told) != 1 || told[0] != reports {
+			t.Fatalf("%s: the file tools were not told about the folder: %v", mode, told)
+		}
+		for _, path := range []string{first, second} {
+			grant, decision := m.Evaluate("write_file", outsideWrite(path))
+			if decision != "allow" {
+				t.Errorf("%s: %s got %q after the folder was allowed (%s)", mode, path, decision, grant.Source)
+			}
+		}
+		if capability := folderCapability(m, outsideWrite(second)); capability == nil || !capability.Granted {
+			t.Errorf("%s: the dialog would not show the folder as already granted", mode)
+		}
+		// Beside the folder, and a credential file inside it, still ask.
+		if _, decision := m.Evaluate("write_file", outsideWrite(filepath.Join(home, "Documents", "other.md"))); decision != "prompt" {
+			t.Errorf("%s: a sibling of the allowed folder got %q", mode, decision)
+		}
+		if _, decision := m.Evaluate("write_file", outsideWrite(filepath.Join(home, "Documents", "reports-old", "x.md"))); decision != "prompt" {
+			t.Errorf("%s: a folder with the same prefix got %q", mode, decision)
+		}
+		if _, decision := m.Evaluate("write_file", outsideWrite(filepath.Join(reports, ".env"))); decision != "prompt" {
+			t.Errorf("%s: a credential file in the allowed folder got %q", mode, decision)
+		}
+		if got := m.GrantedFolders(); len(got) != 1 || got[0] != reports {
+			t.Errorf("%s: GrantedFolders = %v", mode, got)
+		}
+	}
+	// In ask mode an allowed folder is asked about like the workspace is.
+	ask := New(appconfig.Permissions{Mode: "ask"}, nil)
+	ask.SetOutsideReads(true)
+	ask.GrantFolder(reports)
+	if _, decision := ask.Evaluate("write_file", outsideWrite(first)); decision != "prompt" {
+		t.Errorf("ask: a write in an allowed folder got %q; ask mode asks about every write", decision)
+	}
+}
+
+func TestFolderGrantIsNotOfferedWhereItWouldBeTooWide(t *testing.T) {
+	home := fakeHome(t)
+	m := New(appconfig.Permissions{Mode: "workspace"}, nil)
+	m.SetOutsideReads(true)
+	for _, path := range []string{
+		filepath.Join(home, "notes.txt"),               // the home directory itself
+		filepath.Join(home, ".ssh", "authorized_keys"), // a key directory
+		filepath.Join(home, ".config", "tool.toml"),    // holds token caches
+		filepath.Join(filepath.Dir(home), "x.txt"),     // a parent of home
+		"/x.txt", // a filesystem root
+	} {
+		action := outsideWrite(path)
+		capability := folderCapability(m, action)
+		if capability == nil {
+			t.Errorf("%s: the dialog should still show which folder the write reaches", path)
+			continue
+		}
+		if capability.Grantable {
+			t.Errorf("%s: a grant for %v was offered", path, capability.Values)
+		}
+		m.applyGrants(action, []string{CapabilityFolder})
+		if _, decision := m.Evaluate("write_file", action); decision == "allow" {
+			t.Errorf("%s: a grant that was not offered was recorded", path)
+		}
+	}
+	if len(m.GrantedFolders()) != 0 {
+		t.Errorf("folders were granted: %v", m.GrantedFolders())
+	}
+	// Without reach there is no folder grant at all: Developer, and anyone
+	// using allow_outside_workspace, keep the prompt they have always had.
+	plain := New(appconfig.Permissions{Mode: "workspace"}, nil)
+	action := outsideWrite(filepath.Join(home, "Documents", "reports", "q4.md"))
+	if folderCapability(plain, action) != nil {
+		t.Error("a folder grant was offered to a session that does not read outside its workspace")
+	}
+	plain.applyGrants(action, []string{CapabilityFolder})
+	if _, decision := plain.Evaluate("write_file", action); decision != "prompt" {
+		t.Errorf("a folder grant was recorded without reach: %q", decision)
+	}
+}

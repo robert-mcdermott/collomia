@@ -3401,6 +3401,7 @@ the workspace as an ordinary governed folder and does not require or initialize
 Git. Select it when starting or during a session:
 
 ```sh
+collo work                                   # this folder
 collo --mode work --cwd /path/to/work-folder
 ```
 
@@ -3442,8 +3443,8 @@ the workspace:
   variable (`$HOME`), or another user's home (`~bob`).
 - **Only file-reading programs.** `git -C /other/repo status` still asks: a
   repository's configuration can name a program to run.
-- **Writes do not change.** `write_file`, `edit_file` and `apply_patch` stay
-  in the workspace, and the sandbox still confines what commands write.
+- **Writes ask, once per folder.** See
+  [Where Work can write](#where-work-can-write).
 - **Rules still apply.** A `deny` or `prompt` rule with a `path` is checked
   first. While any rule asks or denies by path, the shell-command half is
   withheld, as [read-only commands](#commands-that-only-read) are.
@@ -3457,6 +3458,41 @@ What it does not protect against: a symlink outside the workspace that points
 at a credential file is followed, and a secret kept in a file with an
 ordinary name is read like any other file. `collo audit` shows every outside
 read with the source `outside-read`.
+
+#### Where Work can write
+
+Work writes its own folder as before. Two other places are new:
+
+- **A scratch directory for the session**, under `~/.collomia/scratch/`.
+  Helper scripts and intermediate files go there, so a folder such as your
+  home directory is not left with a `.collomia-tmp/` in it. The file tools
+  and sandboxed commands can write it without asking. It is removed when the
+  session ends if nothing was put in it; otherwise it stays, and you can
+  delete it.
+- **A folder you allow.** `write_file`, `edit_file` and `apply_patch` given a
+  path outside the workspace ask, in every autonomy mode including
+  `autopilot`. The dialog's `G` answer reads `writes under <folder>` and
+  allows that folder for the rest of the session:
+  - the file tools write beneath it as they write the workspace, so `ask`
+    still asks about each write and `workspace` and `autopilot` do not;
+  - sandboxed commands can write there too;
+  - `/security` lists it under "may write".
+- **What is never offered as a folder.** Your home directory itself, a
+  filesystem root, and any folder that holds a credential store, such as
+  `~/.ssh` or `~/.config`. A write there can be approved once, and is asked
+  about again next time.
+- **Credential files still ask**, inside an allowed folder too.
+- **Commands do not ask for a folder.** A sandboxed command that writes
+  outside the workspace fails until the folder has been allowed through a
+  file tool. The Work prompt tells the model so.
+
+A grant lasts until the session ends. To allow a folder permanently, name it
+in `permissions.sandbox_writable_roots` for commands, or set
+`allow_outside_workspace` for the file tools.
+
+Start Work in whatever folder you are in with `collo work`, which is
+`collo --mode work`. A folder with no `.collomia.json` needs no `collo init`
+and no `collo trust`.
 
 #### Work's tools
 

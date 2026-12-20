@@ -118,7 +118,7 @@ func (t ApplyPatchTool) resolve(raw json.RawMessage, secure bool) ([]resolvedOpe
 				}
 			}
 		} else {
-			abs, out, err = t.Guard.Resolve(op.Path)
+			abs, out, err = t.Guard.ResolveWrite(op.Path)
 		}
 		if err != nil {
 			return fail(fmt.Errorf("operations[%d]: %w", i, err))

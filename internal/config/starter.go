@@ -489,8 +489,8 @@ const configReferenceJSONC = `
     // asking. anywhere (the default) lets read_file, list_files,
     // search_files and shell commands that only print read outside the
     // workspace: /etc, a log directory, ~/Downloads. workspace keeps Work to
-    // its folder. A credential store still gets its own prompt, and writes
-    // stay in the workspace either way. No effect in Developer, or when
+    // its folder. A credential store still gets its own prompt, and a write
+    // outside the workspace asks, once per folder. No effect in Developer, or when
     // "sandbox_allow_read_outside_workspace" is false.
     "work_reach": "anywhere",
     // off | prompt | deny. Decides what happens when an action puts something

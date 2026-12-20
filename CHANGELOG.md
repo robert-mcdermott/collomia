@@ -21,15 +21,32 @@ an accurate one; their history is in the Git log and in
   - A command that prints file contents still asks when pointed at a folder
     that holds a credential store, such as `grep -r token ~`. `ls ~` does
     not.
-  - Writes stay in the workspace. Developer is unchanged.
+  - Developer is unchanged.
   - It follows `sandbox_allow_read_outside_workspace`: with that `false`,
     Work stays in its folder.
   - `"permissions": {"work_reach": "workspace"}` turns it off; the `hardened`
     preset does.
+- **Work can write outside its folder, asking once per folder.** A file tool
+  given a path outside the workspace used to fail. In Work it now asks, in
+  every autonomy mode, and the dialog's `G` answer allows that folder for the
+  session, for the file tools and for sandboxed commands.
+  - The home directory itself, a filesystem root and a folder holding a
+    credential store are never offered; those writes are approved one at a
+    time.
+  - `/security` lists the folders a session may write.
+- **Work keeps scratch files out of your folder.** A Work session gets
+  `~/.collomia/scratch/<session>` for helper scripts and intermediate files,
+  in place of `.collomia-tmp/` in the workspace. It is removed at the end of
+  the session if empty.
 - **Work offers fewer tools.** The Git wrappers, the language-server tools,
   `detect_verification` and `search_symbols` are left out of Work: 12 fewer
   tool definitions in every request. `git status` through `run_command` still
   works. An agent profile that names one of them in `tools` keeps it.
+
+### Added
+
+- `collo work` starts the interactive session in the Work task profile in the
+  current folder. It is `collo --mode work`.
 
 ### Fixed
 

@@ -338,9 +338,10 @@ are in [docs/AUTONOMY_PLAN.md](docs/AUTONOMY_PLAN.md).
   `wave43-work-agent`.** The user decided on 2026-12-20 that Work reads
   anywhere but credential stores. Built so far: `permissions.work_reach`
   (Work's file tools and print-only shell commands read outside the
-  workspace without a prompt), and a Work tool set without the repository
-  and language-server tools. Not built yet: starting anywhere with a session
-  scratch directory, per-folder write grants, the per-message context block,
+  workspace without a prompt), a session grant for writing an outside folder,
+  a per-session scratch directory under `~/.collomia/scratch/`, `collo work`,
+  and a Work tool set without the repository and language-server tools. Not
+  built yet: the per-message context block,
   commands that outlive their timeout, the privileged hand-off, remote
   hosts, and read-only delegates that can run commands. The wave's gate (five
   live tasks with no Git repository) has not been run. The plan's

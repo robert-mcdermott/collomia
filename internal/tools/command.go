@@ -395,6 +395,10 @@ func (t RunCommandTool) resolvedWritableRoots() []string {
 	if t.ToolCaches {
 		roots = append(roots, sandbox.ToolCacheRoots()...)
 	}
+	// Folders the user allowed for this session, and the session's scratch
+	// directory. Already resolved, and read at each command so a folder
+	// allowed a moment ago is writable by the next one.
+	roots = append(roots, t.Guard.WriteRoots()...)
 	return roots
 }
 

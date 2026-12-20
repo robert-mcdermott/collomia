@@ -278,7 +278,7 @@ func (t WriteFileTool) Assess(raw json.RawMessage) (Action, error) {
 	if err := decodeFileInput(raw, &a, "path", "content"); err != nil {
 		return Action{}, err
 	}
-	p, o, e := t.Guard.Resolve(a.Path)
+	p, o, e := t.Guard.ResolveWrite(a.Path)
 	action := Action{Risk: RiskWrite, Summary: "write " + p, Outside: o, Paths: []string{p}}
 	if e == nil {
 		before := ""
@@ -355,7 +355,7 @@ func (t EditFileTool) Assess(raw json.RawMessage) (Action, error) {
 	if err := decodeFileInput(raw, &a, "path", "old_text", "new_text"); err != nil {
 		return Action{}, err
 	}
-	p, o, e := t.Guard.Resolve(a.Path)
+	p, o, e := t.Guard.ResolveWrite(a.Path)
 	action := Action{Risk: RiskWrite, Summary: "edit " + p, Outside: o, Paths: []string{p}}
 	if e == nil && a.Old != "" {
 		if data, readErr := os.ReadFile(p); readErr == nil && strings.Count(string(data), a.Old) == 1 {
