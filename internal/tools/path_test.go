@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -208,5 +209,68 @@ func TestEditFileRequiresUniqueMatch(t *testing.T) {
 	}
 	if result == "" {
 		t.Fatal("missing result")
+	}
+}
+
+func TestReadAnywhereResolvesReadsAndNeverWrites(t *testing.T) {
+	workspace, outside := t.TempDir(), t.TempDir()
+	notes := filepath.Join(outside, "notes.txt")
+	if err := os.WriteFile(notes, []byte("needle here\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	guard, err := NewPathGuard(workspace, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := guard.ResolveRead(notes); err == nil {
+		t.Fatal("an outside read resolved before reach was turned on")
+	}
+	guard.SetReadAnywhere(true)
+	resolved, isOutside, err := guard.ResolveRead(notes)
+	if err != nil || !isOutside {
+		t.Fatalf("outside read: %q outside=%v err=%v", resolved, isOutside, err)
+	}
+	if _, _, err := guard.Resolve(notes); err == nil {
+		t.Fatal("the strict path, which every write uses, resolved an outside file")
+	}
+	if _, _, err := guard.MutationTarget(notes); err == nil {
+		t.Fatal("an outside mutation target was opened under the read allowance")
+	}
+	// A tool that copied the guard before the profile changed still sees it.
+	copied := *guard
+	guard.SetReadAnywhere(false)
+	if _, _, err := copied.ResolveRead(notes); err == nil {
+		t.Fatal("a copy of the guard kept reading outside after reach was turned off")
+	}
+}
+
+func TestSearchOutsideTheWorkspaceSkipsCredentialFiles(t *testing.T) {
+	workspace, outside := t.TempDir(), t.TempDir()
+	for name, body := range map[string]string{"notes.txt": "needle in notes\n", ".env": "needle=secret\n", "server.key": "needle key\n"} {
+		if err := os.WriteFile(filepath.Join(outside, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	guard, err := NewPathGuard(workspace, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	guard.SetReadAnywhere(true)
+	args, _ := json.Marshal(map[string]any{"path": outside, "pattern": "needle"})
+	out, err := SearchFilesTool{Guard: guard}.Execute(context.Background(), args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "needle in notes") {
+		t.Errorf("the ordinary file was not searched:\n%s", out)
+	}
+	if strings.Contains(out, "secret") || strings.Contains(out, "needle key") {
+		t.Errorf("a credential file's contents were returned:\n%s", out)
+	}
+	if !strings.Contains(out, "2 credential file(s) were not searched") {
+		t.Errorf("the result does not say what was left out:\n%s", out)
+	}
+	if !strings.Contains(out, filepath.ToSlash(outside)) {
+		t.Errorf("an outside match should be reported by its full path:\n%s", out)
 	}
 }

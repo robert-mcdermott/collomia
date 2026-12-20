@@ -126,3 +126,61 @@ func TestReadOnlyRedirections(t *testing.T) {
 		}
 	}
 }
+
+// TestReadOnlyOutsideTheWorkspace covers the second answer: a command that
+// only reads, and names a path outside the workspace. A session that may read
+// outside its workspace runs these without asking.
+func TestReadOnlyOutsideTheWorkspace(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("nothing is classified read-only on Windows")
+	}
+	t.Setenv("HOME", "/home/dev")
+	outside := []string{
+		"cat /etc/hosts", "ls ~", "ls -la ~/Downloads", "head -n 5 ~/Downloads/report.csv",
+		"wc -l ../other/notes.txt", "grep -rn error /var/log/app", "ls ~/Downloads/*.csv",
+		"du -sh ~/*", "find ~ -name '*.pdf'", "stat ~/.ssh", "ls ~/.ssh", "cat ~/.ssh/config",
+		"cat ~/.aws/config", "sed -n '1,20p' /etc/ssh/sshd_config", "tail -100 /var/log/system.log",
+		"cat /etc/hosts | grep local", "ls ~/Documents && cat go.mod", "awk '{print $1}' ~/data.txt",
+		"diff ~/a.txt b.txt", "jq '.name' ~/proj/package.json", "tree -L 2 ~/proj", "file /usr/bin/python3",
+	}
+	for _, command := range outside {
+		analysis := AnalyzeInWorkspace(command, "/home/dev/work")
+		if analysis.ReadOnly {
+			t.Errorf("%q names a path outside the workspace and must not be plain ReadOnly", command)
+		}
+		if !analysis.ReadOnlyOutside {
+			t.Errorf("%q should be read-only outside the workspace", command)
+		}
+	}
+	// Inside the workspace the first answer applies, never both.
+	for _, command := range []string{"ls", "cat go.mod", "grep -rn TODO ."} {
+		analysis := AnalyzeInWorkspace(command, "/home/dev/work")
+		if !analysis.ReadOnly || analysis.ReadOnlyOutside {
+			t.Errorf("%q: ReadOnly=%v ReadOnlyOutside=%v, want true/false", command, analysis.ReadOnly, analysis.ReadOnlyOutside)
+		}
+	}
+	refused := []string{
+		// Credential stores, by name.
+		"cat ~/.ssh/id_ed25519", "cat ~/.aws/credentials", "head ~/proj/.env", "cat /srv/app/server.key",
+		"grep token ~/.netrc", "cat --show-all ~/.npmrc",
+		// A path the credential analysis cannot see.
+		"grep -f ~/.aws/credentials x", "grep --file=/home/dev/.netrc x", "cat ~/.a*/cred*", "cat ~/*/.env",
+		"cat ~/.ss?/id_rsa", "cat ~bob/notes.txt", "cat $HOME/notes.txt", "cat ${DIR}/x",
+		// A directory that holds a store, read by something that prints contents.
+		"grep -r secret ~", "rg password /", "grep -r key ~/.ssh", "grep -rn token ~/.config",
+		"rg aws ~/.aws", "grep -r x /home", "cat ~/.config/gcloud/*",
+		// Programs reach does not apply to.
+		"git -C ~/proj status", "git -C /srv/repo log", "cd ~/.ssh && cat id_rsa", "cd /tmp && ls",
+		"go list -C /srv/x ./...", "echo $HOME",
+		// Not read-only to begin with.
+		"cp /etc/hosts .", "cat /etc/hosts > hosts.txt", "find ~ -name x -delete", "sed -i s/a/b/ /etc/hosts",
+		"curl file:///etc/hosts", "python3 -c 'print(open(\"/etc/hosts\").read())'", "sort -o /tmp/x ~/a.txt",
+		"wc -l < /etc/hosts",
+	}
+	for _, command := range refused {
+		analysis := AnalyzeInWorkspace(command, "/home/dev/work")
+		if analysis.ReadOnly || analysis.ReadOnlyOutside {
+			t.Errorf("%q must not be read-only (ReadOnly=%v ReadOnlyOutside=%v)", command, analysis.ReadOnly, analysis.ReadOnlyOutside)
+		}
+	}
+}

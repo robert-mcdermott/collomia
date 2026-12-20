@@ -50,6 +50,8 @@ func enumFor(key fieldKey) []string {
 		return UnanalyzedCommandSettings()
 	case fieldKey{"Permissions", "read_only_commands"}:
 		return ReadOnlyCommandSettings()
+	case fieldKey{"Permissions", "work_reach"}:
+		return WorkReachSettings()
 	case fieldKey{"Permissions", "publication"}:
 		return PublicationSettings()
 	case fieldKey{"Rule", "action"}:
@@ -238,6 +240,7 @@ var fieldDescriptions = map[fieldKey]string{
 	{"Permissions", "sandbox_readable_roots"}:               "Extra roots a sandboxed command may read when outside-workspace reads are confined. Relative paths resolve from the workspace.",
 	{"Permissions", "sandbox_writable_roots"}:               "Extra roots a sandboxed command may write, such as a package-manager cache. Writable roots are always readable.",
 	{"Permissions", "read_only_commands"}:                   "What a shell command that only prints gets (ls, grep, git status): allow (the default) runs it without asking in every autonomy mode, as read_file does; prompt leaves it to the mode. The list is closed: named programs used in a way that writes nothing and runs nothing, with no path outside the workspace, no environment variable, no redirection to a file, and no network. Credential protection and commands=allowlist still apply.",
+	{"Permissions", "work_reach"}:                           "How far the Work task profile reads without asking: anywhere (the default) lets the read-only file tools and shell commands that only print read outside the workspace, such as /etc, logs and ~/Downloads; workspace keeps Work to its folder. A credential store still prompts, and writes stay in the workspace. No effect in Developer or when sandbox_allow_read_outside_workspace is false.",
 	{"Permissions", "unanalyzed_commands"}:                  "What autopilot does with a command whose effect could not be read from its text (inline code, command substitution, a program piped into an interpreter). sandbox (default) runs it without asking when the OS sandbox will confine its writes; prompt always asks. Destructive, credential-reaching and publishing commands keep their own prompts either way.",
 	{"Permissions", "protect_credentials"}:                  "What happens when an action reaches a well-known credential store — an SSH or GPG private key, a cloud token cache, a registry auth file, an environment file. Under prompt this is not coverable by a blanket allow rule, a tool-wide grant, or autopilot; a rule naming the path still is.",
 	{"Permissions", "publication"}:                          "What happens when an action puts something outside this machine — a package version, a container image, a pull request, a release, an infrastructure apply, a push, a command on another host. Under prompt this is not coverable by autopilot or a tool-wide grant; a rule naming the operation is.",

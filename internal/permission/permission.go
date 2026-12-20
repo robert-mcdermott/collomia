@@ -182,7 +182,12 @@ type Manager struct {
 	profileDenied         map[string]bool
 	profileDeniedCommands []*regexp.Regexp
 	allowOutside          bool
-	rules                 []appconfig.Rule
+	// outsideReads lets a read outside the workspace go without a prompt:
+	// a read-only file tool, or a shell command that only prints. It is on
+	// for Work under permissions.work_reach "anywhere". A credential store is
+	// ruled on before either is reached, so it still asks.
+	outsideReads bool
+	rules        []appconfig.Rule
 	// restrictions are an independent, deny-or-prompt-only policy layer used
 	// by delegated agents. Evaluating it after the base policy and taking the
 	// stricter outcome prevents either layer's ordered rules from masking a
@@ -260,6 +265,22 @@ func (m *Manager) SetRestrictions(rules []appconfig.Rule) {
 	m.mu.Lock()
 	m.restrictions = restricted
 	m.mu.Unlock()
+}
+
+// SetOutsideReads turns prompt-free reading outside the workspace on or off.
+// The application sets it from the task profile and permissions.work_reach.
+func (m *Manager) SetOutsideReads(on bool) {
+	m.mu.Lock()
+	m.outsideReads = on
+	m.mu.Unlock()
+}
+
+// OutsideReads reports whether reads outside the workspace go without a
+// prompt.
+func (m *Manager) OutsideReads() bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.outsideReads
 }
 
 func (m *Manager) Mode() string { m.mu.RLock(); defer m.mu.RUnlock(); return m.mode }
@@ -363,6 +384,7 @@ func (m *Manager) decideBase(tool string, action tools.Action) (Grant, string, s
 	profilePatterns := append([]*regexp.Regexp(nil), m.profileDeniedCommands...)
 	rules := m.rules
 	allowOutside := m.allowOutside
+	outsideReads := m.outsideReads
 	networkPosture := m.network
 	commandPosture := m.commands
 	protectCredentials := m.protectCredentials
@@ -456,6 +478,10 @@ func (m *Manager) decideBase(tool string, action tools.Action) (Grant, string, s
 	if action.Risk == tools.RiskRead && !action.Outside {
 		return Grant{Source: "implicit-read"}, "allow", ""
 	}
+	if action.Risk == tools.RiskRead && outsideReads {
+		// Credential stores and rules that name a path were ruled on above.
+		return Grant{Source: OutsideReadGrant, Rule: "read outside the workspace; Work may read anywhere but a credential store"}, "allow", ""
+	}
 	// A command whose full effect cannot be determined statically needs a
 	// human, with one exception: in autopilot, a command the OS sandbox will
 	// confine is in the same position as a script the agent wrote to a file
@@ -509,6 +535,9 @@ func (m *Manager) decideBase(tool string, action tools.Action) (Grant, string, s
 	// file that read_file has to ask about.
 	if action.ReadOnly && readOnly == appconfig.ReadOnlyAllow && !guardedPaths && action.Risk == tools.RiskExecute && !action.Outside {
 		return Grant{Source: ReadOnlyGrant, Rule: "command only reads the workspace"}, "allow", ""
+	}
+	if action.ReadOnlyOutside && outsideReads && readOnly == appconfig.ReadOnlyAllow && !guardedPaths && action.Risk == tools.RiskExecute && !action.Outside {
+		return Grant{Source: OutsideReadGrant, Rule: "command only reads, outside the workspace; Work may read anywhere but a credential store"}, "allow", ""
 	}
 	// External actions do not ride along with autopilot, except a read of
 	// the public internet through the built-in guarded client. MCP calls and
@@ -752,6 +781,11 @@ func guardsAPath(rules []appconfig.Rule) bool {
 // ReadOnlyGrant is the Grant.Source of a shell command allowed because its
 // whole effect is to print.
 const ReadOnlyGrant = "read-only"
+
+// OutsideReadGrant is the Grant.Source of a read outside the workspace that
+// was allowed because the session may read anywhere: a read-only file tool,
+// or a shell command that only prints.
+const OutsideReadGrant = "outside-read"
 
 // SandboxGrant is the Grant.Source of a command allowed because the OS sandbox
 // stood in for a person. The caller must run such a command under

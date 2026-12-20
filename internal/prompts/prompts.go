@@ -39,6 +39,7 @@ const (
 	ModeExecutionLean     = "mode.execution.lean"
 	TaskDeveloperLean     = "task.developer.lean"
 	TaskWorkLean          = "task.work.lean"
+	TaskWorkReach         = "task.work.reach"
 	ModePlanning          = "mode.planning"
 	TaskDeveloper         = "task.developer"
 	TaskWork              = "task.work"

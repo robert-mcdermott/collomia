@@ -100,6 +100,11 @@ when evaluating new providers, MCP servers, hooks, skills, or agent profiles.
   prints goes to the model provider like any tool result. It is withheld
   while any rule asks or denies by path. Set `read_only_commands: "prompt"`
   to be asked as before.
+- After v0.7.0, not yet released: Work reads outside its workspace
+  without a prompt. Credential stores are recognized by location and file
+  name, so a secret kept in an ordinary file is read like any other file, and
+  a symlink to a credential file is followed. What Work reads is sent to the
+  model provider. Set `work_reach: "workspace"` to keep Work in its folder.
 - The default command environment under a sandbox is a filter by name and
   shape, not a boundary. A secret under an unremarkable name that the
   configuration does not use reaches commands, and `SSH_AUTH_SOCK` passes by

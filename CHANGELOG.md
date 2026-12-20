@@ -5,6 +5,45 @@ reconstructing them after the fact would produce a plausible account rather than
 an accurate one; their history is in the Git log and in
 [docs/ROADMAP_HISTORY.md](docs/ROADMAP_HISTORY.md).
 
+## Unreleased
+
+### Changed
+
+- **Work reads outside its folder without asking.** System administration
+  reads `/etc` and logs, and data work pulls from `~/Downloads`. In the Work
+  task profile, `read_file`, `list_files`, `search_files`, `view_image` and
+  `validate_artifact` now take any path, and a shell command that only prints
+  may name one: `cat /etc/hosts`, `ls ~/Downloads`,
+  `grep -rn error /var/log/app`.
+  - A credential store still asks: an SSH key, a cloud token file, a `.env`.
+    A search started outside the workspace skips those files and says how
+    many.
+  - A command that prints file contents still asks when pointed at a folder
+    that holds a credential store, such as `grep -r token ~`. `ls ~` does
+    not.
+  - Writes stay in the workspace. Developer is unchanged.
+  - It follows `sandbox_allow_read_outside_workspace`: with that `false`,
+    Work stays in its folder.
+  - `"permissions": {"work_reach": "workspace"}` turns it off; the `hardened`
+    preset does.
+- **Work offers fewer tools.** The Git wrappers, the language-server tools,
+  `detect_verification` and `search_symbols` are left out of Work: 12 fewer
+  tool definitions in every request. `git status` through `run_command` still
+  works. An agent profile that names one of them in `tools` keeps it.
+
+### Fixed
+
+- `list_files` no longer fails because one folder beneath the one listed
+  cannot be read. It skips that folder.
+
+### Upgrade notes
+
+- To keep Work reading only its own folder, set
+  `"permissions": {"work_reach": "workspace"}`.
+- A Work session that relied on `git_status`, `git_diff` or another
+  repository tool should use `run_command`, switch to Developer with
+  `/mode developer`, or name the tool in an agent profile.
+
 ## v0.7.0
 
 This release makes Collomia faster and harder to get stuck: the model decides

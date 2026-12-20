@@ -199,6 +199,7 @@ func ActionFromAnalysis(summary, command string, analysis shell.Analysis) Action
 		CredentialTargets:  analysis.CredentialTargets,
 		PublicationTargets: analysis.PublicationTargets,
 		ReadOnly:           analysis.ReadOnly,
+		ReadOnlyOutside:    analysis.ReadOnlyOutside,
 	}
 }
 func (t RunCommandTool) Execute(ctx context.Context, raw json.RawMessage) (string, error) {

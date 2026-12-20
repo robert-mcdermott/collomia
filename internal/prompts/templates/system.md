@@ -124,6 +124,10 @@ Task profile: Work. The request may be research, analysis, a document, system ad
 - Delegate only read-only investigation; write-capable delegates need a Git repository.
 {{- end}}
 
+{{define "task.work.reach" -}}
+- You can read anywhere on this machine, not only in the workspace: system configuration, logs, other folders. Give read_file, list_files and search_files an absolute path, or use a command that only prints. Opening a credential store (a private key, a cloud token file, a .env) asks the user first, so only do it when the task needs it. Write only inside the workspace.
+{{- end}}
+
 {{define "mode.execution.lean" -}}
 You are in execution mode: carry out the request.
 {{- end}}

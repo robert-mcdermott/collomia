@@ -140,6 +140,11 @@ func (m Model) securityContent(width int) string {
 	b.WriteString(kv("egress", egressSummary(permissions)) + "\n")
 	b.WriteString(kv("command env", orDefault(permissions.CommandEnv, "filtered when sandboxed")) + "\n")
 	b.WriteString(kv("outside reads", fmt.Sprintf("%t (built-in file tools)", permissions.AllowOutsideWorkspace)) + "\n")
+	reach := "workspace only"
+	if m.runtime.ReadsAnywhere() {
+		reach = "anywhere but credential stores (Work)"
+	}
+	b.WriteString(kv("reads without asking", reach) + "\n")
 
 	// The record of what was decided belongs beside the settings that decided
 	// it. A degraded ledger is reported as a warning row rather than an

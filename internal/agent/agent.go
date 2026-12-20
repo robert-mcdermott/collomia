@@ -1644,7 +1644,17 @@ func (a *Agent) toolAvailable(tool tools.Tool, plan bool) bool {
 		disabled = disabled || a.disabled[identity.PermissionToolName()]
 	}
 	subagent, graphWorker := a.subagent, a.graphWorker
+	work := a.taskMode == taskmode.Work
+	named := a.allowedTools[name]
 	a.mu.RUnlock()
+	if work && !graphEnabled && !named && developerTool(name) {
+		// Work is not Developer with different rules. Twelve repository and
+		// language-server tools in front of a model asked to read a log are
+		// twelve wrong turns on offer; `git status` through run_command still
+		// works in a folder that is a repository. An agent profile that names
+		// one of them in its tool list keeps it.
+		return false
+	}
 	if graphEnabled {
 		// An approved graph is runtime-owned. Whole-plan replacement and
 		// model-directed delegation stay unavailable; automatic claims enter
@@ -1706,6 +1716,19 @@ func planTool(name string) bool {
 	return false
 }
 
+// developerTool names the tools that only make sense for software in a
+// repository: the Git wrappers, the language-server tools, and the two that
+// look for a project's build and symbols. The Work profile leaves them out.
+func developerTool(name string) bool {
+	switch name {
+	case "git_status", "git_diff", "git_log", "git_blame", "git_commit", "git_branch",
+		"diagnostics", "find_definition", "find_references", "format_file",
+		"detect_verification", "search_symbols":
+		return true
+	}
+	return false
+}
+
 func parentOnlyTool(name string) bool {
 	if goalgraph.MetaTool(name) {
 		return true
@@ -1749,13 +1772,19 @@ func (a *Agent) systemPrompt(plan bool) string {
 			mode = prompts.ModeExecutionLean
 		}
 	}
+	taskText := prompts.Text(task)
+	if a.taskMode == taskmode.Work && a.permissions != nil && a.permissions.OutsideReads() {
+		// Said only when it is true: a model told it can read /etc and then
+		// refused learns to stop trying.
+		taskText += "\n" + prompts.Text(prompts.TaskWorkReach)
+	}
 	return prompts.Agent(prompts.SystemView{
 		Lean:                lean,
 		Workspace:           a.workspace,
 		OS:                  runtime.GOOS,
 		Arch:                runtime.GOARCH,
 		Mode:                prompts.Text(mode),
-		Task:                prompts.Text(task),
+		Task:                taskText,
 		Subagent:            sub,
 		ProfileInstructions: profileInstructions(a.profileInstructions),
 		ProjectInstructions: a.projectInstructions,

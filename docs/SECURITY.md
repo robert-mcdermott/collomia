@@ -151,6 +151,47 @@ It is evaluated last. A deny or prompt rule, credential protection (`cat .env`
 still prompts), the one-time confirmation, and the `allowlist` posture are all
 decided before it.
 
+### Where Work reads
+
+`permissions.work_reach` decides how far the Work task profile reads without
+a prompt. Under `anywhere` (the default) a read outside the workspace is
+treated as a read inside it: the read-only file tools resolve any path, and a
+shell command that only prints may name one. Under `workspace` Work is held
+to its folder, as Developer always is.
+
+This widens what a model can read without a person seeing a prompt, so the
+terms are stated exactly:
+
+- **Reads only.** Writes resolve through a separate strict path and cannot
+  leave the workspace under this setting. The sandbox's write confinement is
+  unchanged.
+- **Credential stores are ruled on first.** A path the credential list
+  recognizes gets the `protect_credentials` answer before this setting is
+  consulted, for file tools and commands alike.
+- **A search does not open credential files.** `search_files` rooted outside
+  the workspace skips every file the credential list recognizes and reports
+  the count.
+- **A command that prints contents may not be pointed at a folder holding a
+  store.** `grep -r` on the home directory, `/`, `~/.config` or `~/.ssh`
+  asks. Programs that print names (`ls`, `find`, `du`, `stat`, `tree`) may.
+- **What the credential analysis cannot read is refused.** A path behind
+  `--flag=`, a wildcard given to a program that prints contents, a variable,
+  `~user`, and a backslash each take the command off the list.
+- **A closed set of programs.** Only programs that read the files they are
+  given. `git`, `go`, package managers and container tools stay inside the
+  workspace, because pointing them at another directory makes them read
+  configuration that can name a program to run.
+- **Rules come first.** A `deny` or `prompt` rule with a `path` applies to
+  the file tools. While any such rule exists the command half is withheld.
+- **It follows `sandbox_allow_read_outside_workspace`.** With that `false`
+  this setting has no effect.
+
+Its limits: the credential list is a list of well-known locations and file
+names, so a secret in an ordinary file is read as an ordinary file; a symlink
+is followed; and what Work reads enters the model's context and is sent to
+the provider, as everything a session reads is. Every outside read is in the
+audit ledger with the source `outside-read`.
+
 It is withheld entirely while any rule, or any delegated agent's restriction,
 asks or denies by `path`. Path rules match the paths a file tool declares and
 cannot see a shell command's arguments, so without this a `cat` would read,
@@ -448,6 +489,7 @@ a hidden mode:
 | `publication` | `off` | `prompt` | `deny` |
 | `unanalyzed_commands` | `sandbox` | `sandbox` | `prompt` |
 | `read_only_commands` | `allow` | `allow` | `prompt` |
+| `work_reach` | `anywhere` | `anywhere` | `workspace` |
 
 - Fields you set explicitly always win over the preset in the same layer,
   whichever is stricter.
@@ -465,7 +507,7 @@ a hidden mode:
   `sandbox_egress`, `sandbox_allow_read_outside_workspace`,
   `sandbox_tool_caches`, `command_env`, `network`, `commands`,
   `allow_outside_workspace`, `protect_credentials`, `publication`,
-  `unanalyzed_commands`, and `read_only_commands`, and applying identically to an explicit field and to a preset.
+  `unanalyzed_commands`, `read_only_commands`, and `work_reach`, and applying identically to an explicit field and to a preset.
   A project file's `frictionless` cannot undo
   a global `hardened`, and neither can a project file's explicit
   `"sandbox": "off"`. Refusals are listed by `collo config show` and

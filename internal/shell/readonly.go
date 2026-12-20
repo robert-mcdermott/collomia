@@ -3,6 +3,8 @@ package shell
 import (
 	"path/filepath"
 	"strings"
+
+	"github.com/robert-mcdermott/collomia/internal/secrets"
 )
 
 // A read-only command is one whose whole effect is to print something: it
@@ -42,7 +44,7 @@ import (
 // Unix tools; on Windows nothing is classified as read-only.
 
 // readOnlySegment reports whether one simple command is read-only.
-func readOnlySegment(tokens []string) bool {
+func readOnlySegment(tokens []string, reach *reach) bool {
 	if len(tokens) == 0 {
 		return true
 	}
@@ -74,12 +76,100 @@ func readOnlySegment(tokens []string) bool {
 			tokens = args[next:]
 			continue
 		}
-		return readOnlyInvocation(name, args)
+		return readOnlyInvocation(name, args, reach)
 	}
 	return false
 }
 
-func readOnlyInvocation(name string, args []string) bool {
+// reach describes a session that may read outside its workspace. A nil reach
+// is the ordinary case, where any argument that leaves the workspace takes a
+// command off the list.
+type reach struct {
+	// workspace resolves a relative argument such as ../notes.
+	workspace string
+	// used records that some argument did leave the workspace, which is what
+	// separates "reads the workspace" from "reads somewhere else".
+	used bool
+}
+
+// namesOnly lists the programs that report on files without printing what is
+// in them. Pointed at a home directory they show names and sizes; a program
+// that prints contents would show what the credential stores in it hold.
+var namesOnly = map[string]bool{
+	"ls": true, "stat": true, "du": true, "df": true, "basename": true, "dirname": true,
+	"realpath": true, "readlink": true, "eza": true, "exa": true, "file": true, "tree": true,
+	"find": true, "fd": true, "test": true, "[": true,
+}
+
+// printsContents lists the programs that print what is in the files they are
+// given. With namesOnly it is the whole set reach applies to. Everything else
+// on the read-only list stays inside the workspace: `git -C elsewhere status`
+// reads that repository's configuration, which can name a program to run.
+var printsContents = map[string]bool{
+	"cat": true, "head": true, "tail": true, "wc": true, "nl": true, "tac": true, "rev": true,
+	"cut": true, "tr": true, "column": true, "fold": true, "paste": true, "join": true, "comm": true,
+	"diff": true, "cmp": true, "strings": true, "hexdump": true, "od": true, "xxd": true,
+	"md5": true, "md5sum": true, "shasum": true, "sha1sum": true, "sha256sum": true, "sha512sum": true, "cksum": true,
+	"grep": true, "egrep": true, "fgrep": true, "ag": true, "rg": true, "bat": true,
+	"sort": true, "uniq": true, "sed": true, "awk": true, "jq": true,
+}
+
+// allows reports whether an argument that leaves the workspace is one a
+// session with reach may read without asking.
+//
+// It is narrower than "anything outside". The credential analysis reads
+// whole arguments as written, so the forms it cannot see are refused here: a
+// path behind `--flag=`, a pattern the shell would expand into names nobody
+// has read, and a directory that holds a credential store when the program
+// prints what it finds there.
+func (r *reach) allows(name, arg string) bool {
+	if r == nil || !(namesOnly[name] || printsContents[name]) || strings.Contains(arg, `\`) || expands(arg) {
+		return false
+	}
+	for _, piece := range strings.FieldsFunc(arg, func(r rune) bool { return r == '=' || r == '{' || r == '}' || r == ',' || r == ':' }) {
+		if strings.HasPrefix(piece, "-") {
+			at := strings.IndexAny(piece, "/~.")
+			if at < 0 {
+				continue
+			}
+			piece = piece[at:]
+		}
+		if piece == "/dev/null" || !outsidePath(piece) {
+			continue
+		}
+		if strings.HasPrefix(piece, "~") && piece != "~" && !strings.HasPrefix(piece, "~/") {
+			// ~other is another user's home; nothing here resolves it.
+			return false
+		}
+		if secrets.ClassifyArgument(piece, r.workspace) != "" {
+			return false
+		}
+		if namesOnly[name] {
+			continue
+		}
+		if strings.ContainsAny(piece, "*?[") || secrets.EnclosesArgument(piece, r.workspace) != "" {
+			return false
+		}
+	}
+	r.used = true
+	return true
+}
+
+// outsidePath reports one piece of an argument that names a path outside the
+// directory the command starts in.
+func outsidePath(piece string) bool {
+	if strings.HasPrefix(piece, "/") || strings.HasPrefix(piece, "~") {
+		return true
+	}
+	for _, component := range strings.Split(piece, "/") {
+		if component == ".." {
+			return true
+		}
+	}
+	return false
+}
+
+func readOnlyInvocation(name string, args []string, reach *reach) bool {
 	check, known := readOnlyPrograms[name]
 	if !known {
 		if versionProbes[name] {
@@ -102,7 +192,7 @@ func readOnlyInvocation(name string, args []string) bool {
 		if scripts[i] {
 			continue
 		}
-		if leavesWorkspace(arg) {
+		if leavesWorkspace(arg) && !reach.allows(name, arg) {
 			return false
 		}
 	}
@@ -129,13 +219,8 @@ func leavesWorkspace(arg string) bool {
 		if piece == "/dev/null" {
 			continue
 		}
-		if strings.HasPrefix(piece, "/") || strings.HasPrefix(piece, "~") {
+		if outsidePath(piece) {
 			return true
-		}
-		for _, component := range strings.Split(piece, "/") {
-			if component == ".." {
-				return true
-			}
 		}
 	}
 	return false
@@ -639,20 +724,41 @@ func readOnlyRedirections(command string) bool {
 
 // readOnlyCommand is the whole-command answer. It is computed only for a
 // command the analysis could read in full and found nothing to confirm in.
-func readOnlyCommand(a *Analysis, segments []parsedSegment) bool {
+//
+// The second result is the answer for a session that may read outside its
+// workspace: true when the command is read-only but for naming such a path.
+// The two are never both true.
+func readOnlyCommand(a *Analysis, segments []parsedSegment, workspace string) (inside, outside bool) {
 	if !a.Inspectable || len(a.HardDenyReasons) > 0 || len(a.ConfirmReasons) > 0 ||
 		len(a.PublicationTargets) > 0 || a.NetworkCommand || len(segments) == 0 {
-		return false
+		return false, false
 	}
 	if filepath.Separator != '/' {
-		return false
+		return false, false
 	}
+	if !readOnlyRedirections(a.Raw) {
+		return false, false
+	}
+	// A group or subshell is still a list of simple commands, each checked
+	// here. A keyword such as `for` or `if` is not on the list.
+	inside = true
 	for _, segment := range segments {
-		if !readOnlySegment(segment.tokens) {
-			return false
+		if !readOnlySegment(segment.tokens, nil) {
+			inside = false
+			break
 		}
-		// A group or subshell is still a list of simple commands, each
-		// checked here. A keyword such as `for` or `if` is not on the list.
 	}
-	return readOnlyRedirections(a.Raw)
+	if inside {
+		return true, false
+	}
+	if len(a.CredentialTargets) > 0 {
+		return false, false
+	}
+	wider := &reach{workspace: workspace}
+	for _, segment := range segments {
+		if !readOnlySegment(segment.tokens, wider) {
+			return false, false
+		}
+	}
+	return false, wider.used
 }

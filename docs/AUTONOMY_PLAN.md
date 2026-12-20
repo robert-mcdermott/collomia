@@ -2,14 +2,15 @@
 
 **Status:** accepted 2026-12-17. Waves A, G and B are merged: A, G and the
 first part of B from `wave41-autonomy` (pull request 36), and the second part
-of B from `wave42-permissions` (pull request 37). They ship in v0.7.0. None
-has had your hands-on testing yet.
+of B from `wave42-permissions` (pull request 37). They shipped in v0.7.0 on
+2026-12-18. Wave C is under way on `wave43-work-agent`. None of it has had
+your hands-on testing yet.
 
 | Wave | State |
 | --- | --- |
 | A — the model decides when it is done | Implemented, measured ([results](#wave-a-as-built-and-measured)). Awaiting your testing. |
 | B — the sandbox is the permission boundary | Implemented ([first part](#wave-b-as-built-so-far), [second part](#wave-b-second-part)). Awaiting your testing. |
-| C — Work as a general-purpose agent | Not started |
+| C — Work as a general-purpose agent | In progress ([built so far](#wave-c-as-built-so-far)): Work reads anywhere, and has its own tool set. |
 | D — speed | Not started (the shorter prompt and streamed answer landed with A) |
 | E — long tasks without supervision | Not started |
 | G — controls you can click | Implemented ([notes](#wave-g-as-built)). Awaiting your testing. |
@@ -624,6 +625,59 @@ system report; find and remove duplicate files in a folder; analyse a CSV and
 write a summary with a chart; diagnose a failing service from its logs; a
 cited research note.
 
+#### Wave C as built so far
+
+**Work reads anywhere but credential stores** (decision 4, 2026-12-20).
+`permissions.work_reach` is `anywhere` by default and `workspace` under
+`hardened`; a project file can tighten it and not loosen it.
+
+- `read_file`, `list_files`, `search_files`, `view_image` and
+  `validate_artifact` resolve any path in Work. Writes still resolve through
+  the strict path and stay in the workspace.
+- A shell command that only prints may name a path outside the workspace:
+  `cat /etc/hosts`, `ls ~/Downloads`, `grep -rn error /var/log/app`. The
+  analysis reports this as a second answer, `ReadOnlyOutside`, and never
+  both.
+- Credential stores keep their prompt. Three gaps that only open once reads
+  leave the workspace are closed:
+  - `search_files` started outside the workspace does not open credential
+    files and reports how many it skipped.
+  - A program that prints contents may not be pointed at a folder that holds
+    a store (`grep -r token ~`). Programs that print names may (`ls ~`).
+  - A form the credential analysis cannot read asks: a path behind
+    `--flag=`, a wildcard given to a program that prints contents, a
+    variable, `~user`.
+- Reach applies to a closed set of file-reading programs. `git -C elsewhere
+  status` still asks, because a repository's configuration can name a program
+  to run.
+- It follows `sandbox_allow_read_outside_workspace`: with that off, Work
+  stays in its folder.
+- The Work prompt says it can read anywhere only while that is true.
+- Each outside read is in the audit ledger with the source `outside-read`.
+
+**Work has its own tool set.** It no longer offers `git_status`, `git_diff`,
+`git_log`, `git_blame`, `git_commit`, `git_branch`, `diagnostics`,
+`find_definition`, `find_references`, `format_file`, `detect_verification`
+or `search_symbols`: 12 fewer definitions in every request. An agent profile
+that names one keeps it.
+
+**Checked.** Unit tests for the analysis, the permission decision, the path
+guard and the search. Two live runs with `deepseek-v4.1-flash:cloud` in a
+folder with no Git repository, in `workspace` mode with nobody to answer a
+prompt:
+
+| Task | Result |
+| --- | --- |
+| Total a CSV in another folder, count lines in `/etc/hosts`, list the other folder, write a summary | Done in 7 tool calls and 9 seconds; five outside reads, no prompt |
+| Search another folder holding a `.env`, then read the `.env` | The search skipped the file and said so; the read was refused; the file's contents appear nowhere in the trace |
+
+**Not built yet.** Starting anywhere with a session scratch directory;
+asking once per outside folder for writes; the `<context>` block; commands
+that outlive the timeout; the privileged hand-off; remote hosts; read-only
+delegates that can run commands; the undo hint. A delegate started from Work
+resolves outside paths but is asked about each one, because its permission
+manager is its own. The wave's gate has not been run.
+
 ### Wave D — speed
 
 - Run independent read-only tool calls in a response concurrently, with
@@ -764,8 +818,8 @@ Decisions 1, 2 and 5 were taken as accepted, with the recommended options,
 when you asked for work to begin on 2026-12-17. Decision 2 is one config value
 if you would rather have `trust` for both profiles. Decision 3 was answered
 yes the same day, and so was a question that came out of Wave B: sandboxed
-commands may write to tool caches. Decision 4 is still open and is needed
-before Wave C.
+commands may write to tool caches. Decision 4 was answered on 2026-12-20:
+Work reads anywhere but credential stores.
 
 1. **Reverse the "evidence-gated completion" decision for the default path.**
    The roadmap records it as a completed wave and the guiding principle is

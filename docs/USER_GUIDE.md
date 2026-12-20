@@ -1094,6 +1094,7 @@ get `standard`, which is exactly what earlier releases did.
 | `publication` | `off` | `prompt` | `deny` |
 | `unanalyzed_commands` | `sandbox` | `sandbox` | `prompt` |
 | `read_only_commands` | `allow` | `allow` | `prompt` |
+| `work_reach` | `anywhere` | `anywhere` | `workspace` |
 
 No preset sets `sandbox_egress`. Scoped egress is enforceable on macOS only,
 so folding it into a cross-platform bundle would make one preset name mean
@@ -1145,8 +1146,8 @@ ambiguous.
 applies to `sandbox`, `sandbox_allow_network`, `sandbox_egress`,
 `sandbox_allow_read_outside_workspace`, `command_env`, `network`, `commands`,
 `sandbox_tool_caches`, `allow_outside_workspace`, `protect_credentials`,
-`publication`, `unanalyzed_commands`, and `read_only_commands`, and it
-applies the same way to an explicit field and to a preset:
+`publication`, `unanalyzed_commands`, `read_only_commands`, and
+`work_reach`, and it applies the same way to an explicit field and to a preset:
 
 | global (`~/.collomia/config.json`) | project (`.collomia.json`) | effective |
 | --- | --- | --- |
@@ -1199,6 +1200,7 @@ layer is read at all; these rules decide what it may do once it is trusted.
 | `protect_credentials` | string | `off`, `prompt` (default), or `deny`. Protects recognized credential-store locations from file tools and commands; a matching operation-scoped rule may authorize `prompt`, while `deny` cannot be overridden by a session grant. See [Credential files](#credential-files). |
 | `publication` | string | `off`, `prompt` (default), or `deny`. Decides what happens when an action puts something outside this machine: publishing a package or image, opening a pull request or release, applying infrastructure, pushing to a Git remote, or running a command on another host. Under `prompt` it is not covered by autopilot or a tool-wide "always allow"; a rule naming the operation is. See [Publishing outside this machine](#publishing-outside-this-machine). |
 | `read_only_commands` | string | `allow` (default) or `prompt`. Whether a shell command that only prints (`ls`, `grep`, `git status`) runs without asking in every mode. See [Commands that only read](#commands-that-only-read). |
+| `work_reach` | string | `anywhere` (default) or `workspace`. How far the Work task profile reads without asking. See [Where Work can read](#where-work-can-read). |
 | `unanalyzed_commands` | string | `sandbox` (default) or `prompt`. What `autopilot` does with a command whose effect could not be read from its text: inline code, command substitution, or a program piped into an interpreter. `sandbox` runs it without asking when the OS sandbox will confine its writes; `prompt` always asks. Destructive, credential-reaching and publishing commands keep their own prompts. See [Commands the analyzer cannot read](#commands-the-analyzer-cannot-read). |
 | `command_env` | string | `full`, `filtered`, or `minimal`; if omitted while sandboxing is enabled, `filtered` is used. See [Command environment](#command-environment). |
 | `reviewer_command` | string | Optional external policy reviewer for otherwise auto-approved non-read actions. |
@@ -3069,6 +3071,7 @@ complete set is worth having:
 | `analysis` | command analysis, e.g. an uninspectable command |
 | `sandbox` | an unanalyzed command allowed in `autopilot` because the OS sandbox confines it |
 | `read-only` | a shell command whose whole effect is to print, allowed by `permissions.read_only_commands` |
+| `outside-read` | a read outside the workspace in the Work profile, allowed by `permissions.work_reach` |
 | `interactive-edit` | a command the person rewrote in the approval dialog; the rule names the command it replaced |
 | `safety` | a built-in catastrophic denial or one-time confirmation |
 | `credentials` | `permissions.protect_credentials` |
@@ -3405,6 +3408,65 @@ collo --mode work --cwd /path/to/work-folder
 /mode work
 /status
 ```
+
+#### Where Work can read
+
+System administration reads `/etc` and log directories. Data work pulls from
+`~/Downloads`. Neither lives in one folder, so in Work a read does not stop at
+the workspace:
+
+```jsonc
+"permissions": {
+  "work_reach": "anywhere"   // anywhere | workspace
+}
+```
+
+- **What reads without asking.** `read_file`, `list_files`, `search_files`,
+  `view_image` and `validate_artifact` on any path, and a shell command that
+  only prints and names a path outside the workspace: `cat /etc/hosts`,
+  `ls -la ~/Downloads`, `grep -rn error /var/log/app`,
+  `tail -100 /var/log/system.log`. This holds in `ask`, `workspace` and
+  `autopilot`.
+- **What still asks.** A credential store: an SSH or GPG key, a cloud token
+  file, a `.env`, a `.pem`. The list is the one under
+  [credential protection](#credential-files), and `protect_credentials:
+  "deny"` refuses instead of asking.
+- **Searches skip credential files.** `search_files` started outside the
+  workspace does not open them, and says how many it left out.
+- **Commands that print contents stay out of folders that hold a store.**
+  `grep -r token ~` and `rg secret ~/.config` ask, because the folder contains
+  `~/.ssh` or a token cache. `ls ~` and `find ~ -name '*.pdf'` do not, because
+  they print names. `grep -r error ~/Documents` does not ask.
+- **Forms the check cannot read ask.** A path behind `--flag=`, a wildcard in
+  a path given to a program that prints contents (`cat ~/Downloads/*.csv`), a
+  variable (`$HOME`), or another user's home (`~bob`).
+- **Only file-reading programs.** `git -C /other/repo status` still asks: a
+  repository's configuration can name a program to run.
+- **Writes do not change.** `write_file`, `edit_file` and `apply_patch` stay
+  in the workspace, and the sandbox still confines what commands write.
+- **Rules still apply.** A `deny` or `prompt` rule with a `path` is checked
+  first. While any rule asks or denies by path, the shell-command half is
+  withheld, as [read-only commands](#commands-that-only-read) are.
+- **It follows the sandbox.** If `sandbox_allow_read_outside_workspace` is
+  `false`, Work stays in its folder whatever this says.
+- **Not Developer.** Developer reads its workspace, as before.
+- **To turn it off** set `"work_reach": "workspace"`. The `hardened` preset
+  does, and a project file can turn it off but not on.
+
+What it does not protect against: a symlink outside the workspace that points
+at a credential file is followed, and a secret kept in a file with an
+ordinary name is read like any other file. `collo audit` shows every outside
+read with the source `outside-read`.
+
+#### Work's tools
+
+Work leaves out the tools that only make sense for software in a repository:
+`git_status`, `git_diff`, `git_log`, `git_blame`, `git_commit`, `git_branch`,
+`diagnostics`, `find_definition`, `find_references`, `format_file`,
+`detect_verification` and `search_symbols`. In a folder that is a repository,
+`git status` through `run_command` still works and still runs without a
+prompt. An [agent profile](#agent-profiles) that names one of them in `tools`
+keeps it.
 
 The choice is append-only session metadata. Resume and `/sessions` restore the
 saved profile; `/new` inherits the current one; sessions created by older

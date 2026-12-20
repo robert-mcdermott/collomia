@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/robert-mcdermott/collomia/internal/secrets"
 	"io"
 	"os"
 	"path/filepath"
@@ -101,7 +102,15 @@ func (t ListFilesTool) Execute(_ context.Context, raw json.RawMessage) (string, 
 	var lines []string
 	err = filepath.WalkDir(root, func(p string, d os.DirEntry, e error) error {
 		if e != nil {
-			return e
+			if p == root {
+				return e
+			}
+			// One unreadable folder should not fail the listing of
+			// everything beside it; a home directory always has some.
+			if d != nil && d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
 		}
 		rel, _ := filepath.Rel(root, p)
 		if rel == "." {
@@ -163,10 +172,11 @@ func (t SearchFilesTool) Execute(ctx context.Context, raw json.RawMessage) (stri
 	if err != nil {
 		return "", err
 	}
-	root, _, err := t.Guard.ResolveRead(a.Path)
+	root, outsideRoot, err := t.Guard.ResolveRead(a.Path)
 	if err != nil {
 		return "", err
 	}
+	skipped := 0
 	if a.MaxResults <= 0 {
 		a.MaxResults = 200
 	}
@@ -196,6 +206,13 @@ func (t SearchFilesTool) Execute(ctx context.Context, raw json.RawMessage) (stri
 		if e != nil || info.Size() > maxReadBytes {
 			return nil
 		}
+		if outsideRoot && secrets.Classify(p) != "" {
+			// A search that starts outside the workspace was approved for
+			// the folder it names, not for the key files it walks past.
+			// read_file on one of them asks.
+			skipped++
+			return nil
+		}
 		f, e := os.Open(p)
 		if e != nil {
 			return nil
@@ -211,6 +228,9 @@ func (t SearchFilesTool) Execute(ctx context.Context, raw json.RawMessage) (stri
 			}
 			if re.MatchString(text) {
 				rel, _ := filepath.Rel(t.Guard.Workspace, p)
+				if outsideRoot {
+					rel = p
+				}
 				matches = append(matches, fmt.Sprintf("%s:%d:%s", filepath.ToSlash(rel), line, text))
 				if len(matches) >= a.MaxResults {
 					break
@@ -226,10 +246,14 @@ func (t SearchFilesTool) Execute(ctx context.Context, raw json.RawMessage) (stri
 	if err != nil && !errors.Is(err, io.EOF) {
 		return "", err
 	}
-	if len(matches) == 0 {
-		return "(no matches)", nil
+	note := ""
+	if skipped > 0 {
+		note = fmt.Sprintf("\n(%d credential file(s) were not searched; read_file asks before opening one)", skipped)
 	}
-	return strings.Join(matches, "\n"), nil
+	if len(matches) == 0 {
+		return "(no matches)" + note, nil
+	}
+	return strings.Join(matches, "\n") + note, nil
 }
 
 func skipGeneratedTree(name string) bool {

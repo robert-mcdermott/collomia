@@ -43,6 +43,7 @@ func fragments() map[string]any {
 		TaskDeveloperLean:     nil,
 		TaskWork:              nil,
 		TaskWorkLean:          nil,
+		TaskWorkReach:         nil,
 		SubagentResearch:      nil,
 		SubagentImplement:     nil,
 		ProfileInstructions:   "profile body",
@@ -151,7 +152,11 @@ func TestLeanPromptRetainsLoadBearingRules(t *testing.T) {
 // decision, not drift.
 func TestLeanPromptIsShort(t *testing.T) {
 	for _, task := range []string{TaskDeveloperLean, TaskWorkLean} {
-		out := Agent(SystemView{Lean: true, Workspace: "/repo", OS: "darwin", Arch: "arm64", Task: Text(task), Mode: Text(ModeExecutionLean)})
+		text := Text(task)
+		if task == TaskWorkLean {
+			text += "\n" + Text(TaskWorkReach)
+		}
+		out := Agent(SystemView{Lean: true, Workspace: "/repo", OS: "darwin", Arch: "arm64", Task: text, Mode: Text(ModeExecutionLean)})
 		if len(out) > 4096 {
 			t.Errorf("lean prompt (%s) is %d bytes; keep it under 4096", task, len(out))
 		}

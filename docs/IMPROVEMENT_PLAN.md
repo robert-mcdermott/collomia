@@ -24,6 +24,27 @@ boundaries, and non-goals. These waves do not reopen completed milestones.
   default) merged in pull request 37. All of it awaits user testing. The
   plan's status table and its "as built" sections say what is left and which
   decisions are open.
+- **Wave C, first slice (2026-12-20), on `wave43-work-agent`: Work reads
+  anywhere.** The user answered the plan's fourth decision: Work reads
+  anywhere but credential stores.
+  - `permissions.work_reach` (`anywhere` by default, `workspace` under
+    `hardened`, monotonic) lets Work's read-only file tools and print-only
+    shell commands read outside the workspace without a prompt.
+  - Credential stores are ruled on first; `search_files` skips them outside
+    the workspace; a program that prints contents may not be pointed at a
+    folder holding a store.
+  - Work no longer offers the Git wrappers, language-server tools,
+    `detect_verification` or `search_symbols`.
+  - Checked by unit tests and two live runs with `deepseek-v4.1-flash:cloud`
+    in a folder with no Git repository. Not user tested.
+  - Next in the wave: start anywhere with a session scratch directory,
+    per-folder write grants, then long-running commands. Read-only delegates
+    that run commands touch delegation, so read the orchestration strategy
+    first.
+- **Release (2026-12-18): v0.7.0 published.** The tag workflow passed, the
+  draft's checksums and attestations were verified, and the release is marked
+  Latest. Its notes were written from the changelog. The PowerShell installer
+  was not run against the published release.
 - **Release (2026-12-17): v0.7.0 preparation, on `release-v0.7.0`.** The user
   asked when the next release could be published and chose a stable v0.7.0
   over a `v0.7.0-beta.1` prerelease.

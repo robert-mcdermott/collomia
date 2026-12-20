@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 
 	"github.com/robert-mcdermott/collomia/internal/safefile"
 )
@@ -20,8 +21,29 @@ type PathGuard struct {
 	//
 	// This is a read allowance only. Writes resolve through MutationTarget,
 	// which uses the strict path, so nothing here can be modified.
-	ReadRoots   []string
+	ReadRoots []string
+	// reach, when set, lets read-only tools resolve any path. Writes still
+	// resolve through the strict path. It is shared by pointer so a tool
+	// holding a copy of the guard sees a change of task profile.
+	reach       *atomic.Bool
 	workspaceID safefile.RootIdentity
+}
+
+// SetReadAnywhere turns reading outside the workspace on or off for the
+// read-only tools. It is how Work reaches /etc, a log directory or
+// ~/Downloads without the user copying files into the workspace first. The
+// permission layer still decides whether such a read needs asking about, and
+// a credential store always does.
+func (g *PathGuard) SetReadAnywhere(on bool) {
+	if g != nil && g.reach != nil {
+		g.reach.Store(on)
+	}
+}
+
+// ReadsAnywhere reports whether read-only tools may resolve paths outside the
+// workspace.
+func (g *PathGuard) ReadsAnywhere() bool {
+	return g != nil && g.reach != nil && g.reach.Load()
 }
 
 // MutationTarget resolves policy exactly as Resolve does, then anchors the
@@ -74,7 +96,7 @@ func NewPathGuard(workspace string, allowOutside bool) (*PathGuard, error) {
 	if err != nil {
 		return nil, fmt.Errorf("capture workspace mutation root: %w", err)
 	}
-	return &PathGuard{Workspace: filepath.Clean(abs), AllowOutside: allowOutside, workspaceID: identity}, nil
+	return &PathGuard{Workspace: filepath.Clean(abs), AllowOutside: allowOutside, workspaceID: identity, reach: new(atomic.Bool)}, nil
 }
 
 // ResolveRead is Resolve plus the read-only roots. Only genuinely read-only
@@ -158,7 +180,7 @@ func (g *PathGuard) resolve(requested string, read bool) (resolved string, outsi
 	}
 	outside = rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel)
 	if outside && !g.AllowOutside {
-		if read && g.readableOutside(resolved) {
+		if read && (g.ReadsAnywhere() || g.readableOutside(resolved)) {
 			return resolved, true, nil
 		}
 		return "", true, fmt.Errorf("path %q is outside workspace %s; keep scratch files inside the workspace (for example under .collomia-tmp/) or set permissions.allow_outside_workspace to grant file-tool access; command-sandbox access to an OS temp directory does not grant file tools access there", requested, g.Workspace)

@@ -334,16 +334,25 @@ are in [docs/AUTONOMY_PLAN.md](docs/AUTONOMY_PLAN.md).
   run an edited command, and sandboxed commands get the parent environment
   without what looks like a secret (`command_env: "filtered"`, the new
   default under a sandbox; `minimal` restores the allowlist).
-- Waves C (Work as a general-purpose agent), D (speed), E (long tasks) and F
-  (measure, then delete) are not started. C needs a decision recorded in the
-  plan.
-- **Release: v0.7.0 is prepared on `release-v0.7.0`** and carries Waves A, G
-  and B. The user chose a stable release over a `-beta.1` prerelease on
-  2026-12-17. The waves ship without manual acceptance, and Wave A's gate (the
-  Kanban30 rerun and three Work acceptance tasks) has not been run;
-  [docs/BETA.md](docs/BETA.md) says so. Merging the release PR, tagging and
-  publishing the draft are the user's steps, per
-  [docs/RELEASING.md](docs/RELEASING.md).
+- **Wave C (Work as a general-purpose agent) is in progress on
+  `wave43-work-agent`.** The user decided on 2026-12-20 that Work reads
+  anywhere but credential stores. Built so far: `permissions.work_reach`
+  (Work's file tools and print-only shell commands read outside the
+  workspace without a prompt), and a Work tool set without the repository
+  and language-server tools. Not built yet: starting anywhere with a session
+  scratch directory, per-folder write grants, the per-message context block,
+  commands that outlive their timeout, the privileged hand-off, remote
+  hosts, and read-only delegates that can run commands. The wave's gate (five
+  live tasks with no Git repository) has not been run. The plan's
+  [as-built section](docs/AUTONOMY_PLAN.md#wave-c-as-built-so-far) has the
+  detail.
+- Waves D (speed), E (long tasks) and F (measure, then delete) are not
+  started.
+- **Release: v0.7.0 was published on 2026-12-18** with Waves A, G and B. The
+  user chose a stable release over a `-beta.1` prerelease. The waves shipped
+  without manual acceptance, and Wave A's gate (the Kanban30 rerun and three
+  Work acceptance tasks) has not been run; [docs/BETA.md](docs/BETA.md) says
+  so. The PowerShell installer was not run against the published release.
 
 ## Completed wave — Work as a general-purpose task profile
 

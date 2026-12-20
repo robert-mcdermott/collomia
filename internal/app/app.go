@@ -594,6 +594,7 @@ func New(ctx context.Context, opts Options) (*Runtime, error) {
 	agentRuntime.SetGoalWriterVerifier(func(verifyCtx context.Context, id string) ([]agent.DelegateVerification, error) {
 		return runtime.VerifyDelegateSuite(verifyCtx, id, nil)
 	})
+	runtime.applyReach()
 	if err := runtime.alignChangeTurns(); err != nil {
 		runtime.Close()
 		return nil, err
@@ -1858,6 +1859,7 @@ func (r *Runtime) SwitchSession(id string) error {
 	r.Agent.SetUsage(sess.Usage())
 	r.Agent.SetTaskMode(mode)
 	r.TaskMode = mode
+	r.applyReach()
 	sess.FlushInterrupted()
 	r.Agent.SetHooks(sess.AppendMessage, sess.AppendCompaction)
 	r.Agent.SetPersistenceGuard(sess.Err)
@@ -2129,7 +2131,34 @@ func (r *Runtime) SetTaskMode(value string) error {
 	}
 	r.TaskMode = mode
 	r.Agent.SetTaskMode(mode)
+	r.applyReach()
 	return nil
+}
+
+// ReadsAnywhere reports whether the active task profile may read outside the
+// workspace without asking: Work under permissions.work_reach "anywhere".
+//
+// It also requires the sandbox to allow reads outside the workspace. A user
+// who confined command reads has said where reading stops, and the file tools
+// should not reach past a line the commands are held to.
+func (r *Runtime) ReadsAnywhere() bool {
+	if r == nil || r.TaskMode != taskmode.Work {
+		return false
+	}
+	permissions := r.Config.Permissions
+	return permissions.WorkReach != appconfig.WorkReachWorkspace && permissions.SandboxAllowReadOutsideWorkspace
+}
+
+// applyReach brings the file tools and the permission layer in line with the
+// active task profile. Call it whenever the profile changes.
+func (r *Runtime) applyReach() {
+	on := r.ReadsAnywhere()
+	if r.Registry != nil {
+		r.Registry.Guard().SetReadAnywhere(on)
+	}
+	if r.Permissions != nil {
+		r.Permissions.SetOutsideReads(on)
+	}
 }
 
 // SelectAgent applies a named primary profile without resetting conversation
