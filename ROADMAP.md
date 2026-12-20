@@ -340,8 +340,8 @@ are in [docs/AUTONOMY_PLAN.md](docs/AUTONOMY_PLAN.md).
   (Work's file tools and print-only shell commands read outside the
   workspace without a prompt), a session grant for writing an outside folder,
   a per-session scratch directory under `~/.collomia/scratch/`, `collo work`,
-  and a Work tool set without the repository and language-server tools. Not
-  built yet: the per-message context block,
+  a per-message context block (date, folder, autonomy, sandbox), and a Work
+  tool set without the repository and language-server tools. Not built yet:
   commands that outlive their timeout, the privileged hand-off, remote
   hosts, and read-only delegates that can run commands. The wave's gate (five
   live tasks with no Git repository) has not been run. The plan's

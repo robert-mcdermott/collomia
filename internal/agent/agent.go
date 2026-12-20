@@ -393,7 +393,7 @@ func (a *Agent) RunWithParts(ctx context.Context, prompt string, parts []provide
 		wrapped = reportError(send, wrapped)
 		return "", wrapped
 	}
-	a.appendMessage(provider.Message{Role: "user", Content: prompt, Parts: retainedParts})
+	a.appendMessage(provider.Message{Role: "user", Content: prompt, Parts: retainedParts, Context: a.messageContext()})
 	a.recordUserPrompt()
 	if err := a.checkPersistence(); err != nil {
 		return "", reportError(send, err)
@@ -543,6 +543,7 @@ func (a *Agent) RunWithParts(ctx context.Context, prompt string, parts []provide
 		// generated here rather than retained in the session and so has no
 		// attachment to resolve.
 		messages = a.withPinnedState(messages)
+		messages = withMessageContext(messages)
 		if client == nil {
 			err := reportError(send, errors.New("no provider client configured"))
 			return "", err

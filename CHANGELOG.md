@@ -45,6 +45,13 @@ an accurate one; their history is in the Git log and in
 
 ### Added
 
+- **Each message tells the model the date and what it may do.** A short
+  block travels with every message you send: the date and time, the folder,
+  the platform and shell, the autonomy level, and whether commands are
+  sandboxed. Models otherwise guess the year they were trained in. It is not
+  shown in the transcript, it is saved with the session so a resumed
+  conversation repeats it exactly, and it is left out under
+  `options.completion: "strict"` and for delegated agents.
 - `collo work` starts the interactive session in the Work task profile in the
   current folder. It is `collo --mode work`.
 

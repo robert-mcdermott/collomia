@@ -674,6 +674,13 @@ a prompt and removed at exit if empty.
 **`collo work`** is `collo --mode work`. A folder with no `.collomia.json`
 already needed no init or trust step.
 
+**A context block per message.** Each user message carries the date and
+time, folder, platform and shell, autonomy level and sandbox state, stored
+with the message so later requests repeat it byte for byte and the cached
+prefix survives. It applies to both profiles under the lean prompt, and is
+left out under `strict` and for delegates. Asked the date with no tools, the
+live model answered with the correct day, autonomy level and sandbox state.
+
 **Checked.** Unit tests for the analysis, the permission decision, the path
 guard and the search. Two live runs with `deepseek-v4.1-flash:cloud` in a
 folder with no Git repository, in `workspace` mode with nobody to answer a
@@ -693,8 +700,8 @@ between Work and this wave's gate of one prompt per task. Whether an
 enforcing sandbox should stand in for that prompt in `workspace` mode, as it
 does for unreadable commands in `autopilot`, is a decision for you.
 
-**Not built yet.** The `<context>` block; commands
-that outlive the timeout; the privileged hand-off; remote hosts; read-only
+**Not built yet.** Commands that outlive the timeout; the privileged
+hand-off; remote hosts; read-only
 delegates that can run commands; the undo hint; pruning old scratch
 directories. A delegate started from Work resolves outside paths but is asked
 about each one, because its permission manager is its own. The dialog's

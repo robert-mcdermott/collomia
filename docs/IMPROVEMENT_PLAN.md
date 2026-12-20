@@ -43,7 +43,10 @@ boundaries, and non-goals. These waves do not reopen completed milestones.
   - Open question for the user: in `workspace` mode a command that is not
     read-only still asks, which is what stands between Work and the wave's
     gate of one prompt per task.
-  - Next in the wave: the context block, then long-running commands. Read-only delegates
+  - Third slice: a context block with each user message (date, folder,
+    platform, autonomy, sandbox), under the lean prompt in both profiles.
+  - Next in the wave: commands that outlive their timeout, then the
+    privileged hand-off. Read-only delegates
     that run commands touch delegation, so read the orchestration strategy
     first.
 - **Release (2026-12-18): v0.7.0 published.** The tag workflow passed, the

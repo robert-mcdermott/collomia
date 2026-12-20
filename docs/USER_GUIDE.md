@@ -3494,6 +3494,28 @@ Start Work in whatever folder you are in with `collo work`, which is
 `collo --mode work`. A folder with no `.collomia.json` needs no `collo init`
 and no `collo trust`.
 
+#### What the model is told with each message
+
+Every message you send carries a short block the model reads and you do not
+see:
+
+```text
+<context>
+date: Sunday 2026-12-20 15:42 PST
+folder: /Users/you/reports
+platform: darwin/arm64, shell zsh
+autonomy: workspace (writes in the workspace go ahead; other commands ask)
+sandbox: on (a command can write only the workspace, temporary and scratch directories, and folders the user allowed)
+</context>
+```
+
+- A model does not know today's date, and the autonomy level and sandbox
+  state change what a sensible next step is.
+- It is saved with the message, so a resumed session sends the same text and
+  the date in it is the date the message was sent.
+- It applies to Developer and Work. It is left out under
+  `options.completion: "strict"` and for delegated agents.
+
 #### Work's tools
 
 Work leaves out the tools that only make sense for software in a repository:
