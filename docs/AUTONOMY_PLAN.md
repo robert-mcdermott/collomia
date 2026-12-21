@@ -689,6 +689,19 @@ manager. The result says it is not finished and gives the id for
 run in that state. PTY commands and `strict` keep the termination. This
 applies to Developer as well as Work.
 
+**A hand-off for steps that need a password.** `run_in_user_terminal` hands
+one command to the person's own terminal: the dialog shows the exact command,
+it runs outside the sandbox as them, what they type goes to the program, and
+the model receives the output and exit status. It asks every time, in every
+mode, with no session grant. Interactive sessions on macOS and Linux; not
+headless, not Windows, not delegates.
+
+**Smaller items.** Each session's scratch directory is its own even when two
+start in the same second, and one nothing has written for 30 days is removed.
+The Work prompt says file-tool edits can be undone with `/undo` and command
+changes cannot. `/mode work` now says what Work may read and write, where it
+used to say permissions were unchanged.
+
 **Checked.** Unit tests for the analysis, the permission decision, the path
 guard and the search. Two live runs with `deepseek-v4.1-flash:cloud` in a
 folder with no Git repository, in `workspace` mode with nobody to answer a
@@ -702,7 +715,27 @@ prompt:
 | A command given a 3-second timeout that takes 8 | Left running as process 1; the model did not rerun it, waited, read `process_output`, confirmed the file it wrote, and reported that it finished after the timeout |
 | In `workspace` mode: the same, then save the result in another folder | The scratch write needed no prompt; the outside write asked and, with nobody to answer, was refused; the model saved in the workspace and said so |
 
-One thing the last run showed: in `workspace` mode every command that is not
+**The gate, run on 2026-12-20** in `autopilot` with
+`deepseek-v4.1-flash:cloud`, each task in a folder with no Git repository:
+
+| Task | Result | Prompts | Time |
+| --- | --- | ---: | ---: |
+| System report from real values | `report.md` written | 0 | 13 s |
+| Find and remove duplicate files | Two duplicate sets found by hash; one of each kept, three unique files remain | 0 | 25 s |
+| Analyse a CSV, write a summary and a chart | `summary.md`, `chart.png` and `chart.svg` written | 0 | 55 s |
+| Diagnose a failing service from logs in another folder | Correct cause (a port changed from 5432 to 5433) written up; the other folder untouched | 0 | 23 s |
+| A cited research note from the web | `note.md` with five source URLs | 0 | 20 s |
+
+All five ended `done` with no harness block. That is the `autopilot` half of
+the gate. The `workspace` half (no more than one prompt per program) needs
+someone at the dialog and has not been run. I checked the outputs by reading
+them, not by an independent grader, and did not verify the research note's
+claims against its sources.
+
+The runs found one bug, now fixed: sessions started in the same second shared
+a scratch directory.
+
+One thing the last `workspace` run showed: in `workspace` mode every command that is not
 read-only still asks, so `python3 helper.py` was refused with nobody to
 answer. That is how `workspace` has always worked, and it is the main thing
 between Work and this wave's original gate of one prompt per task.
@@ -716,12 +749,11 @@ program asks once. The gate above was reworded to match.
 
 **Not built yet.** `send_input` for a running process (it needs the process
 to have an open standard input, and giving every command a pipe there changes
-how tools such as `rg` behave, so it wants its own opt-in); the privileged
-hand-off; remote hosts; read-only
-delegates that can run commands; the undo hint; pruning old scratch
-directories. A delegate started from Work resolves outside paths but is asked
+how tools such as `rg` behave, so it wants its own opt-in); remote hosts;
+read-only delegates that can run commands. A delegate started from Work resolves outside paths but is asked
 about each one, because its permission manager is its own. The dialog's
-folder answer has not been driven by hand. The wave's gate has not been run.
+folder answer and the terminal hand-off have not been driven by hand: both
+need a person at the TUI.
 
 ### Wave D — speed
 

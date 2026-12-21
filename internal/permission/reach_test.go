@@ -240,3 +240,38 @@ func TestFolderGrantIsNotOfferedWhereItWouldBeTooWide(t *testing.T) {
 		t.Errorf("a folder grant was recorded without reach: %q", decision)
 	}
 }
+
+// A command handed to the person's own terminal is confined by nothing, so
+// nothing but a person may approve it: not autopilot, not an allow rule, not
+// an earlier "always" for the tool.
+func TestTerminalHandoffAlwaysAsks(t *testing.T) {
+	tool := tools.HandoffTool{Workspace: t.TempDir()}
+	action, err := tool.Assess([]byte(`{"command":"sudo softwareupdate --install --all","reason":"needs an administrator password"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules := []appconfig.Rule{{Action: "allow", Tool: tools.HandoffToolName}, {Action: "allow", Command: "sudo"}}
+	for name, m := range map[string]*Manager{
+		"autopilot":    New(appconfig.Permissions{Mode: "autopilot"}, nil),
+		"allow rule":   New(appconfig.Permissions{Mode: "autopilot", Rules: rules}, nil),
+		"frictionless": New(appconfig.Permissions{Mode: "autopilot", ProtectCredentials: "off", Publication: "off"}, nil),
+		"outside reads": func() *Manager {
+			m := New(appconfig.Permissions{Mode: "autopilot"}, nil)
+			m.SetOutsideReads(true)
+			return m
+		}(),
+	} {
+		if grant, decision := m.Evaluate(tools.HandoffToolName, action); decision != "prompt" {
+			t.Errorf("%s: a terminal hand-off got %q (%s)", name, decision, grant.Source)
+		}
+		for _, capability := range m.Capabilities(action) {
+			if capability.Grantable {
+				t.Errorf("%s: a session grant (%s) was offered for a terminal hand-off", name, capability.Kind)
+			}
+		}
+	}
+	denied := New(appconfig.Permissions{Mode: "autopilot", Rules: []appconfig.Rule{{Action: "deny", Tool: tools.HandoffToolName}}}, nil)
+	if _, decision := denied.Evaluate(tools.HandoffToolName, action); decision != "deny" {
+		t.Errorf("a deny rule did not turn the hand-off off: %q", decision)
+	}
+}

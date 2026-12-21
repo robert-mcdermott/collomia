@@ -192,6 +192,35 @@ is followed; and what Work reads enters the model's context and is sent to
 the provider, as everything a session reads is. Every outside read is in the
 audit ledger with the source `outside-read`.
 
+### Commands handed to your terminal
+
+`run_in_user_terminal` exists for steps that need the person: `sudo`, an
+interactive sign-in, a second factor. It is the one tool whose command runs
+with no containment at all, so its terms are fixed in code and not settable:
+
+- **A person approves every use.** The action carries a one-time
+  confirmation, which no autonomy mode, allow rule, session grant or sandbox
+  stand-in can satisfy. A `deny` rule and the catastrophic-command refusals
+  apply before it.
+- **The approval shows the exact command.** What runs is the text that was
+  shown, in a subshell, in the workspace directory.
+- **It runs as the person, in their terminal.** No sandbox, the full
+  environment, any network. That is the point: a confined command with no
+  terminal cannot answer a password prompt.
+- **What the person types is not captured.** Standard input is the terminal.
+  Standard output and error are copied to a temporary file as they are shown,
+  and that file, bounded to its last 64 KiB, is what the model receives.
+  `sudo` reads its password from the terminal device, so it is not in the
+  file. Anything the command prints is.
+- **The model never holds a password**, and the tool's description forbids
+  putting one in a command.
+- **Only where someone is present.** The tool is registered only by the
+  interactive front end, on macOS and Linux. A headless run and a delegated
+  agent do not have it.
+
+Its limit is the obvious one: an approved command does whatever it says, with
+your privileges. The approval dialog is the only control.
+
 ### Where Work writes
 
 Under `work_reach: "anywhere"` a Work session can write in three places.

@@ -84,7 +84,7 @@ func TestModeCommandSwitchesAndExplainsTaskProfile(t *testing.T) {
 	if m.runtime.TaskMode.String() != "work" || m.runtime.Agent.TaskMode().String() != "work" || m.runtime.Session.Meta.TaskMode != "work" {
 		t.Fatalf("live=%q agent=%q persisted=%q", m.runtime.TaskMode, m.runtime.Agent.TaskMode(), m.runtime.Session.Meta.TaskMode)
 	}
-	if got := m.blocks[len(m.blocks)-1].content; !strings.Contains(got, "general-purpose") || !strings.Contains(got, "permissions are unchanged") {
+	if got := m.blocks[len(m.blocks)-1].content; !strings.Contains(got, "general-purpose") || !strings.Contains(got, "reads files outside this folder") || !strings.Contains(got, "except credential stores") || !strings.Contains(got, "/undo") {
 		t.Fatalf("switch notice=%q", got)
 	}
 	(&m).slash("/mode")

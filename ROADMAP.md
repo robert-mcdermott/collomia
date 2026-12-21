@@ -336,19 +336,25 @@ are in [docs/AUTONOMY_PLAN.md](docs/AUTONOMY_PLAN.md).
   default under a sandbox; `minimal` restores the allowlist).
 - **Wave C (Work as a general-purpose agent) is in progress on
   `wave43-work-agent`.** The user decided on 2026-12-20 that Work reads
-  anywhere but credential stores. Built so far: `permissions.work_reach`
-  (Work's file tools and print-only shell commands read outside the
-  workspace without a prompt), a session grant for writing an outside folder,
-  a per-session scratch directory under `~/.collomia/scratch/`, `collo work`,
-  a per-message context block (date, folder, autonomy, sandbox), and a Work
-  tool set without the repository and language-server tools, and commands
-  that outlive their timeout keep running as background processes. The user
-  decided `workspace` mode keeps asking about commands. Not built yet:
-  commands that outlive their timeout, the privileged hand-off, remote
-  hosts, and read-only delegates that can run commands. The wave's gate (five
-  live tasks with no Git repository) has not been run. The plan's
-  [as-built section](docs/AUTONOMY_PLAN.md#wave-c-as-built-so-far) has the
-  detail.
+  anywhere but credential stores, and that `workspace` mode keeps asking
+  about commands.
+  - Built: `permissions.work_reach` (Work's file tools and print-only shell
+    commands read outside the workspace without a prompt); a session grant
+    for writing an outside folder; a per-session scratch directory under
+    `~/.collomia/scratch/`; `collo work`; a Work tool set without the
+    repository and language-server tools; a per-message context block (date,
+    folder, autonomy, sandbox); commands that outlive their timeout keep
+    running as background processes; `run_in_user_terminal`, which hands a
+    password step to the user's own terminal.
+  - Gate: the `autopilot` half passed on 2026-12-20 (five live tasks with no
+    Git repository, no prompts). The `workspace` half needs a person at the
+    dialog and has not been run.
+  - Not built: `send_input` for a running process, remote hosts, and
+    read-only delegates that can run commands.
+  - Not driven by hand: the dialog's folder answer and the terminal
+    hand-off.
+  - The plan's [as-built section](docs/AUTONOMY_PLAN.md#wave-c-as-built-so-far)
+    has the detail.
 - Waves D (speed), E (long tasks) and F (measure, then delete) are not
   started.
 - **Release: v0.7.0 was published on 2026-12-18** with Waves A, G and B. The

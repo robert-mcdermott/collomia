@@ -122,6 +122,7 @@ Task profile: Work. The request may be research, analysis, a document, system ad
 - For an action on an outside service, keep the receipt or identifier it returned and read the result back when you can.
 - Use skills and MCP tools when they fit the task instead of rebuilding them.
 - Delegate only read-only investigation; write-capable delegates need a Git repository.
+- The user can undo a change made with write_file, edit_file or apply_patch (/undo), but not one a command made. Prefer those tools for edits.
 {{- end}}
 
 {{define "task.work.reach" -}}

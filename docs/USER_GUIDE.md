@@ -3467,8 +3467,9 @@ Work writes its own folder as before. Two other places are new:
   Helper scripts and intermediate files go there, so a folder such as your
   home directory is not left with a `.collomia-tmp/` in it. The file tools
   and sandboxed commands can write it without asking. It is removed when the
-  session ends if nothing was put in it; otherwise it stays, and you can
-  delete it.
+  session ends if nothing was put in it. Otherwise it stays, and is removed
+  once nothing in it has been written for 30 days. Do not keep anything you
+  want there.
 - **A folder you allow.** `write_file`, `edit_file` and `apply_patch` given a
   path outside the workspace ask, in every autonomy mode including
   `autopilot`. The dialog's `G` answer reads `writes under <folder>` and
@@ -4883,6 +4884,7 @@ question broker can make the model-visible subset smaller.
 | `git_branch` | Create a branch at the current commit and switch to it, leaving the working tree untouched. Refuses an existing branch, because checking one out changes files outside Collomia's tracking and would stop `/restore` from reversing earlier turns. |
 | `inspect_environment` | Locate 1–16 executable names on Collo's inherited PATH without executing them; available in planning and read-only workers. Discovery does not prove versions, compatibility or sandbox access. |
 | `detect_verification` | Detect real build/lint/test commands from project files. |
+| `run_in_user_terminal` | Hand one command to you to run in your own terminal, outside the sandbox; always asks. Interactive sessions on macOS and Linux only. See [Steps that need your password](#steps-that-need-your-password). |
 | `start_process` | Start a session-lifetime background command under command safety/sandbox policy. |
 | `list_processes` | List background process IDs, command, status, and uptime. |
 | `process_output` | Read the retained last 64 KiB, optionally the last N lines. |
@@ -5152,6 +5154,36 @@ background process 1 and is NOT finished. Nothing above shows how it will end.
 - **What is still terminated at the timeout:** a command run with `pty: true`,
   and every command under `options.completion: "strict"`, where the
   completion controller reasons about a terminated command.
+
+### Steps that need your password
+
+Some steps an agent cannot do and should not: `sudo`, an interactive sign-in,
+anything that asks for a password or a second factor. A sandboxed command has
+no terminal to answer the prompt, and the model must never be given a
+password to type. For these the model uses `run_in_user_terminal`:
+
+1. The approval dialog shows the exact command and the model's one-sentence
+   reason, marked as running in your terminal, outside the sandbox, with your
+   privileges.
+2. If you approve, Collomia steps aside and the command runs attached to your
+   terminal, in the workspace folder, with your environment. `sudo` asks you
+   for your password there. What you type goes to the program and is not
+   recorded.
+3. When it finishes you press Enter, Collomia comes back, and the model
+   receives the command's output and exit status. The transcript notes that
+   you ran a command and how it exited.
+
+- **It always asks.** No autonomy mode approves it, an `allow` rule does not
+  cover it, and there is no "always" answer. A `deny` rule for the tool
+  `run_in_user_terminal` turns it off.
+- **Nothing confines it.** It is your terminal: no sandbox, no filtered
+  environment, no network limit. Read the command before approving it. The
+  refusals for catastrophic commands still apply.
+- **The output goes to the model**, the last 64 KiB of it. A password typed at
+  a `sudo` prompt is not in it; anything the command itself prints is.
+- **Where it is available.** Interactive sessions on macOS and Linux. Not in
+  `collo run`, where nobody is at a terminal, not on Windows, and not for
+  delegated agents.
 
 ### Git inspection
 

@@ -37,7 +37,8 @@ an accurate one; their history is in the Git log and in
 - **Work keeps scratch files out of your folder.** A Work session gets
   `~/.collomia/scratch/<session>` for helper scripts and intermediate files,
   in place of `.collomia-tmp/` in the workspace. It is removed at the end of
-  the session if empty.
+  the session if empty, and otherwise once nothing in it has been written for
+  30 days.
 - **A command that outlives its timeout keeps running.** `run_command` used
   to kill a command at its timeout, which left its effects unknown. It now
   hands the command to the background-process tools and tells the model it
@@ -60,6 +61,12 @@ an accurate one; their history is in the Git log and in
   shown in the transcript, it is saved with the session so a resumed
   conversation repeats it exactly, and it is left out under
   `options.completion: "strict"` and for delegated agents.
+- **Steps that need your password can be handed to you.** A new tool,
+  `run_in_user_terminal`, lets the model propose one command for you to run
+  in your own terminal: `sudo`, an interactive sign-in. You see the exact
+  command and approve it every time; it runs outside the sandbox as you;
+  what you type goes to the program; and the model gets the output and exit
+  status. Interactive sessions on macOS and Linux only.
 - `collo work` starts the interactive session in the Work task profile in the
   current folder. It is `collo --mode work`.
 

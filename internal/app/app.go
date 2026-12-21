@@ -264,6 +264,10 @@ type Options struct {
 	// Asker lets the agent pause and ask the user a typed question. When
 	// nil (headless), the ask_user tool is not registered.
 	Asker func(ctx context.Context, question string, options []string) (string, error)
+	// Handoff runs a command attached to the user's own terminal and reports
+	// what it printed and how it exited. Only an interactive front end can
+	// supply one; without it the hand-off tool is not offered.
+	Handoff func(ctx context.Context, command string) (tools.HandoffResult, error)
 	// OrchestratedGoal opts this runtime into the internal graph controller
 	// using an already-approved logical plan. It remains an
 	// evaluation/embedder seam; the user preview activates only through
@@ -514,6 +518,9 @@ func New(ctx context.Context, opts Options) (*Runtime, error) {
 				command.MaxOutputBytes = max(cfg.Options.MaxToolOutputBytes, session.ArtifactResultLimit) + 1
 			}
 		}
+	}
+	if opts.Handoff != nil && tools.HandoffSupported() {
+		registry.Add(tools.HandoffTool{Workspace: workspace, Run: opts.Handoff})
 	}
 	if opts.Asker != nil {
 		registry.Add(askUserTool(opts.Asker))
@@ -2143,6 +2150,45 @@ func (r *Runtime) SetTaskMode(value string) error {
 	return nil
 }
 
+// scratchRetention is how long a scratch directory is kept after it was
+// last written. Scratch files are throwaway by definition, and nothing else
+// would ever remove a directory a session left files in.
+const scratchRetention = 30 * 24 * time.Hour
+
+// pruneScratch removes scratch directories nothing has written for longer
+// than scratchRetention. It looks only at directories directly inside root,
+// judges each by the newest of its own and its top-level entries' times, and
+// leaves anything it cannot read.
+func pruneScratch(root string, now time.Time) {
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue // a symlink or a stray file is not ours to follow or judge
+		}
+		dir := filepath.Join(root, entry.Name())
+		info, err := entry.Info()
+		if err != nil {
+			continue
+		}
+		newest := info.ModTime()
+		children, err := os.ReadDir(dir)
+		if err != nil {
+			continue
+		}
+		for _, child := range children {
+			if childInfo, err := child.Info(); err == nil && childInfo.ModTime().After(newest) {
+				newest = childInfo.ModTime()
+			}
+		}
+		if now.Sub(newest) > scratchRetention {
+			_ = os.RemoveAll(dir)
+		}
+	}
+}
+
 // ReadsAnywhere reports whether the active task profile may read outside the
 // workspace without asking: Work under permissions.work_reach "anywhere".
 //
@@ -2201,11 +2247,19 @@ func (r *Runtime) ensureScratch() string {
 	if r.Session != nil && r.Session.Meta.ID != "" {
 		name = r.Session.Meta.ID
 	}
-	dir, err := userconfig.Path("scratch", name)
+	root, err := userconfig.Path("scratch")
 	if err != nil {
 		return ""
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		return ""
+	}
+	pruneScratch(root, time.Now())
+	// A directory of its own, even for two sessions started in the same
+	// second or two processes resuming one session: sharing one would let
+	// either remove or overwrite the other's files.
+	dir, err := os.MkdirTemp(root, name+"-")
+	if err != nil {
 		return ""
 	}
 	resolved := r.Registry.Guard().AddWriteRoot(dir)

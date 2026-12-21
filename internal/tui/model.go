@@ -309,6 +309,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.layout()
 		m.refresh()
+	case handoffMsg:
+		return m.startHandoff(msg.envelope)
+	case handoffDoneMsg:
+		m.finishHandoff(msg)
+		return m, m.broker.wait()
 	case questionMsg:
 		env := msg.envelope
 		m.question = &env

@@ -1760,6 +1760,10 @@ func parentOnlyTool(name string) bool {
 	switch name {
 	case "delegate", "inspect_delegate_changes", "compare_delegate_changes", "verify_delegate_changes", "apply_delegate_changes":
 		return true
+	case tools.HandoffToolName:
+		// Taking over the person's terminal is the primary agent's to ask
+		// for. A delegate reports that it needs the step and stops.
+		return true
 	default:
 		return false
 	}
@@ -1798,7 +1802,7 @@ func (a *Agent) systemPrompt(plan bool) string {
 	}
 	scratch := ""
 	if a.scratchDir != "" && a.taskMode == taskmode.Work {
-		scratch = a.scratchDir + " (it is outside the workspace, so nothing is left behind in the user's folder)"
+		scratch = a.scratchDir + " (it is outside the workspace, so nothing is left behind in the user's folder; it is cleared after 30 days, so nothing the user wants to keep belongs there)"
 	}
 	taskText := prompts.Text(task)
 	if a.taskMode == taskmode.Work && a.permissions != nil && a.permissions.OutsideReads() {

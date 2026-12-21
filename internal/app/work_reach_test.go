@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Work reaches outside its folder and gets a scratch directory of its own;
@@ -92,4 +93,56 @@ func TestWorkReachCanBeTurnedOff(t *testing.T) {
 
 func quote(value string) string {
 	return `"` + strings.ReplaceAll(strings.ReplaceAll(value, `\`, `\\`), `"`, `\"`) + `"`
+}
+
+// Two sessions started in the same second each get a scratch directory of
+// their own, and directories nothing has written for a month are removed.
+func TestScratchDirectoriesAreSeparateAndPruned(t *testing.T) {
+	home := isolateGlobalFiles(t)
+	root := filepath.Join(home, ".collomia", "scratch")
+	stale, recent, staleWithNewFile := filepath.Join(root, "stale"), filepath.Join(root, "recent"), filepath.Join(root, "stale-dir-new-file")
+	for _, dir := range []string{stale, recent, staleWithNewFile} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "helper.py"), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := time.Now().Add(-45 * 24 * time.Hour)
+	for _, path := range []string{filepath.Join(stale, "helper.py"), stale, staleWithNewFile} {
+		if err := os.Chtimes(path, old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keep := filepath.Join(root, "notes.txt") // a stray file is left alone
+	if err := os.WriteFile(keep, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(keep, old, old); err != nil {
+		t.Fatal(err)
+	}
+
+	first, err := New(t.Context(), Options{Workspace: t.TempDir(), TaskMode: "work", Ephemeral: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Close()
+	second, err := New(t.Context(), Options{Workspace: t.TempDir(), TaskMode: "work", Ephemeral: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Close()
+	a, b := first.Registry.Guard().WriteRoots(), second.Registry.Guard().WriteRoots()
+	if len(a) != 1 || len(b) != 1 || a[0] == b[0] {
+		t.Fatalf("two sessions share a scratch directory: %v %v", a, b)
+	}
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Errorf("a scratch directory untouched for 45 days was kept: %v", err)
+	}
+	for _, path := range []string{recent, staleWithNewFile, keep} {
+		if _, err := os.Stat(path); err != nil {
+			t.Errorf("%s should have been left alone: %v", filepath.Base(path), err)
+		}
+	}
 }
