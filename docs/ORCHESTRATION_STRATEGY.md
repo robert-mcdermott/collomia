@@ -2572,6 +2572,24 @@ entries below describe their original candidate state, including gates not
 separately accepted at the time; they do not reopen completed orchestration
 milestones.
 
+- Sustaining maintenance (2026-12-20): a CI failure on `main` exposed a race
+  in the writer path, older than the change it appeared beside. Creating a
+  delegate's worktree was serialized per parent agent and removing one was
+  not. Removing the last worktree makes Git delete `.git/worktrees`, so a
+  writer that failed at once could remove that directory under a sibling's
+  `git worktree add`, which then failed. The wave blocked the healthy node
+  and explained it as a moved Git base, which was not what happened.
+  - Removal, prune and user discard now take the lock creation takes.
+  - A failed creation removes the branch Git made before the tree.
+  - The lock is per process. Another session on the same repository, or a
+    `git worktree` command run by hand, can still collide.
+  - The race did not reproduce locally in 500 attempts, so the regression
+    test checks the serialization directly, and a second test fails when
+    the branch cleanup is removed. Not fixed here: the misleading "Git base
+    commit moved" wording for a writer whose worktree was never created.
+  - No authority, schema, milestone or supported/experimental change. The
+    isolated-writer wave stays experimental.
+
 - Standard maintenance (2026-12-20): autonomy-plan Wave C lets a read-only
   delegate that the model starts with the `delegate` tool run shell commands
   the analysis marks read-only. This is a Standard-execution change and

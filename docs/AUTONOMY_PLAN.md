@@ -3,8 +3,9 @@
 **Status:** accepted 2026-12-17. Waves A, G and B are merged: A, G and the
 first part of B from `wave41-autonomy` (pull request 36), and the second part
 of B from `wave42-permissions` (pull request 37). They shipped in v0.7.0 on
-2026-12-18. Wave C is built on `wave43-work-agent` and not yet merged. None
-of it has had your hands-on testing yet.
+2026-12-18. Wave C merged from `wave43-work-agent` (pull request 39) on
+2026-12-20 and is not yet released. None of it has had your hands-on testing
+yet.
 
 | Wave | State |
 | --- | --- |
