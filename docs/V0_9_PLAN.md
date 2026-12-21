@@ -1,7 +1,7 @@
 # v0.9.0 plan — fewer prompts, a better terminal, a loop that keeps going
 
-**Status:** in progress on `wave44-v0.9.0`, started 2026-12-21 from v0.8.0
-(`c206f76`). This plan covers one release. The longer direction stays in
+**Status:** built on `wave44-v0.9.0`, started 2026-12-21 from v0.8.0
+(`c206f76`). Not merged, not released, and not yet tried by the maintainer. This plan covers one release. The longer direction stays in
 [AUTONOMY_PLAN.md](AUTONOMY_PLAN.md); items below that finish part of its waves
 D and E say so. The [orchestration strategy](ORCHESTRATION_STRATEGY.md) is
 unchanged and out of scope.
@@ -133,6 +133,9 @@ here and prove nothing about Collomia.
   and sandboxed builds work on a new account with no cache folder.
 - [x] Background process output shows the most recent output, not the first.
 - [x] Stopping background processes allows enough time on Windows.
+- [x] More delegated tasks than one call runs are refused and not dropped, and
+  a failed tool call is marked as failed for the providers that have a field
+  for it.
 - [x] Fewer tool definitions on every request (wave D). Work: 25 tools and
   19.5 KB before, 16 and 13.1 KB after. Developer: 37 and 26.8 KB before, 22
   and 17.3 KB after.

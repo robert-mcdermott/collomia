@@ -1011,7 +1011,7 @@ func (a *Agent) RunWithParts(ctx context.Context, prompt string, parts []provide
 			if !a.graphEnabled() && !a.graphWorker {
 				result.Content += repeats.note(call, result.Content)
 			}
-			a.appendMessage(provider.Message{Role: "tool", ToolCallID: call.ID, Content: result.Content, Parts: result.Parts})
+			a.appendMessage(provider.Message{Role: "tool", ToolCallID: call.ID, Content: result.Content, Parts: result.Parts, ToolFailed: observation.Failed})
 			if a.graphEnabled() {
 				if observation.Failed {
 					if graphErr := a.recordGoalFailure(ctx, observation, send); graphErr != nil {
@@ -2171,7 +2171,9 @@ func (a *Agent) AddDelegationTool(cfg appconfig.Config, approver permission.Appr
 			return "", errors.New("tasks must include at least one item")
 		}
 		if len(input.Tasks) > maxDelegateTasks {
-			input.Tasks = input.Tasks[:maxDelegateTasks]
+			// Nothing has run yet, so the model can simply ask again. Running
+			// the first few would look like all of them had been done.
+			return "", fmt.Errorf("%d tasks were given and the limit is %d per call; none were started. Send at most %d, and the rest in another call", len(input.Tasks), maxDelegateTasks, maxDelegateTasks)
 		}
 		results := make([]DelegateResult, len(input.Tasks))
 		names := make([]string, len(input.Tasks))

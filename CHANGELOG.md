@@ -97,6 +97,9 @@ not.
 
 ### Fixed
 
+- Asking for more delegated tasks than one call runs is refused with the limit.
+  The extra ones used to be dropped without a word.
+- A failed tool call is marked as failed for Claude, on Anthropic and Bedrock.
 - Typing an argument in full, such as `/model save`, could choose a different
   one that contained the same letters.
 - Several lines pasted at once scrolled the first of them out of the prompt.

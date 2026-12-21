@@ -374,10 +374,14 @@ func bedrockToolResult(msg Message) (map[string]any, error) {
 	if len(content) == 0 {
 		content = []any{map[string]any{"text": msg.Content}}
 	}
+	status := "success"
+	if reportedAsFailed(msg) {
+		status = "error"
+	}
 	return map[string]any{"toolResult": map[string]any{
 		"toolUseId": msg.ToolCallID,
 		"content":   content,
-		"status":    "success",
+		"status":    status,
 	}}, nil
 }
 

@@ -163,7 +163,7 @@ func TestUnreadableArgumentsGoBackToTheModel(t *testing.T) {
 	}
 	messages := a.messages
 	answered(t, messages)
-	if ran != 1 || !strings.Contains(messages[2].Content, "not valid JSON") || messages[3].Content != "seen" {
+	if ran != 1 || !strings.Contains(messages[2].Content, "not valid JSON") || messages[3].Content != "seen" || !messages[2].ToolFailed || messages[3].ToolFailed {
 		t.Fatalf("ran=%d messages=%+v", ran, messages)
 	}
 }

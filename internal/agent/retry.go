@@ -133,6 +133,6 @@ func retryReason(failure error) string {
 // conversation that has one without, so the next prompt would fail too.
 func (a *Agent) answerUnrun(calls []provider.ToolCall) {
 	for _, call := range calls {
-		a.appendMessage(provider.Message{Role: "tool", ToolCallID: call.ID, Content: "Tool call not run: the turn was stopped first."})
+		a.appendMessage(provider.Message{Role: "tool", ToolCallID: call.ID, ToolFailed: true, Content: "Tool call not run: the turn was stopped first."})
 	}
 }

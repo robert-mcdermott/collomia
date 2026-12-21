@@ -570,6 +570,13 @@ func anthropicReplayContent(msg Message, blocks []ReasoningBlock) []any {
 	return content
 }
 
+// reportedAsFailed says whether a tool result is sent marked as an error. One
+// that carries an image, or says nothing, is not: an error is described in
+// text.
+func reportedAsFailed(msg Message) bool {
+	return msg.ToolFailed && len(msg.Parts) == 0 && strings.TrimSpace(msg.Content) != ""
+}
+
 // anthropicMessagesFor encodes the conversation, replaying recorded thinking
 // for assistant messages issued by route. An empty route replays nothing.
 func anthropicMessagesFor(messages []Message, route string) ([]any, error) {
@@ -590,9 +597,11 @@ func anthropicMessagesFor(messages []Message, route string) ([]any, error) {
 				}
 				resultContent = parts
 			}
-			out = append(out, map[string]any{"role": "user", "content": []any{map[string]any{
-				"type": "tool_result", "tool_use_id": msg.ToolCallID, "content": resultContent,
-			}}})
+			result := map[string]any{"type": "tool_result", "tool_use_id": msg.ToolCallID, "content": resultContent}
+			if reportedAsFailed(msg) {
+				result["is_error"] = true
+			}
+			out = append(out, map[string]any{"role": "user", "content": []any{result}})
 			continue
 		}
 		if msg.Role == "assistant" && len(msg.ToolCalls) > 0 {

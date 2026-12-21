@@ -1,5 +1,26 @@
 # Collomia Roadmap History
 
+### 2026-12-21 — v0.9.0 work: fewer prompts, a better terminal, a loop that keeps going
+
+Built on `wave44-v0.9.0` from a review of the whole program. The item list is
+in [V0_9_PLAN.md](V0_9_PLAN.md); this records what was measured and checked.
+
+- Prompts: 569 commands from saved sessions were run through the command
+  analysis offline. 67 ran without asking before and 122 after. The review
+  also found commands that ran without asking and should not have, such as
+  `sort -ro out in`; those now ask.
+- Request size: a new Work session describes 16 tools in 13.1 KB (25 in
+  19.5 KB before), Developer 22 in 17.3 KB (37 in 26.8 KB before).
+- Drawing: a session of 500 messages takes 0.6 ms per update (30 ms before).
+- A sandbox escape on macOS was found and closed: a sandboxed command could
+  swap its folder for a link and so choose what the next one may write.
+- Live runs in a terminal with `deepseek-v4.1-flash:cloud`: a Developer
+  bug-fix task and a Work data question. Selecting, copying and pasting were
+  checked with mouse sequences sent to a real terminal session on macOS.
+- Not checked: any wave's gate, live runs on Linux or Windows, and any
+  provider other than Ollama. No orchestration milestone, schema or authority
+  boundary changed.
+
 ### 2026-12-20 — Worktree removal serialized with creation
 
 Found by a failed Ubuntu job on `main` after Wave C merged; the race predates

@@ -22,7 +22,7 @@ as experimental or unsupported; the generated
 
 - **Interactive user experience**
 
-  - Full-screen terminal interface with 19 themes, syntax highlighting, tabs, status indicators, command palette, responsive layouts, and configurable keybindings.
+  - Full-screen terminal interface with 20 themes, light and dark, syntax highlighting, tabs, status indicators, command palette, responsive layouts, and configurable keybindings.
   - Honors `NO_COLOR`, includes a color-independent `plain` theme, and supports configurable alternate-screen behavior.
   - Integrated approval, question, diff, and hunk-review dialogs.
   - `collo work` starts the interactive session in the Work task profile in the current folder.

@@ -129,7 +129,9 @@ when evaluating new providers, MCP servers, hooks, skills, or agent profiles.
   - `options.completion: "strict"` or a `stop` hook is the way to enforce a
     rule. See [Completion](COMPLETION.md).
 - Read-only command approval is a judgement about a command's text, on macOS
-  and Linux only. The list is closed and conservative, but a symlink inside
+  and Linux only. Since v0.9.0 it follows whole scripts: loops, `cd`,
+  variables, `$(…)`, `find -exec` and `xargs`. The list is closed and
+  conservative, but a symlink inside
   the workspace that points outside it is followed, and what the command
   prints goes to the model provider like any tool result. It is withheld
   while any rule asks or denies by path. Set `read_only_commands: "prompt"`
@@ -142,10 +144,13 @@ when evaluating new providers, MCP servers, hooks, skills, or agent profiles.
   marks read-only. That is a reading of the command's text, not a boundary.
   Remove `run_command` from an agent profile's `tools`, or add it to
   `disabled_tools`, to keep delegates on the file tools alone.
-- Work writes a file outside its workspace only into a folder that already
-  exists. A write into a missing folder fails with "no such file or
-  directory" after you approve it; create the folder first. Inside the
-  workspace, missing folders are created.
+- A turn that waits out a provider failure can take about two minutes longer
+  before it gives up. A reply that was cut off is asked for again, so the
+  provider may charge for both.
+- Selecting with the mouse needs `options.mouse`, the default. Over SSH a copy
+  goes through the terminal's own clipboard sequence, which some terminals
+  refuse and which cannot report failure. Pasting with a click is not
+  available there; use the terminal's paste key.
 - A command run through `run_in_user_terminal` runs as you, outside the
   sandbox, with your terminal. Collomia shows the exact command and asks
   every time, and that prompt is the only control. It is available in the

@@ -49,6 +49,9 @@ type Message struct {
 	Parts      []ContentPart `json:"parts,omitempty"`
 	ToolCalls  []ToolCall    `json:"tool_calls,omitempty"`
 	ToolCallID string        `json:"tool_call_id,omitempty"`
+	// ToolFailed marks the result of a tool call that failed, for providers
+	// that have a field for it. The others learn it from the text.
+	ToolFailed bool `json:"tool_failed,omitempty"`
 	// Reasoning is the readable thinking the provider streamed for this
 	// assistant message, kept so a reopened session can show it. It is
 	// display text only: no adapter sends it back, and it carries no
