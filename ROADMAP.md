@@ -335,8 +335,8 @@ are in [docs/AUTONOMY_PLAN.md](docs/AUTONOMY_PLAN.md).
   without what looks like a secret (`command_env: "filtered"`, the new
   default under a sandbox; `minimal` restores the allowlist).
 - **Wave C (Work as a general-purpose agent): merged from
-  `wave43-work-agent` on 2026-12-20, not yet released, awaiting user
-  testing.** The user
+  `wave43-work-agent` on 2026-12-20 and prepared for release as v0.8.0.
+  Three hands-on checks by the user passed.** The user
   decided on 2026-12-20 that Work reads anywhere but credential stores, and
   that `workspace` mode keeps asking about commands.
   - Built: `permissions.work_reach` (Work's file tools and print-only shell
@@ -355,14 +355,23 @@ are in [docs/AUTONOMY_PLAN.md](docs/AUTONOMY_PLAN.md).
     boundary moved; the
     [strategy](docs/ORCHESTRATION_STRATEGY.md#current-handoff) records it.
   - Gate: the `autopilot` half passed on 2026-12-20 (five live tasks with no
-    Git repository, no prompts). The `workspace` half needs a person at the
-    dialog and has not been run.
-  - Not driven by hand: the dialog's folder answer and the terminal
-    hand-off.
+    Git repository, no prompts). The five tasks have not been run in
+    `workspace` mode.
+  - User testing, 2026-12-20, in the terminal UI on macOS in `workspace`
+    mode: the terminal hand-off with `sudo -v`, the dialog's folder answer
+    followed by a second write that did not ask, and a program granted once
+    that did not ask again. All three passed.
+  - Known limitation, found during that testing and shipped by the user's
+    decision: a file tool does not create a missing folder outside the
+    workspace, so the write fails. [docs/BETA.md](docs/BETA.md) says so.
   - The plan's [as-built section](docs/AUTONOMY_PLAN.md#wave-c-as-built-so-far)
     has the detail.
 - Waves D (speed), E (long tasks) and F (measure, then delete) are not
   started.
+- **Release: v0.8.0 is prepared on `release-v0.8.0`** and carries Wave C and
+  the worktree removal fix. Merging the release PR, tagging and publishing
+  the draft are the user's steps, per
+  [docs/RELEASING.md](docs/RELEASING.md).
 - **Release: v0.7.0 was published on 2026-12-18** with Waves A, G and B. The
   user chose a stable release over a `-beta.1` prerelease. The waves shipped
   without manual acceptance, and Wave A's gate (the Kanban30 rerun and three

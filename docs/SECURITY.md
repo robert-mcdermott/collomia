@@ -30,13 +30,31 @@ background processes started with `start_process`: they run under the same
 policy and sandbox as `run_command`, just detached from the turn that
 started them.
 
-## Task profiles do not grant authority
+## Task profiles and authority
 
-Developer and Work are prompt/evidence profiles, not autonomy modes. Switching
-with `--mode` or `/mode` does not approve a tool, widen a path, expose an MCP
-server, relax project trust, change the sandbox, inherit more environment, or
-permit publication. Both profiles pass actions through the same permission,
-hook, redaction, audit, and containment layers described here.
+Developer and Work are task profiles, not autonomy modes. Switching with
+`--mode` or `/mode` does not approve a tool, expose an MCP server, relax
+project trust, inherit more environment, or permit publication. Both profiles
+pass actions through the same permission, hook, redaction, audit, and
+containment layers described here.
+
+Since v0.8.0 the profile does change where a session reaches on disk. Under
+the default `permissions.work_reach: "anywhere"`, Work differs from Developer
+in three ways:
+
+- Its read-only file tools, and shell commands that only print, read outside
+  the workspace without a prompt. Credential stores still ask. See
+  [Where Work reads](#where-work-reads).
+- A file tool may propose a write outside the workspace. It asks in every
+  autonomy mode, and one answer can allow that folder for the session. See
+  [Where Work writes](#where-work-writes).
+- The session has a scratch directory under `~/.collomia/scratch/`, writable
+  without a prompt.
+
+`work_reach: "workspace"` removes all three, and the `hardened` preset sets
+it. So does `sandbox_allow_read_outside_workspace: false`. Earlier releases
+said here that a task profile never widens a path; that stopped being true
+with this change.
 
 Work makes Git optional, not safety optional. Its structural artifact receipts establish
 only bounded structure/content at one path and SHA-256 digest; they do not prove
@@ -249,6 +267,9 @@ What a folder grant does, exactly:
 - It is not offered at all without reach, so Developer and a session using
   `allow_outside_workspace` keep the prompt they have always had.
 - It ends with the process. Nothing is written to configuration.
+- The folder must already exist. An outside write is anchored to the file's
+  parent folder, and a missing parent makes the write fail after it was
+  approved; nothing is created.
 
 Its limits: a grant is as wide as the folder, so allowing `~/Documents`
 allows every file in it; and an allowed folder is writable by any sandboxed
@@ -1338,7 +1359,7 @@ or a weaker sandbox policy that the parent did not have. Disabled tools are
 checked again at execution time, not merely hidden from the model's tool list.
 
 A read-only delegate cannot change the workspace. It has the read-only file
-tools, and since the release after v0.7.0 it may call `run_command` for a
+tools, and since v0.8.0 it may call `run_command` for a
 command the shell analysis marks read-only. The terms:
 
 - **The analysis decides, and it is the same one that lets a read-only

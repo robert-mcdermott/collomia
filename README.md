@@ -64,12 +64,18 @@ completion controller of earlier releases is one setting away
   every mode. In `autopilot`, the OS sandbox answers for commands the analyzer
   cannot read. The approval dialog can deny with guidance the model receives,
   run a command you edited, or approve a whole MCP server for the session.
+  A step that needs your password, such as `sudo`, can be handed to your own
+  terminal: you see the exact command and approve it each time.
   With the mouse on, the status-bar badges are controls. Each loosened default
   can be turned back; the [changelog](CHANGELOG.md) lists how.
-- **General-purpose Work mode.** `--mode work` or `/mode work` changes the task
-  profile without changing permissions. Git becomes optional, direct Q&A needs
-  no ceremony, and `validate_artifact` gives document and data files a path-
-  and digest-bound structural check when you or the model want one.
+- **General-purpose Work mode.** `collo work`, `--mode work` or `/mode work`
+  selects a profile for tasks that are not a code change: system
+  administration, data analysis, research, documents. Git becomes optional
+  and direct Q&A needs no ceremony. Work reads files anywhere on the machine
+  except credential stores, writes outside its folder after asking once per
+  folder. `"permissions": {"work_reach": "workspace"}` keeps it in its folder.
+  `validate_artifact` gives document and data files a path- and digest-bound
+  structural check when you or the model want one.
   Developer remains the default.
 - **Orchestrated Goal.** An explicit TUI-only workflow turns a proposed
   dependency graph into durable runtime state. Supported end-to-end graphs can
@@ -216,7 +222,8 @@ evidence.
 
 **Work** is the general-purpose task profile. It does not require Git, and by
 default its turns end when the model stops calling tools, with no reminder or
-gate from the runtime. Select it at startup with `collo --mode work`, in a session with
+gate from the runtime. Select it at startup with `collo work` or
+`collo --mode work`, in a session with
 `/mode work`, and in headless use with `collo run --mode work ...`. The choice
 is persisted per session. See the [Work mode contract](docs/WORK_MODE.md).
 

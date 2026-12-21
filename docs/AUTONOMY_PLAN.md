@@ -4,14 +4,14 @@
 first part of B from `wave41-autonomy` (pull request 36), and the second part
 of B from `wave42-permissions` (pull request 37). They shipped in v0.7.0 on
 2026-12-18. Wave C merged from `wave43-work-agent` (pull request 39) on
-2026-12-20 and is not yet released. None of it has had your hands-on testing
-yet.
+2026-12-20 and ships in v0.8.0. You ran three hands-on checks of Wave C that
+day and all passed; Waves A, G and B have not had your hands-on testing.
 
 | Wave | State |
 | --- | --- |
 | A — the model decides when it is done | Implemented, measured ([results](#wave-a-as-built-and-measured)). Awaiting your testing. |
 | B — the sandbox is the permission boundary | Implemented ([first part](#wave-b-as-built-so-far), [second part](#wave-b-second-part)). Awaiting your testing. |
-| C — Work as a general-purpose agent | Implemented ([notes](#wave-c-as-built-so-far)); the `autopilot` half of its gate passed. Awaiting your testing, and the `workspace` half of the gate needs you at the dialog. |
+| C — Work as a general-purpose agent | Implemented ([notes](#wave-c-as-built-so-far)); the `autopilot` half of its gate passed, and your three hands-on checks in `workspace` mode passed. The gate's five tasks have not been run in `workspace` mode. |
 | D — speed | Not started (the shorter prompt and streamed answer landed with A) |
 | E — long tasks without supervision | Not started |
 | G — controls you can click | Implemented ([notes](#wave-g-as-built)). Awaiting your testing. |
@@ -787,9 +787,29 @@ the network and read outside the folder even when its writes are confined. In
 the TUI the dialog's `G` answer grants a program for the session, so a
 program asks once. The gate above was reworded to match.
 
-**Not built yet.** Nothing in this wave. The dialog's
-folder answer and the terminal hand-off have not been driven by hand: both
-need a person at the TUI.
+**Not built yet.** Nothing in this wave.
+
+**Your hands-on checks, 2026-12-20.** In the terminal UI on macOS, in
+`workspace` mode, with a build of `main` at `67087d5`:
+
+| Check | Result |
+| --- | --- |
+| `sudo -v` through the terminal hand-off: approve, type the password, return to Collomia | Passed |
+| Write a file into another folder, answer with the folder grant, write a second file there | Passed; the second write did not ask |
+| Run a Python script, grant the program for the session, run it again | Passed; the second run did not ask |
+
+That covers the two things that had not been driven by hand, the dialog's
+folder answer and the terminal hand-off, and one instance of the gate's
+"no more than one prompt per program". The gate's five tasks were not rerun
+in `workspace` mode.
+
+**Found during those checks: a missing outside folder is not created.** A
+file tool anchors an outside write to the file's parent folder, so when that
+folder does not exist the write fails with "no such file or directory" after
+it was approved. Inside the workspace, missing folders are created. You
+decided to release v0.8.0 without a fix; the changelog and beta notes list
+it. Not verified: what a folder grant given for a missing folder leaves
+behind, and whether the model's own `mkdir` gets through in `autopilot`.
 
 ### Wave D — speed
 
