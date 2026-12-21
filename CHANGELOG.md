@@ -92,6 +92,14 @@ an accurate one; their history is in the Git log and in
 
 ### Fixed
 
+- **A failed writer no longer takes its sibling down with it.** When one of
+  two write-capable delegates failed while the other's Git worktree was
+  being created, the healthy one could fail too, with
+  `could not create directory of '.git/worktrees/…'`. In an Orchestrated
+  Goal writer wave it was then reported as blocked because its "Git base
+  commit moved". Removing a worktree now waits for one being created.
+- A write-capable delegate whose worktree could not be created no longer
+  leaves a `collomia/…` branch behind in your repository.
 - `list_files` no longer fails because one folder beneath the one listed
   cannot be read. It skips that folder.
 

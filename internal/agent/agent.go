@@ -2628,12 +2628,9 @@ func (a *Agent) runDelegateTask(ctx context.Context, id string, task DelegateTas
 			return "", nil, nil, nil, "", "", "", 0, 0, provider.Usage{}, errors.New("workspace is not a git repository; cannot isolate a write-capable agent")
 		}
 		var err error
-		// Git mutates shared administrative state under .git/worktrees while
-		// adding a worktree. Serialize only this short setup operation per
-		// parent agent; child execution remains fully concurrent afterward.
-		a.worktreeMu.Lock()
-		wt, err = newWorktree(ctx, workspace, task.Name, task.BaseCommitOverride)
-		a.worktreeMu.Unlock()
+		// Serialized with every other worktree add and remove of this parent
+		// agent; child execution remains fully concurrent afterward.
+		wt, err = a.addWorktree(ctx, workspace, task.Name, task.BaseCommitOverride)
 		if err != nil {
 			return "", nil, nil, nil, "", "", "", 0, 0, provider.Usage{}, err
 		}
@@ -2642,14 +2639,14 @@ func (a *Agent) runDelegateTask(ctx context.Context, id string, task DelegateTas
 		// no attempt can be traced to.
 		if task.OnWorktree != nil {
 			if recordErr := task.OnWorktree(wt.path, wt.branch); recordErr != nil {
-				wt.remove(context.WithoutCancel(ctx))
+				a.removeWorktree(context.WithoutCancel(ctx), wt)
 				return "", nil, nil, nil, "", "", "", 0, 0, provider.Usage{}, recordErr
 			}
 		}
 		childWorkspace = wt.path
 		reg, _, childProcs, buildErr := tools.Builtins(wt.path, childConfig)
 		if buildErr != nil {
-			wt.remove(ctx)
+			a.removeWorktree(context.WithoutCancel(ctx), wt)
 			return "", nil, nil, nil, "", "", "", 0, 0, provider.Usage{}, buildErr
 		}
 		defer childProcs.StopAll()
@@ -2782,7 +2779,7 @@ func (a *Agent) runDelegateTask(ctx context.Context, id string, task DelegateTas
 		changed = wt.changedFiles(context.WithoutCancel(ctx))
 		hunks = wt.changedHunks(context.WithoutCancel(ctx), changed)
 		if len(changed) == 0 {
-			wt.remove(context.WithoutCancel(ctx))
+			a.removeWorktree(context.WithoutCancel(ctx), wt)
 		} else {
 			branch, worktreePath, baseCommit = wt.branch, wt.path, wt.baseCommit
 		}

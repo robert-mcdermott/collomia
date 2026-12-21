@@ -334,8 +334,9 @@ are in [docs/AUTONOMY_PLAN.md](docs/AUTONOMY_PLAN.md).
   run an edited command, and sandboxed commands get the parent environment
   without what looks like a secret (`command_env: "filtered"`, the new
   default under a sandbox; `minimal` restores the allowlist).
-- **Wave C (Work as a general-purpose agent) is built on
-  `wave43-work-agent`, not yet merged, and awaiting user testing.** The user
+- **Wave C (Work as a general-purpose agent): merged from
+  `wave43-work-agent` on 2026-12-20, not yet released, awaiting user
+  testing.** The user
   decided on 2026-12-20 that Work reads anywhere but credential stores, and
   that `workspace` mode keeps asking about commands.
   - Built: `permissions.work_reach` (Work's file tools and print-only shell

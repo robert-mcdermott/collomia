@@ -69,6 +69,10 @@ func newWorktree(ctx context.Context, workspace, name, requiredBase string) (*wo
 	cmd := exec.CommandContext(ctx, "git", "-C", workspace, "worktree", "add", "-b", branch, path, baseCommit)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
+		// Git creates the branch before the tree, so a failed add leaves it
+		// behind in the user's repository. The name is unique to this call,
+		// so removing it takes nothing anyone else made.
+		_ = exec.CommandContext(context.WithoutCancel(ctx), "git", "-C", workspace, "branch", "-D", branch).Run()
 		return nil, fmt.Errorf("git worktree add: %w: %s", err, strings.TrimSpace(string(out)))
 	}
 	return &worktree{path: path, branch: branch, baseCommit: baseCommit, root: workspace}, nil
@@ -148,9 +152,39 @@ func hasHunkForPath(hunks []DelegateHunk, path string) bool {
 	return false
 }
 
+// addWorktree creates a worktree for one of this agent's delegates.
+//
+// Git keeps every worktree's administrative record under .git/worktrees and
+// changes that directory on both add and remove, so the two are serialized
+// per parent agent. Only this short step is: the delegates themselves run
+// concurrently.
+func (a *Agent) addWorktree(ctx context.Context, workspace, name, requiredBase string) (*worktree, error) {
+	a.worktreeMu.Lock()
+	defer a.worktreeMu.Unlock()
+	return newWorktree(ctx, workspace, name, requiredBase)
+}
+
+// removeWorktree removes a worktree that holds nothing worth keeping.
+//
+// It takes the lock creation takes. Removing the last worktree makes Git
+// delete .git/worktrees itself, and an add running at that moment has
+// already checked that the directory exists: it then fails to create its
+// own entry beneath it. That happened when one of two writers failed at
+// once and the other was still being set up, and the healthy writer was
+// reported as blocked.
+//
+// The lock covers this process. Another Collomia session on the same
+// repository, or a `git worktree` command run by hand, can still collide.
+func (a *Agent) removeWorktree(ctx context.Context, wt *worktree) {
+	a.worktreeMu.Lock()
+	defer a.worktreeMu.Unlock()
+	wt.remove(ctx)
+}
+
 // remove tears down the working tree. Callers only invoke this when the
 // tree is clean (no changes worth keeping); dirty trees are left in place
-// for the user to review or merge by hand.
+// for the user to review or merge by hand. Within an agent, call
+// removeWorktree, which serializes this with creation.
 func (w *worktree) remove(ctx context.Context) {
 	_ = exec.CommandContext(ctx, "git", "-C", w.root, "worktree", "remove", "--force", w.path).Run()
 	_ = exec.CommandContext(ctx, "git", "-C", w.root, "branch", "-D", w.branch).Run()

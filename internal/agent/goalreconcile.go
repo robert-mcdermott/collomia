@@ -145,6 +145,10 @@ func (a *Agent) DiscardRetainedWorktree(ctx context.Context, tree goalgraph.Reta
 }
 
 func (a *Agent) discardWorktree(ctx context.Context, tree goalgraph.RetainedWorktree) error {
+	// Pruning and removing change .git/worktrees, as creating a worktree
+	// does, so they wait for one another. See removeWorktree.
+	a.worktreeMu.Lock()
+	defer a.worktreeMu.Unlock()
 	switch tree.Disposition {
 	case "":
 		return errors.New("this worktree has not been reconciled; run /orchestrate reconcile first so the decision is made against its contents")

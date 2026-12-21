@@ -1,5 +1,26 @@
 # Collomia Roadmap History
 
+### 2026-12-20 — Worktree removal serialized with creation
+
+Found by a failed Ubuntu job on `main` after Wave C merged; the race predates
+it.
+
+- `TestOrchestratedGoalFailedWriterLeavesParentUntouchedEvaluation` failed
+  once with `could not create directory of '.git/worktrees/…'`. The same
+  files had passed on the pull request, and the worktree code was unchanged.
+- Cause: removing the last worktree makes Git delete `.git/worktrees`. One
+  writer failing at once removed it while its sibling's `git worktree add`
+  was between checking that directory and creating its entry beneath it.
+- Fix: removal, prune and discard take the per-agent lock creation takes. A
+  failed creation also removes the branch Git creates before the tree, which
+  used to stay behind in the user's repository.
+- Checked by a test that removal waits for a creation in progress, a
+  two-writer create-and-remove test, a test that a failed creation leaves no
+  branch, the full suite, the race detector on the agent package, and the
+  orchestration evaluations. Removing either half of the fix fails its test.
+- Not reproduced: the race itself, in 500 local attempts on macOS. The
+  diagnosis rests on the error text and on Git's observed behavior.
+
 ### 2026-12-20 — Read-only delegates run read-only commands
 
 The last item of autonomy-plan Wave C, on `wave43-work-agent`.
