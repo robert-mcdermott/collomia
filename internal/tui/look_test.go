@@ -82,7 +82,7 @@ func TestFinishedCallsAreOneRowEach(t *testing.T) {
 	if at < 0 || len(lines) < at+5 {
 		t.Fatalf("rows:\n%s", strings.Join(lines, "\n"))
 	}
-	for i, want := range []string{"read_file  internal/one.go", "read_file  internal/two.go", "run_command  cd web ↵ npm test"} {
+	for i, want := range []string{"read_file  " + filepath.Join("internal", "one.go"), "read_file  " + filepath.Join("internal", "two.go"), "run_command  cd web ↵ npm test"} {
 		if got := lines[at+i]; !strings.Contains(got, want) || !strings.HasSuffix(got, "30 lines") {
 			t.Errorf("row %d is %q", i, got)
 		}
