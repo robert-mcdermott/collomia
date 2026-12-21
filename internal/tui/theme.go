@@ -146,11 +146,13 @@ type styles struct {
 	heading     lipgloss.Style
 	panelTitle  lipgloss.Style
 	panelBody   lipgloss.Style
+	selection   lipgloss.Style
 }
 
 func newStyles(t Theme) styles {
 	c := func(v string) lipgloss.Color { return lipgloss.Color(v) }
 	s := styles{
+		selection:   selectionStyle(t),
 		brand:       lipgloss.NewStyle().Bold(true).Foreground(c(t.Primary)),
 		tabActive:   lipgloss.NewStyle().Bold(true).Foreground(c(onColor(t.Primary))).Background(c(t.Primary)).Padding(0, 1),
 		tabInactive: lipgloss.NewStyle().Foreground(c(t.Muted)).Padding(0, 1),

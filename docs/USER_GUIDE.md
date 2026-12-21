@@ -1461,7 +1461,7 @@ with the brackets removed: `http://[2001:db8::1]/x` declares `2001:db8::1`.
 | `transcript_directory` | Reserved configuration field. The current durable session store does not use it; sessions remain under the global `.collomia/sessions` directory. |
 | `theme` | Persistent TUI theme name; defaults to `collomia`. |
 | `alternate_screen` | Whether the TUI uses the terminal's clean alternate buffer; defaults to `true`. Set `false` to keep the final frame in native terminal scrollback. |
-| `mouse` | Whether the TUI requests mouse reporting for wheel scrolling and for clicks on tabs, status-bar controls, and menu rows; defaults to `true`. While it is on, the terminal routes drags to Collomia rather than to its own selection, so set it to `false` if you copy text with the mouse more than you scroll. This is only the starting state: `alt+m` releases and reclaims the mouse at any point in a session. Most terminals also offer native selection under shift-drag (option-drag on macOS Terminal.app and iTerm2). |
+| `mouse` | Whether Collomia reads the mouse, for selecting and copying text, pasting, wheel scrolling, and clicks on tabs, status-bar controls and menu rows; defaults to `true`. Set it to `false` to leave the mouse to your terminal. This is only the starting state: `alt+m` releases and reclaims the mouse at any point in a session. |
 | `reduced_motion` | Optional static working indicator. Defaults to `false`, so animations remain enabled; it never changes input, commands, cancellation, or other controls. |
 | `dim_background` | Whether the screen behind an approval, question, or other modal drops its colour so the dialog is plainly the focused element; defaults to `true`. Set `false` to keep the transcript at full saturation — useful for documentation screenshots. The cleared gutter around a dialog is kept either way, so the modal is still separated from what it covers. |
 | `keybindings` | Named global TUI action-to-key overrides. Omitted actions inherit defaults; approval and question decision keys are intentionally fixed. |
@@ -3281,7 +3281,9 @@ reasoning is tracked as W2b3 in the [improvement plan](IMPROVEMENT_PLAN.md).
 | `ctrl+d` | Open the interactive session diff viewer. |
 | `alt+r` | Show or hide the context rail. It appears on its own at 146 columns and is unavailable below 116. |
 | Mouse wheel / click | Scroll the transcript; click a tab to select it; click a status-bar badge to change that setting. See [Session controls](#session-controls). Set `options.mouse` to `false` to hand mouse handling back to the terminal. |
-| `alt+m` | Release the mouse so the terminal can drag-select and copy, and press again to take it back. The status bar shows `SELECT` while the mouse is released and `MOUSE` when it is captured against your configured default. |
+| drag | Select text and copy it on release. Double-click selects a word, triple-click a line; dragging past the top or bottom scrolls. |
+| right-click, middle-click | Paste the clipboard into the prompt. It is never sent by itself. |
+| `alt+m` | Give the mouse to the terminal, and press again to take it back. The status bar shows `SELECT` while it is released and `MOUSE` when it is captured against your configured setting. Shift-drag (option-drag in macOS Terminal and iTerm2) uses the terminal's own selection without this. |
 | `shift`-drag / `option`-drag | Select text without releasing the mouse at all. Most terminals bypass mouse reporting while `shift` is held; macOS Terminal.app and iTerm2 use `option`. |
 | `f` in Activity | Cycle the activity categories present in this session. |
 | `/`, then `n` / `N` in Activity | Search activity and move between matches. |
@@ -3377,6 +3379,7 @@ it, turn the wheel to move, and click anywhere outside to close it.
 | `/review [ref] [instructions...]` | Review uncommitted changes or changes relative to a ref, with an optional focus. |
 | `/verify [focus]` | Detect and run project verification commands, recording plan results. |
 | `/diff` | Open the interactive session diff viewer. |
+| `/copy` | Copy the last answer, as Markdown, to the clipboard. |
 | `/transcript` | Open the complete raw transcript for search, navigation, and copy. |
 | `/activity` | Search and category-filter the bounded event-derived session timeline; `y` copies a selected failure ID when present. |
 | `/undo` | Revert the most recent tracked agent file change when the file has not diverged externally. |
@@ -4309,6 +4312,14 @@ input. Review the question and any enumerated choices. Escape declines instead
 of inventing an answer.
 
 ### Transcript search and copy
+
+Drag over any text in the chat to copy it. What reaches the clipboard is the
+text as it was written: the frame around a panel, the bar beside tool output
+and the line breaks the window added are left out. On your own machine the
+system clipboard is used. Over SSH the terminal is asked to copy instead (OSC
+52, up to 100 KiB), which some terminals ignore or need switched on; there,
+paste with your terminal's own key, because Collomia cannot read the clipboard
+of the machine in front of you.
 
 Press `ctrl+y` (or run `/transcript`) to open a full-screen,
 selection-friendly view of every user message, assistant response, tool

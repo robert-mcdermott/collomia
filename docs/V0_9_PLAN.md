@@ -38,17 +38,17 @@ here and prove nothing about Collomia.
 
 ## 1. Fewer prompts for commands that only read
 
-- [ ] A strict parser for the shell subset the read-only decision can follow:
+- [x] A strict parser for the shell subset the read-only decision can follow:
   loops, `if`, groups, variables with known values, `$(…)`, `cd`. Anything
   else still asks.
-- [ ] An absolute path inside the workspace counts as inside. This was the
+- [x] An absolute path inside the workspace counts as inside. This was the
   single most common reason for a needless prompt.
-- [ ] `cd` to a folder the session may read, then reading in it (Work).
-- [ ] `awk` comparisons, ordinary `sed` programs, `find -exec` and `xargs` with
+- [x] `cd` to a folder the session may read, then reading in it (Work).
+- [x] `awk` comparisons, ordinary `sed` programs, `find -exec` and `xargs` with
   a program that only reads.
-- [ ] Facts about the machine: `ps`, `top -l 1`, `sysctl`, `lsof`,
+- [x] Facts about the machine: `ps`, `top -l 1`, `sysctl`, `lsof`,
   `system_profiler`, `diskutil list` and similar.
-- [ ] **Close holes.** These ran without asking and should not have:
+- [x] **Close holes.** These ran without asking and should not have:
   `sort -ro out in` and `sort --outp=out` (write a file), `fd -Hx rm`,
   `ag --pager`, `rg --hostname-bin`, `go list -toolexec` (run a program),
   `printf -v PATH ./bin; ls` (runs a program from the folder), `sed --in-pl`
@@ -57,34 +57,34 @@ here and prove nothing about Collomia.
 
 ## 2. Bugs the review found in the terminal UI
 
-- [ ] `/agents verify <id>` quits Collomia.
-- [ ] `/compact`, `/orchestrate verify`, `/orchestrate integrate` and `/mcp`
+- [x] `/agents verify <id>` quits Collomia.
+- [x] `/compact`, `/orchestrate verify`, `/orchestrate integrate` and `/mcp`
   actions block the whole interface; the two orchestrate commands can hang it
   for good when they need an approval.
-- [ ] An approval accepts keys the user was already typing for something else.
-- [ ] A cancelled turn can be reported as complete; esc gives no feedback;
+- [x] An approval accepts keys the user was already typing for something else.
+- [x] A cancelled turn can be reported as complete; esc gives no feedback;
   ctrl+c cannot quit while a cancel is stuck, and quits an idle session at
   once with an unsent draft.
-- [ ] Typing `/mode` and Enter opens the model picker.
-- [ ] The Session tab swallows every `r` typed in the prompt.
-- [ ] `/security` is documented and does not exist.
-- [ ] Terminal control sequences in tool output reach the terminal.
-- [ ] Live tool output keeps only its first 1,200 bytes, so a failing test
+- [x] Typing `/mode` and Enter opens the model picker.
+- [x] The Session tab swallows every `r` typed in the prompt.
+- [x] `/security` is documented and does not exist.
+- [x] Terminal control sequences in tool output reach the terminal.
+- [x] Live tool output keeps only its first 1,200 bytes, so a failing test
   run loses the failure.
-- [ ] A prompt that starts with a file path is treated as an unknown command
+- [x] A prompt that starts with a file path is treated as an unknown command
   and lost.
-- [ ] Sending a prompt while scrolled up leaves it off screen.
+- [x] Sending a prompt while scrolled up leaves it off screen.
 
 ## 3. Mouse: select, copy and paste
 
-- [ ] Drag in the chat to select; releasing copies. Double-click selects a
+- [x] Drag in the chat to select; releasing copies. Double-click selects a
   word, triple-click a line. Esc or a click clears it.
-- [ ] Copied text is what was written: no gutter characters, no rail.
-- [ ] Copy uses the system clipboard on a local machine and the terminal's
+- [x] Copied text is what was written: no gutter characters, no rail.
+- [x] Copy uses the system clipboard on a local machine and the terminal's
   own clipboard sequence over SSH.
-- [ ] Right-click or middle-click pastes into the prompt, also in setup
+- [x] Right-click or middle-click pastes into the prompt, also in setup
   fields. Ctrl+V works in setup.
-- [ ] `/copy` copies the last answer. `alt+m` and shift/option-drag still hand
+- [x] `/copy` copies the last answer. `alt+m` and shift/option-drag still hand
   selection to the terminal.
 
 ## 4. Easier setup and model choice
@@ -144,7 +144,7 @@ here and prove nothing about Collomia.
 - [ ] Answers line up; code colours suit the terminal; a light terminal gets a
   light theme.
 - [ ] Help fits the window.
-- [ ] Long sessions stay quick: only the text that changed is laid out again.
+- [x] Long sessions stay quick: only the text that changed is laid out again.
 
 ## Not in this release
 

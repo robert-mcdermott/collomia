@@ -15,7 +15,6 @@ import (
 
 	"github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/textarea"
-	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/glamour"
 	"github.com/charmbracelet/lipgloss"
@@ -59,6 +58,8 @@ type runMsg struct {
 	done  bool
 	final string
 	err   error
+	// then is a message that was already waiting behind this one.
+	then *runMsg
 }
 
 const (
@@ -76,7 +77,7 @@ type Model struct {
 	runLifetime    *sync.WaitGroup
 	runtime        *app.Runtime
 	broker         *ApprovalBroker
-	viewport       viewport.Model
+	viewport       scrollView
 	input          textarea.Model
 	spinner        spinner.Model
 	blocks         []block
@@ -148,6 +149,10 @@ type Model struct {
 
 	renderer      *glamour.TermRenderer
 	rendererWidth int
+	// rendered is each block as last drawn; see chatLines.
+	rendered []renderedBlock
+
+	selection selection
 
 	chatFollow   bool
 	tabOffsets   [tabCount]int
@@ -304,6 +309,18 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.finishComposerEditor(msg)
 	case localJobMsg:
 		m.finishJob(msg)
+	case copiedMsg:
+		return m, m.reportCopy(msg)
+	case pasteMsg:
+		if msg.err != nil {
+			return m, m.flash("cannot paste: " + msg.err.Error())
+		}
+		if msg.text == "" || m.modalActive() && m.question == nil && m.approvalEntry == "" {
+			return m, nil
+		}
+		return m.Update(pasteKey(msg.text))
+	case edgeScrollMsg:
+		return m, m.scrollAtEdge()
 	case flashDoneMsg:
 		if msg.id == m.flashID {
 			m.flashText = ""
@@ -420,6 +437,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			cmds = append(cmds, m.refreshWorkspaceStatus())
 			m.refresh()
+		} else if msg.then != nil {
+			next, cmd := m.Update(*msg.then)
+			return next, tea.Batch(append(cmds, cmd)...)
 		} else {
 			cmds = append(cmds, waitRun(m.runEvents))
 		}
@@ -435,6 +455,16 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.MouseMsg:
 		return m.handleMouse(msg)
 	case tea.KeyMsg:
+		if m.selection.moved && m.providerSetup == nil {
+			text := m.selectedText()
+			m.clearSelection()
+			if msg.Type == tea.KeyCtrlC && !m.busy && text != "" {
+				return m, m.copyInBackground(text, describeSelection(text))
+			}
+			if msg.Type == tea.KeyEsc && !m.busy && !m.modalActive() {
+				return m, nil
+			}
+		}
 		if msg.Type == tea.KeyCtrlC && m.providerSetup == nil {
 			return m.handleInterruptKey()
 		}
@@ -700,16 +730,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 	var cmd tea.Cmd
-	// The viewport's default keymap also binds letters (u/d, j/k, b/f), which
-	// would scroll the transcript while the user types a prompt. Keyboard
-	// scrolling is handled explicitly above; mouse events still pass through.
-	if _, isKey := msg.(tea.KeyMsg); !isKey {
-		m.viewport, cmd = m.viewport.Update(msg)
-		if m.tab == tabChat && !m.viewport.AtBottom() {
-			m.chatFollow = false
-		}
-		cmds = append(cmds, cmd)
-	}
 	if m.pending == nil {
 		if key, isKey := msg.(tea.KeyMsg); isKey && key.String() != "up" && key.String() != "down" {
 			if !m.busy {
@@ -904,11 +924,31 @@ func isMentionBoundary(c byte) bool {
 	return c == ' ' || c == '\t' || c == '\n' || c == '(' || c == '"' || c == '\''
 }
 
+// waitRun takes the next thing the turn has to say. Text that piled up while
+// the last of it was being drawn is taken together: a fast model sends many
+// pieces a second, and each would otherwise be laid out on its own.
 func waitRun(events <-chan runMsg) tea.Cmd {
 	return func() tea.Msg {
 		msg, ok := <-events
 		if !ok {
 			return runMsg{done: true}
+		}
+		for msg.event != nil && (msg.event.Kind == runtimeevent.KindTextDelta || msg.event.Kind == runtimeevent.KindReasoningDelta) {
+			select {
+			case next, ok := <-events:
+				if !ok {
+					next = runMsg{done: true}
+				}
+				if next.event == nil || next.event.Kind != msg.event.Kind {
+					msg.then = &next
+					return msg
+				}
+				joined := *msg.event
+				joined.Text += next.event.Text
+				msg.event = &joined
+			default:
+				return msg
+			}
 		}
 		return msg
 	}
@@ -1170,7 +1210,7 @@ func (m *Model) layout() {
 	// the composer as well would punish the user for opening a reference
 	// panel by shrinking the thing they are typing into.
 	if !m.vpInit {
-		m.viewport = viewport.New(max(10, m.bodyWidth()), h)
+		m.viewport = newScrollView(max(10, m.bodyWidth()), h)
 		m.vpInit = true
 	}
 	m.viewport.Width = max(10, m.bodyWidth())
@@ -1196,14 +1236,16 @@ func (m *Model) refreshAt(offset int, wasBottom bool) {
 		m.viewport.SetContent(m.helpContent())
 		m.viewport.SetYOffset(offset)
 	default:
-		m.viewport.SetContent(m.chatContent())
-		if m.chatFollow || wasBottom {
+		m.viewport.SetLines(m.chatLines())
+		// Following would pull the text out from under a drag.
+		if (m.chatFollow || wasBottom) && !m.selection.dragging {
 			m.viewport.GotoBottom()
 		} else {
 			m.viewport.SetYOffset(offset)
 		}
 	}
 	m.tabOffsets[m.tab] = m.viewport.YOffset
+	m.checkSelection()
 }
 
 func (m *Model) switchTab(next int) {
@@ -1216,42 +1258,80 @@ func (m *Model) switchTab(next int) {
 	m.refreshAt(offset, m.tab == tabChat && m.chatFollow)
 }
 
-func (m *Model) chatContent() string {
+// renderedBlock is one block as it was last drawn, with everything that
+// decided how. A long session is drawn again for every word that arrives, and
+// all but the last block of it is the same as before.
+type renderedBlock struct {
+	block  block
+	expand bool
+	// current is set for the last block while a turn runs.
+	current bool
+	width   int
+	theme   string
+	lines   []string
+	// first is the line of the transcript the block starts on.
+	first int
+}
+
+// chatLines is the transcript, one string per row.
+func (m *Model) chatLines() []string {
 	if len(m.blocks) == 0 {
-		return m.renderEmptyState()
+		m.rendered = nil
+		return strings.Split(m.renderEmptyState(), "\n")
 	}
-	var b strings.Builder
-	b.WriteString(m.banner() + "\n\n")
-	for i, block := range m.blocks {
-		switch block.role {
-		case "user":
-			b.WriteString(m.styles.userBadge.Render("YOU") + "\n" + m.wrapProse(block.content, 0) + "\n\n")
-		case "steering":
-			b.WriteString(m.styles.userBadge.Render("YOU · STEERING") + "\n" + m.wrapProse(block.content, 0) + "\n" +
-				m.styles.muted.Render(m.wrapProse("↳ delivered at the agent's next step; grants no permissions", 0)) + "\n\n")
-		case "assistant":
-			b.WriteString(m.styles.botBadge.Render("✿ COLLOMIA") + "\n" + m.renderMarkdown(block.content) + "\n\n")
-		case "reasoning":
-			b.WriteString(m.renderReasoning(i) + "\n\n")
-		case "status-detail":
-			b.WriteString(m.styles.system.Render(m.wrapProse("· "+block.summary+" ("+m.binding("toggle_tool_output")+" for details)", 0)) + "\n")
-			if m.expandTools {
-				b.WriteString(m.styles.system.Render(m.wrapProse(block.content, 0)) + "\n")
+	lines := append(strings.Split(m.banner(), "\n"), "")
+	rendered := make([]renderedBlock, len(m.blocks))
+	for i, entry := range m.blocks {
+		next := renderedBlock{block: entry, expand: m.expandTools, current: m.busy && i == len(m.blocks)-1, width: m.bodyWidth(), theme: m.theme.Name}
+		if i < len(m.rendered) {
+			last := m.rendered[i]
+			next.lines, next.first = last.lines, last.first
+			if last.block != next.block || last.expand != next.expand || last.current != next.current || last.width != next.width || last.theme != next.theme {
+				next.lines = nil
 			}
-			b.WriteString("\n")
-		case "tool":
-			b.WriteString(m.renderToolHeader(block) + "\n")
-		case "tool-result":
-			b.WriteString(m.renderToolResult(i) + "\n\n")
-		case "error":
-			b.WriteString(m.styles.errText.Render(m.wrapProse("✖ "+block.content, 0)) + "\n\n")
-		case "panel":
-			b.WriteString(m.renderPanel(block.title, block.content) + "\n\n")
-		default:
-			b.WriteString(m.styles.system.Render(m.wrapProse("· "+block.content, 0)) + "\n\n")
 		}
+		if next.lines == nil {
+			next.lines = strings.Split(m.renderBlock(i), "\n")
+		}
+		next.first = len(lines)
+		lines = append(lines, next.lines...)
+		rendered[i] = next
 	}
-	return b.String()
+	m.rendered = rendered
+	return append(lines, "")
+}
+
+func (m *Model) chatContent() string { return strings.Join(m.chatLines(), "\n") }
+
+// renderBlock draws one block and the blank line that follows it.
+func (m *Model) renderBlock(i int) string {
+	entry := m.blocks[i]
+	switch entry.role {
+	case "user":
+		return m.styles.userBadge.Render("YOU") + "\n" + m.wrapProse(entry.content, 0) + "\n"
+	case "steering":
+		return m.styles.userBadge.Render("YOU · STEERING") + "\n" + m.wrapProse(entry.content, 0) + "\n" +
+			m.styles.muted.Render(m.wrapProse("↳ delivered at the agent's next step; grants no permissions", 0)) + "\n"
+	case "assistant":
+		return m.styles.botBadge.Render("✿ COLLOMIA") + "\n" + m.renderMarkdown(entry.content) + "\n"
+	case "reasoning":
+		return m.renderReasoning(i) + "\n"
+	case "status-detail":
+		out := m.styles.system.Render(m.wrapProse("· "+entry.summary+" ("+m.binding("toggle_tool_output")+" for details)", 0)) + "\n"
+		if m.expandTools {
+			out += m.styles.system.Render(m.wrapProse(entry.content, 0)) + "\n"
+		}
+		return out
+	case "tool":
+		return m.renderToolHeader(entry)
+	case "tool-result":
+		return m.renderToolResult(i) + "\n"
+	case "error":
+		return m.styles.errText.Render(m.wrapProse("✖ "+entry.content, 0)) + "\n"
+	case "panel":
+		return m.renderPanel(entry.title, entry.content) + "\n"
+	}
+	return m.styles.system.Render(m.wrapProse("· "+entry.content, 0)) + "\n"
 }
 
 // wrapProse folds a transcript line to the width the transcript actually has.
@@ -1261,14 +1341,14 @@ func (m *Model) chatContent() string {
 // caller adds afterwards. ansi.Wrap breaks a word longer than the measure
 // rather than letting it overrun, which matters for pasted paths and URLs.
 func (m *Model) wrapProse(text string, reserve int) string {
-	return ansi.Wrap(text, m.transcriptMeasure(reserve), "")
+	return ansi.Wrap(expandTabs(text), m.transcriptMeasure(reserve), "")
 }
 
 // wrapOutput folds tool output. It is not prose — it is command output, file
 // contents, and diffs, where a reflowed column is more misleading than a break
 // at the right margin — so it is hard-wrapped at the same measure.
 func (m *Model) wrapOutput(text string, reserve int) string {
-	return ansi.Hardwrap(text, m.transcriptMeasure(reserve), true)
+	return ansi.Hardwrap(expandTabs(text), m.transcriptMeasure(reserve), true)
 }
 
 func (m *Model) transcriptMeasure(reserve int) int {
@@ -1731,9 +1811,11 @@ func (m *Model) helpContent() string {
 		{m.binding("transcript_view"), "open transcript search/copy mode"},
 		{m.binding("diff_view"), "open the interactive diff viewer"},
 		{m.binding("context_rail"), "show / hide the context rail (automatic above " + fmt.Sprintf("%d", railAutoWidth) + " columns)"},
-		{"wheel · click", "scroll the transcript · select a tab (set options.mouse false to disable)"},
-		{m.binding("toggle_mouse"), "release the mouse so the terminal can drag-select and copy, and take it back"},
-		{"shift · option drag", "select text without releasing the mouse (shift in most terminals, option on macOS)"},
+		{"drag", "select text and copy it; double-click takes a word, triple-click a line"},
+		{"right · middle click", "paste into the prompt"},
+		{"wheel · click", "scroll · open a tab, a status badge or a menu row"},
+		{m.binding("toggle_mouse"), "give the mouse back to the terminal, or take it again (options.mouse sets the start)"},
+		{"shift · option drag", "use the terminal's own selection (shift in most terminals, option on macOS)"},
 		{"/activity", "search/filter runtime activity and copy failure IDs"},
 		{"↑ / ↓ (composer)", "previous / next prompt at the first or last line"},
 		{"y / a / n (approval)", "approve once / always for this tool / deny"},
@@ -1758,24 +1840,44 @@ func (m *Model) renderMarkdown(value string) string {
 	// width and not the terminal's: wrapping at the terminal width and then
 	// compositing the rail over the result is what cut the right-hand end off
 	// every long line of an answer.
-	width := max(20, m.bodyWidth()-6)
+	width := max(20, m.bodyWidth()-2)
 	if m.renderer == nil || m.rendererWidth != width {
-		renderer, err := glamour.NewTermRenderer(
-			glamour.WithStyles(m.theme.markdownStyle()),
-			glamour.WithChromaFormatter("terminal16m"),
-			glamour.WithWordWrap(width),
-		)
+		renderer, err := m.markdownRenderer(width)
 		if err != nil {
 			return value
 		}
 		m.renderer = renderer
 		m.rendererWidth = width
 	}
-	rendered, err := m.renderer.Render(value)
+	return drawMarkdown(m.renderer, value)
+}
+
+func (m *Model) markdownRenderer(width int) (*glamour.TermRenderer, error) {
+	return glamour.NewTermRenderer(
+		glamour.WithStyles(m.theme.markdownStyle()),
+		glamour.WithChromaFormatter("terminal16m"),
+		glamour.WithWordWrap(width),
+	)
+}
+
+func drawMarkdown(renderer *glamour.TermRenderer, value string) string {
+	// A tab has no width of its own here and eight columns on screen, which
+	// pushes the end of the line over whatever is beside it.
+	rendered, err := renderer.Render(expandTabs(value))
 	if err != nil {
 		return value
 	}
-	return strings.TrimSpace(rendered)
+	return strings.Trim(rendered, "\n")
+}
+
+// unwrappedMarkdown is an answer laid out on lines of any length: the same
+// text the reader sees, before the window's width had a say.
+func (m *Model) unwrappedMarkdown(value string) string {
+	renderer, err := m.markdownRenderer(0)
+	if err != nil {
+		return value
+	}
+	return drawMarkdown(renderer, value)
 }
 
 func (m Model) View() string {
@@ -1823,15 +1925,11 @@ func (m Model) View() string {
 // everything in it, so mirroring it there would just be two copies of the
 // same data competing for the same columns.
 func (m Model) renderBody() string {
-	body := m.viewport.View()
+	lines := m.withSelection(m.viewport.rows())
 	if !m.railVisible() {
-		return body
+		return strings.Join(lines, "\n")
 	}
 	rail := strings.Split(m.renderRail(m.viewport.Height), "\n")
-	lines := strings.Split(body, "\n")
-	for len(lines) < m.viewport.Height {
-		lines = append(lines, "")
-	}
 	// Pad against the intended body width rather than letting a horizontal
 	// join measure the widest transcript line: a short line would otherwise
 	// pull the whole rail leftwards for that row.
@@ -1842,6 +1940,12 @@ func (m Model) renderBody() string {
 		}
 	}
 	return strings.Join(lines, "\n")
+}
+
+// viewRows is the full-screen view now open, with any selection drawn on it.
+func (m Model) viewRows() string {
+	view, _, _ := m.surface()
+	return strings.Join(m.withSelection(view.rows()), "\n")
 }
 
 func (m Model) renderHeader() string {

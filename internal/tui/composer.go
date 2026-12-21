@@ -36,7 +36,9 @@ func newComposer() textarea.Model {
 	in.Placeholder = "Ask Collomia to build, debug, explain…  (/ for commands)"
 	in.ShowLineNumbers = false
 	in.CharLimit = 0
-	in.MaxHeight = composerMaxRows
+	// No limit on lines. The editor's own limit cuts a longer paste short
+	// without a word; syncComposerHeight decides how tall it is drawn.
+	in.MaxHeight = 0
 	in.EndOfBufferCharacter = ' '
 	// ctrl+j is a literal line feed, so it survives every terminal, terminal
 	// multiplexer, and SSH hop unchanged. alt+enter is the conventional chord
@@ -229,14 +231,8 @@ func isNewlineSequence(msg tea.Msg) bool {
 	return found
 }
 
-// insertComposerNewline adds a line break to the draft, honouring the same
-// ceiling as the textarea's own newline binding.
-func (m *Model) insertComposerNewline() {
-	if strings.Count(m.input.Value(), "\n")+1 >= composerMaxRows {
-		return
-	}
-	m.input.InsertRune('\n')
-}
+// insertComposerNewline adds a line break to the draft.
+func (m *Model) insertComposerNewline() { m.input.InsertRune('\n') }
 
 // composerActive reports whether keystrokes are reaching the prompt editor
 // rather than a dialog, picker, or full-screen view.

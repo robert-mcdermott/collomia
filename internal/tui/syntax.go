@@ -63,12 +63,20 @@ func (t Theme) syntaxStyleOn(name, background string) *chroma.Style {
 }
 
 func (t Theme) markdownStyle() glamouransi.StyleConfig {
-	if t.plain() {
-		return glamourstyles.NoTTYStyleConfig
-	}
 	config := glamourstyles.DarkStyleConfig
-	if !t.Dark {
+	switch {
+	case t.plain():
+		config = glamourstyles.NoTTYStyleConfig
+	case !t.Dark:
 		config = glamourstyles.LightStyleConfig
+	}
+	// The transcript has its own margins; one of Glamour's would push every
+	// line of an answer but the first in by two columns.
+	none := uint(0)
+	config.Document.Margin = &none
+	config.Document.BlockPrefix, config.Document.BlockSuffix = "", ""
+	if t.plain() {
+		return config
 	}
 	style := t.syntaxStyle()
 	chromastyles.Register(style)

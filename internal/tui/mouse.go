@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 )
@@ -11,17 +10,29 @@ import (
 // past the thing the user was reading.
 const mouseScrollLines = 3
 
-// handleMouse routes wheel and click events. Only the wheel and a plain left
-// click are consumed: drag, motion, and every modifier are left alone so the
-// terminal's own selection and the user's muscle memory keep working.
+// handleMouse routes the wheel, clicks and drags. A drag over text selects it
+// and copies it on release, as it would in the terminal itself; a right or
+// middle click pastes. With shift held (option on some terminals) none of
+// this arrives here and the terminal does its own selecting.
 //
-// A left click acts in three places only: the tab row, a status-bar badge
-// that names a session control, and a row of an open picker.
+// A plain left click acts in three places only: the tab row, a status-bar
+// badge that names a session control, and a row of an open picker.
 func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	// A dialog owns the screen. Scrolling what is behind it would move
 	// content the user cannot reach and cannot fully see.
 	if m.modalActive() {
 		return m, nil
+	}
+	if msg.Action == tea.MouseActionPress && (msg.Button == tea.MouseButtonRight || msg.Button == tea.MouseButtonMiddle) {
+		if m.picker != nil || m.fullScreenViewport() != nil {
+			return m, nil
+		}
+		return m, pasteFromClipboard
+	}
+	if m.picker == nil {
+		if cmd, handled := m.handleSelectionMouse(msg); handled {
+			return m, cmd
+		}
 	}
 	if view := m.fullScreenViewport(); view != nil {
 		scrollViewport(view, msg)
@@ -74,7 +85,7 @@ func (m Model) toggleMouse() (tea.Model, tea.Cmd) {
 		notice = "mouse on: " + controlsHint()
 	} else {
 		cmd = tea.DisableMouse
-		notice = "mouse off: drag to select and copy with your terminal"
+		notice = "mouse off: your terminal handles drags, clicks and copying"
 	}
 	notice += " · " + m.binding("toggle_mouse") + " toggles"
 	switch {
@@ -127,7 +138,7 @@ func (m Model) movePicker(delta int) Model {
 
 // fullScreenViewport is the viewport currently covering the whole screen, or
 // nil when the normal chat layout is showing.
-func (m Model) fullScreenViewport() *viewport.Model {
+func (m Model) fullScreenViewport() *scrollView {
 	switch {
 	case m.transcript != nil:
 		return &m.transcript.viewport
@@ -139,7 +150,7 @@ func (m Model) fullScreenViewport() *viewport.Model {
 	return nil
 }
 
-func scrollViewport(view *viewport.Model, msg tea.MouseMsg) {
+func scrollViewport(view *scrollView, msg tea.MouseMsg) {
 	switch msg.Button {
 	case tea.MouseButtonWheelUp:
 		view.LineUp(mouseScrollLines)

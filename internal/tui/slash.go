@@ -822,6 +822,8 @@ func (m *Model) slash(line string) (bool, tea.Cmd) {
 		m.runtime.Agent.Clear()
 		m.blocks = nil
 		m.addSystem("Conversation context cleared.")
+	case "/copy":
+		return false, m.copyLastAnswer()
 	case "/security":
 		m.addPanel("Security", m.securityContent(min(panelMaxWidth, m.bodyWidth())-10))
 	default:
@@ -866,7 +868,7 @@ func busySlashAllowed(line string) bool {
 		return len(fields) == 1 || (len(fields) == 2 && fields[1] == "task")
 	case "/limits":
 		return len(fields) <= 3
-	case "/recovery", "/help", "/status", "/security", "/tasks", "/tools", "/attachments", "/transcript", "/activity", "/diff":
+	case "/recovery", "/help", "/status", "/security", "/copy", "/tasks", "/tools", "/attachments", "/transcript", "/activity", "/diff":
 		return len(fields) == 1
 	case "/orchestrate":
 		return len(fields) == 1 || (len(fields) == 2 && (strings.EqualFold(fields[1], "status") || strings.EqualFold(fields[1], "pause") || strings.EqualFold(fields[1], "cancel"))) || (len(fields) == 3 && strings.EqualFold(fields[1], "status"))

@@ -20,6 +20,17 @@ not.
   asking went from 67 to 122; the rest write, build, use the network, or run
   a program the check cannot vouch for.
 
+- **Select, copy and paste with the mouse.** Drag over text in the chat, the
+  transcript, a diff or the activity list and it is copied when you let go.
+  Double-click takes a word, triple-click a line, and dragging past the edge
+  scrolls. What is copied is the text as it was written: no frame, no gutter,
+  and no line breaks where the window folded a line. A right or middle click
+  pastes into the prompt. `/copy` copies the last answer. `alt+m` still hands
+  the mouse to the terminal, and shift-drag (option-drag on macOS) still
+  selects with the terminal itself.
+- **Long sessions stay quick.** Only the message that changed is laid out
+  again as text arrives: 0.6 ms instead of 30 ms for a session of 500
+  messages.
 - **Cancelling is clearer.** Esc shows "cancelling…" at once, a cancelled turn
   says so in one line, and ctrl+c works over any dialog. A second ctrl+c quits
   without waiting for a cancel that is stuck. With an unsent prompt, ctrl+c
@@ -46,6 +57,9 @@ not.
 - A prompt that starts with a path, such as `/var/log/app.log is growing`, was
   rejected as an unknown command and lost.
 - Sending a prompt while scrolled up left the answer off screen.
+- A paste of more than ten lines into the prompt lost the rest.
+- The full-screen transcript opened further from the chosen message the more
+  messages there were.
 - Control sequences printed by a command or the model reached the terminal.
   The approval dialog now spells out hidden characters.
 - **Commands that ran without asking and should not have.** Some spellings of

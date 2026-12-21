@@ -29,9 +29,10 @@ as experimental or unsupported; the generated
   - On macOS and Linux, `run_in_user_terminal` lets the model propose one command for the user to run in their own terminal, for a step that needs a password or an interactive sign-in. Collomia shows the exact command and asks every time, no rule or autonomy mode approves it, and it runs outside the sandbox as the user; the model receives the output and exit status.
   - The approval dialog can also deny with typed guidance that reaches the model as the refused call's result, run a command the user edited (assessed and ruled on from scratch, with no lasting grant), and approve every tool of one MCP server for the session.
   - Full-screen change review supports responsive unified and side-by-side diffs, folding, file and hunk navigation, line numbers, and safe external-editor handoff.
-  - Activity center, session status dashboard, transcript browser, prompt history, draft preservation, notifications, and OSC52 clipboard support.
+  - Activity center, session status dashboard, transcript browser, prompt history, draft preservation, and notifications.
   - Workspace-aware `@` file and folder selection, saved prompt insertion, and image attachments.
-  - Mouse reporting can be toggled while the application is running, allowing either in-application scrolling and tab selection or ordinary terminal text selection.
+  - Text can be selected and copied with the mouse in the chat and the full-screen views, and pasted with a right or middle click. Copied text is as it was written, without frames or the line breaks of the window. The system clipboard is used locally and OSC 52 over SSH.
+  - `alt+m` gives the mouse to the terminal and takes it back while the application is running.
   - With the mouse on, status-bar badges are controls: the model and autonomy badges open their pickers, and `✿ ▾` or `/controls` opens one menu for model, task mode, autonomy, reasoning effort, plan mode, completion policy, and mouse.
   - A one-line summary under each answer states what the runtime observed: files changed through tracked tools, and whether a recognized build or test passed, ran, failed, or was not run afterwards. It is never sent to the model.
   - A running turn can be steered by typing and pressing enter. Guidance arrives at the next iteration boundary, never interrupting an executing tool or a pending approval, and grants no permissions of its own.

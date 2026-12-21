@@ -1,24 +1,16 @@
 package tui
 
 import (
-	"encoding/base64"
-	"errors"
 	"fmt"
-	"io"
-	"os"
 	"strings"
 	"unicode/utf8"
 
-	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
-	"golang.org/x/term"
 )
 
-const maxClipboardBytes = 100 * 1024
-
 type transcriptState struct {
-	viewport  viewport.Model
+	viewport  scrollView
 	query     string
 	searching bool
 	cursor    int
@@ -35,7 +27,7 @@ func (m *Model) openTranscriptView() {
 		return
 	}
 	h := max(1, m.height-2)
-	state := &transcriptState{viewport: viewport.New(max(1, m.width), h), cursor: len(m.blocks) - 1}
+	state := &transcriptState{viewport: newScrollView(max(1, m.width), h), cursor: len(m.blocks) - 1}
 	m.transcript = state
 	m.input.Blur()
 	m.rebuildTranscriptView()
@@ -64,14 +56,14 @@ func (m *Model) rebuildTranscriptView() {
 		} else {
 			title = m.styles.muted.Render(title)
 		}
-		body := ansi.Hardwrap(rawBlockText(entry), width, true)
+		body := ansi.Hardwrap(expandTabs(rawBlockText(entry)), width, true)
 		b.WriteString(title + "\n" + body)
 		if i < len(m.blocks)-1 {
 			b.WriteString("\n\n")
 		}
 		line += strings.Count(title+"\n"+body, "\n") + 1
 		if i < len(m.blocks)-1 {
-			line += 2
+			line++
 		}
 	}
 	state.viewport.Width = max(1, m.width)
@@ -183,13 +175,9 @@ func (m Model) handleTranscriptKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "down", "j":
 		state.viewport.LineDown(1)
 	case "y":
-		err := copyTerminalText(rawBlockText(m.blocks[state.cursor]), m.terminalOutput)
-		state.notice = clipboardNotice(err, "message copied")
-		return m, nil
+		return m, m.copyInBackground(rawBlockText(m.blocks[state.cursor]), "this message")
 	case "Y":
-		err := copyTerminalText(m.rawTranscript(), m.terminalOutput)
-		state.notice = clipboardNotice(err, "transcript copied")
-		return m, nil
+		return m, m.copyInBackground(m.rawTranscript(), "the whole transcript")
 	default:
 		switch {
 		case m.keyIs("page_up", keyName):
@@ -273,29 +261,7 @@ func (m Model) renderTranscriptView() string {
 	} else if state.notice != "" {
 		footer = state.notice + "  ·  " + footer
 	}
-	return fitLine(header, max(1, m.width)) + "\n" + state.viewport.View() + "\n" + fitLine(m.styles.muted.Render(footer), max(1, m.width))
-}
-
-func clipboardNotice(err error, success string) string {
-	if err != nil {
-		return "copy unavailable: " + err.Error()
-	}
-	return success + " via terminal clipboard"
-}
-
-// copyTerminalText uses OSC 52 so copying needs no platform-specific helper.
-// Terminals may disable clipboard writes; the no-alt-screen mode remains a
-// selection-friendly fallback in that case.
-func copyTerminalText(value string, output ...io.Writer) error {
-	if !term.IsTerminal(int(os.Stdout.Fd())) {
-		return errors.New("stdout is not a terminal")
-	}
-	if len(value) > maxClipboardBytes {
-		return fmt.Errorf("selection is %d KiB; terminal clipboard limit is %d KiB", (len(value)+1023)/1024, maxClipboardBytes/1024)
-	}
-	payload := base64.StdEncoding.EncodeToString([]byte(value))
-	emitOSC("\x1b]52;c;"+payload+"\x07", output...)
-	return nil
+	return fitLine(header, max(1, m.width)) + "\n" + m.viewRows() + "\n" + fitLine(m.styles.muted.Render(footer), max(1, m.width))
 }
 
 func (m *Model) resizeFullScreenViews() {
