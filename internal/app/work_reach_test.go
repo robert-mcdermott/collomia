@@ -3,6 +3,7 @@ package app
 import (
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"strings"
 	"testing"
 	"time"
@@ -27,8 +28,14 @@ func TestWorkProfileTurnsOnReachAndScratch(t *testing.T) {
 	if len(roots) != 1 || filepath.Dir(roots[0]) != scratchRoot {
 		t.Fatalf("scratch directory not under %s: %v", scratchRoot, roots)
 	}
-	if info, err := os.Stat(roots[0]); err != nil || !info.IsDir() || info.Mode().Perm() != 0o700 {
-		t.Fatalf("scratch directory missing or not private: %v %v", info, err)
+	info, err := os.Stat(roots[0])
+	if err != nil || !info.IsDir() {
+		t.Fatalf("scratch directory missing: %v %v", info, err)
+	}
+	// Windows has no permission bits to read back: access there is the
+	// profile directory's ACL, which the folder inherits.
+	if goruntime.GOOS != "windows" && info.Mode().Perm() != 0o700 {
+		t.Fatalf("scratch directory is not private: %v", info.Mode().Perm())
 	}
 	if granted := runtime.Permissions.GrantedFolders(); len(granted) != 1 || granted[0] != roots[0] {
 		t.Fatalf("the scratch directory is not writable without a prompt: %v", granted)

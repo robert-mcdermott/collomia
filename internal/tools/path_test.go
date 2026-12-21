@@ -330,7 +330,14 @@ func TestSearchOutsideTheWorkspaceSkipsCredentialFiles(t *testing.T) {
 	if !strings.Contains(out, "2 credential file(s) were not searched") {
 		t.Errorf("the result does not say what was left out:\n%s", out)
 	}
-	if !strings.Contains(out, filepath.ToSlash(outside)) {
-		t.Errorf("an outside match should be reported by its full path:\n%s", out)
+	// The tool reports the resolved path. A temporary directory can be
+	// spelled another way: through a symlink on macOS, by its short 8.3
+	// name on Windows.
+	resolved, err := filepath.EvalSymlinks(outside)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, filepath.ToSlash(resolved)) {
+		t.Errorf("an outside match should be reported by its full path %s:\n%s", filepath.ToSlash(resolved), out)
 	}
 }
