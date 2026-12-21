@@ -45,14 +45,14 @@
 <section class="hero">
   <div class="wrap">
     <span class="eyebrow"><span class="dot"></span>Open source · local-first · macOS, Linux &amp; Windows</span>
-    <a class="release-pill" href="https://github.com/robert-mcdermott/collomia/releases/latest"><b>v0.6.0</b> Set up providers, token limits, and reasoning effort without leaving the session <span aria-hidden="true">→</span></a>
+    <a class="release-pill" href="https://github.com/robert-mcdermott/collomia/releases/latest"><b>v0.8.0</b> Work mode now reaches beyond its folder: it reads where the task leads and asks once per folder to write <span aria-hidden="true">→</span></a>
 
     <h1>Build software.<br><span class="accent">Get work done.</span></h1>
 
     <p class="lede">
       One terminal agent for <strong>code, research, analysis, and everyday tasks.</strong>
       Choose a local or hosted model, open your folder, and describe the outcome.
-      Collomia brings the tools, durable sessions, and explicit permissions to help you get there.
+      Collomia brings the tools, durable sessions, and explicit permissions, and stops to ask only when a decision is yours.
     </p>
 
     <div class="hero-actions">
@@ -88,7 +88,7 @@
     <div class="sec-head">
       <div class="sec-kicker">Developer + Work</div>
       <h2>A codebase. A folder of files.<br>A question you want answered.</h2>
-      <p>Choose the task profile that fits. Both share your models, sessions, tools, skills, and permission controls.</p>
+      <p>Choose the task profile that fits. Both share your models, sessions, skills, and permission controls.</p>
     </div>
     <div class="grid g2">
       <article class="mode">
@@ -96,21 +96,21 @@
         <h3>Developer</h3>
         <p>Build applications, understand unfamiliar code, fix bugs, and carry changes through relevant builds and tests.</p>
         <div class="cmd profile-command"><span class="prompt">$</span><code>collo</code><button class="copy" type="button" data-copy="collo" aria-label="Copy Developer launch command">copy</button></div>
-        <ul class="ticks"><li><strong>Work with the repository:</strong> Git inspection, atomic edits, code navigation, and LSP diagnostics.</li><li><strong>Close the loop:</strong> run project checks and review what changed.</li></ul>
+        <ul class="ticks"><li><strong>Work with the repository:</strong> Git inspection, atomic edits, code navigation, and LSP diagnostics.</li><li><strong>Close the loop:</strong> run project checks and review what changed.</li><li><strong>One nudge, not a gate:</strong> if source files changed and nothing was built or tested, the agent gets a single reminder.</li><li><strong>Stays in the workspace:</strong> the file tools do not reach outside the repository.</li></ul>
       </article>
       <article class="mode work-profile">
         <span class="mode-tag opt">General-purpose profile</span>
         <h3>Work</h3>
-        <p>Research a question, analyze data, write a report, automate a routine, or investigate a system problem. Start with your real files and your own request.</p>
-        <div class="cmd profile-command"><span class="prompt">$</span><code>collo --mode work</code><button class="copy" type="button" data-copy="collo --mode work" aria-label="Copy Work launch command">copy</button></div>
-        <ul class="ticks pink"><li><strong>Any ordinary folder:</strong> no Git repository, starter project, or reporting template required.</li><li><strong>Ask naturally:</strong> the agent chooses tools and methods; direct Q&amp;A needs no artificial deliverable.</li></ul>
+        <p>Research a question, analyze data, write a report, automate a routine, or administer the machine you are on. Start with your real files and your own request.</p>
+        <div class="cmd profile-command"><span class="prompt">$</span><code>collo work</code><button class="copy" type="button" data-copy="collo work" aria-label="Copy Work launch command">copy</button></div>
+        <ul class="ticks pink"><li><strong>Any ordinary folder:</strong> no Git repository, starter project, or reporting template required.</li><li><strong>Reads where the task leads:</strong> <code>/etc</code>, logs, <code>~/Downloads</code>. Credential stores such as SSH keys and <code>.env</code> files still ask.</li><li><strong>Writes elsewhere after asking:</strong> one answer can allow a folder for the rest of the session.</li><li><strong>Ask naturally:</strong> the agent chooses tools and methods; direct Q&amp;A needs no artificial deliverable.</li></ul>
       </article>
     </div>
-    <p class="mode-note">Switch within a session with <code>/mode work</code> or <code>/mode developer</code>. Your permission settings stay the same. <a href="https://github.com/robert-mcdermott/collomia/blob/main/docs/WORK_MODE.md">Explore Work mode ↗</a></p>
+    <p class="mode-note">Switch within a session with <code>/mode work</code> or <code>/mode developer</code>. Developer stays inside its workspace. To keep Work there too, set <code>work_reach: "workspace"</code>; the <code>hardened</code> preset does. <a href="https://github.com/robert-mcdermott/collomia/blob/main/docs/WORK_MODE.md">Explore Work mode ↗</a></p>
     <div class="prompt-examples" aria-label="Example Work requests">
       <div><span>ANALYZE</span><p>“Compare these monthly CSV exports. Explain the changes and write a report with the calculations.”</p></div>
       <div><span>RESEARCH</span><p>“Research these options using current sources. Compare the tradeoffs and cite what you find.”</p></div>
-      <div><span>MAINTAIN</span><p>“Find what is taking up disk space. Explain what can be cleaned up before making changes.”</p></div>
+      <div><span>ADMINISTER</span><p>“Find what is taking up disk space. Explain what can be cleaned up before making changes.”</p></div>
     </div>
     <p class="small-note">Examples are starting prompts. Available models, installed tools, skills, and permissions determine what can run. Specialized document or browser tasks may need additional tools.</p>
   </div>
@@ -126,11 +126,11 @@
     </div>
     <div class="grid g3">
       <div class="card"><span class="feature-number">01 / MODELS</span><h3>Your choice of model</h3><p>Connect Ollama, vLLM, or LM Studio locally, or use OpenAI, Anthropic, OpenRouter, Azure, and AWS Bedrock. Choose where model requests go, and <a href="#models">change it mid-session</a>.</p></div>
-      <div class="card"><span class="feature-number">02 / DEVELOPMENT</span><h3>A complete coding loop</h3><p>Read a codebase, edit files, run tests, inspect language-server diagnostics, and review the diff. Background processes keep development servers within reach.</p></div>
+      <div class="card"><span class="feature-number">02 / DEVELOPMENT</span><h3>A complete coding loop</h3><p>Read a codebase, edit files, run tests, inspect language-server diagnostics, and review the diff. Background processes keep development servers within reach, and a command that outlives its timeout keeps running instead of being killed.</p></div>
       <div class="card"><span class="feature-number">03 / EXTENSIONS</span><h3>Bring your tools and skills</h3><p>Connect tools through MCP and install skills for specialized methods. Work mode uses the tools available to it, so you can shape it around your own tasks.</p></div>
       <div class="card"><span class="feature-number">04 / CONTINUITY</span><h3>Pick up where you left off</h3><p>Durable sessions preserve your conversation and work history. Resume after an interruption, steer an active turn, and review recorded file changes.</p></div>
-      <div class="card"><span class="feature-number">05 / VISIBILITY</span><h3>See the work happening</h3><p>Follow streamed text, tool activity, plan progress, and model reasoning when the provider exposes it. Keep the conversation in the terminal or open the local browser interface.</p></div>
-      <div class="card"><span class="feature-number">06 / COMPLETION</span><h3>Checks that fit the task</h3><p>Use tests for code, calculations for analysis, and sources for research. Collo records observed results and makes remaining verification gaps visible.</p></div>
+      <div class="card"><span class="feature-number">05 / VISIBILITY</span><h3>See the work happening</h3><p>Follow streamed text, tool activity, plan progress, and model reasoning when the provider exposes it. A one-line summary under each answer says which files changed and whether a build or test passed afterwards.</p></div>
+      <div class="card"><span class="feature-number">06 / AUTONOMY</span><h3>Fewer interruptions</h3><p>Commands that only read run without a prompt. In <code>autopilot</code>, the OS sandbox answers for commands that cannot be read ahead of time. A step that needs your password, such as <code>sudo</code>, is handed to your own terminal.</p></div>
     </div>
   </div>
 </section>
@@ -206,7 +206,7 @@ Max output      16384
         <p>
           Describe the task; Collomia works through its ordinary governed tool loop — reading,
           editing, running commands, checking diagnostics, asking when a decision is yours to make.
-          The agent chooses task-specific checks; the runtime records their results against the current work.
+          The turn ends when the model stops calling tools, and answers stream as they are written.
         </p>
         <div class="snippet"><span class="d">$</span> collo
 <span class="m">&gt;</span> Add rate limiting to the upload endpoint
@@ -216,7 +216,8 @@ Max output      16384
 <span class="g">✓</span> <span class="c">run_command</span>  go test ./...  <span class="d">(sandboxed)</span></div>
         <ul class="ticks">
           <li>You can <strong>steer a running turn</strong> — type and press enter, and the guidance lands at the next iteration boundary, never mid-tool and never as a permission grant.</li>
-          <li><strong>Clear completion status:</strong> appropriate checks count as evidence. If the work is done but verification remains incomplete, Collo says so instead of treating that alone as a blocked task.</li>
+          <li><strong>The model decides when it is done; the runtime says what it saw.</strong> A failed, denied, or timed-out call is an ordinary tool result and never locks the session. For a hard rule, <code>options.completion: "strict"</code> restores the evidence-checking controller, and a <code>stop</code> hook can send a finished turn back to work.</li>
+          <li><strong>Answer in the approval dialog:</strong> deny with guidance the model receives, edit a proposed command before it runs, or approve a whole MCP server or folder for the session.</li>
           <li><strong>Review and undo built in:</strong> full-screen unified or side-by-side diffs, hunk-level acceptance, and a restore that reverses recorded changes as one operation.</li>
         </ul>
       </div>
@@ -267,7 +268,7 @@ Max output      16384
         </div>
         <div class="os-body">
           <span class="tech">Seatbelt via sandbox-exec</span>
-          <p>Confines command writes to the workspace and approved temporary locations, and can optionally prohibit reads outside it.</p>
+          <p>Confines command writes to the workspace, temporary locations, per-user tool caches, and folders you grant. It can optionally prohibit reads outside the workspace.</p>
           <ul>
             <li><span>Deny command network</span><span>yes</span></li>
             <li><span>Host-scoped egress</span><span>experimental</span></li>
@@ -326,9 +327,12 @@ Max output      16384
 
     <p class="mono-note" style="margin-top:24px">
       Sandbox state is always on screen — <strong>contained</strong>, <strong>unsandboxed</strong>,
-      or <strong>degraded</strong>. Sandboxed commands also get a documented minimal environment by
-      default, which omits common API tokens, cloud credentials, proxy settings, and unrelated
-      toolchain state; full inheritance stays available as a deliberate compatibility choice.
+      or <strong>degraded</strong>. Sandboxed commands see your environment minus anything that looks
+      like a secret, so proxies, cloud profiles, and virtualenvs work as they do in your terminal.
+      The filter goes by variable name; <code>command_env: "minimal"</code> restores a strict allowlist.
+      On macOS and Linux, sandboxed commands can also write the usual tool caches, so
+      <code>go test</code> and <code>npm install</code> run without setup;
+      <code>sandbox_tool_caches: false</code> turns that off.
       OS sandboxing and the scoped-egress broker are marked experimental —
       <a href="https://github.com/robert-mcdermott/collomia/blob/main/docs/SECURITY.md">the security model</a>
       states exactly what each backend does and does not guarantee.
@@ -395,8 +399,8 @@ Max output      16384
         <p class="mono-note">
           <strong>The clamp isn't limited to one setting.</strong> It applies to sandbox policy,
           sandbox network and outside-workspace reads, the command environment, outside-workspace
-          access, command posture, network posture, scoped egress, credential protection,
-          publication posture, and containment presets. An attempt to weaken any of them is refused
+          access, where Work may reach, command posture, network posture, scoped egress, credential
+          protection, publication posture, and containment presets. An attempt to weaken any of them is refused
           and reported rather than silently ignored.
         </p>
         <p class="mono-note">
@@ -471,8 +475,10 @@ Max output      16384
         <h3>Commands judged by outcome</h3>
         <p>
           Analysis reads what a command is likely to <em>do</em>, not just which binary it names.
-          Wrappers are unwrapped, nested shell payloads are inspected, and anything unreadable
-          always asks. Catastrophic outcomes have no override at all.
+          Wrappers are unwrapped and nested shell payloads are inspected. On macOS and Linux, a
+          command that only reads runs without a prompt. One that cannot be read asks; in
+          <code>autopilot</code> the OS sandbox answers for it. Catastrophic outcomes have no
+          override at all.
         </p>
       </div>
 
@@ -513,8 +519,8 @@ Max output      16384
         <h3>Sub-agents inherit, never expand</h3>
         <p>
           Delegated profiles can narrow model, tools, skills, iterations, budget, and write scope —
-          and only narrow. Agents with disjoint write scopes may run concurrently; overlapping ones
-          are serialized.
+          and only narrow. A read-only delegate can run commands that only read, and no others.
+          Agents with disjoint write scopes may run concurrently; overlapping ones are serialized.
         </p>
       </div>
 
@@ -558,8 +564,11 @@ Max output      16384
       </div>
 
       <div class="feat-group">
-        <h4>Git &amp; verification</h4>
+        <h4>Commands, Git &amp; verification</h4>
         <ul>
+          <li>Background processes, with <code>send_input</code> for their prompts</li>
+          <li>A command past its timeout keeps running in the background</li>
+          <li><code>run_in_user_terminal</code> hands <code>sudo</code> and sign-ins to you</li>
           <li>Read-only status, diff, log, and blame</li>
           <li>Narrowly scoped <code>git_commit</code> and <code>git_branch</code> — neither pushes</li>
           <li><code>/review</code> against uncommitted work or any ref</li>
@@ -599,8 +608,10 @@ Max output      16384
         <h4>Interface</h4>
         <ul>
           <li>19 themes, syntax highlighting, tabs, command palette</li>
+          <li>Clickable status-bar controls and a <code>/controls</code> menu</li>
+          <li>Approval dialog that takes guidance, an edited command, or a folder grant</li>
           <li>Live reasoning, kept with each answer when a session is reopened</li>
-          <li>Developer and Work task profiles</li>
+          <li>Developer and Work task profiles; <code>collo work</code> starts Work</li>
           <li><code>NO_COLOR</code> support and a color-independent theme</li>
           <li>Side-by-side or unified diffs with hunk review</li>
           <li>Workspace-aware <code>@</code> file selection and image input</li>
@@ -620,7 +631,7 @@ Max output      16384
           <li>MCP 2026-07-28 over stdio and streamable HTTP; older servers negotiate down</li>
           <li>MCP server pinning and live tool-catalog refresh</li>
           <li>Skills with SHA-256 identity and progressive loading</li>
-          <li>Hooks on session, prompt, permission, tool, and stop events</li>
+          <li>Hooks on session, prompt, permission, tool, and stop events; a <code>stop</code> hook can continue the turn</li>
           <li>Named agent profiles with their own budgets and scopes</li>
           <li><code>collo --web</code> embedded loopback browser terminal</li>
         </ul>
@@ -670,9 +681,9 @@ Max output      16384
           <button class="copy" type="button" data-copy="collo setup">copy</button></div>
       </li>
       <li>
-        <b>Open your folder and start.</b> Use <code>collo</code> for development or <code>collo --mode work</code> for general tasks. If no provider is configured, interactive startup opens setup automatically.
-        <div class="cmd"><span class="prompt">$</span><code>collo --cwd /path/to/your-folder --mode work</code>
-          <button class="copy" type="button" data-copy="collo --cwd /path/to/your-folder --mode work">copy</button></div>
+        <b>Open your folder and start.</b> Use <code>collo</code> for development or <code>collo work</code> for general tasks. If no provider is configured, interactive startup opens setup automatically.
+        <div class="cmd"><span class="prompt">$</span><code>collo work --cwd /path/to/your-folder</code>
+          <button class="copy" type="button" data-copy="collo work --cwd /path/to/your-folder">copy</button></div>
       </li>
       <li>
         <b>Check what's actually enforced.</b> <code>doctor</code> inspects build, platform, merged
@@ -703,13 +714,16 @@ Max output      16384
         control. A few that are worth knowing before you point it at something valuable:
       </p>
       <ul>
+        <li>By default the model decides when a turn is finished. The summary line reports what the runtime saw; it does not verify the work. Set <code>options.completion: "strict"</code> when you want a gate.</li>
+        <li>Work mode reads outside its folder without asking, and a folder you grant stays writable by sandboxed commands for the session. It writes outside its folder only into a folder that already exists.</li>
+        <li>The command-environment filter works by name. A secret kept under an unremarkable name reaches commands, and <code>SSH_AUTH_SOCK</code> passes by design.</li>
         <li>Default <code>auto</code> sandboxing is fail-<em>visible</em>, not fail-<em>closed</em>. Deployments that require strict containment should set <code>require</code>.</li>
         <li>OS sandboxing and the macOS scoped-egress broker are marked experimental. Landlock filters TCP by port rather than address, and Windows AppContainer can't reach a loopback broker at all — so neither platform is given an enforcement claim it couldn't keep.</li>
         <li>Host rules and publication classification are policy layers, not egress enforcement. They read what a command's text says it will do; a program that opens a socket or uploads an artifact without naming it is outside their view.</li>
         <li>Credential protection is location- and convention-based, not content detection. A key in an unconventional place isn't recognized, and a secret the agent legitimately reads still reaches the model.</li>
         <li>The audit ledger records what the permission layer decided and what execution returned. It is not a system-call audit.</li>
         <li>Provider traffic, remote MCP connections, hooks, and LSP processes run in the Collomia process — outside the command sandbox.</li>
-        <li>Autonomy modes change approval behavior. They are explicitly not presented as an operating-system security boundary.</li>
+        <li>Autonomy modes change approval behavior. They are explicitly not presented as an operating-system security boundary. No command is classified read-only on Windows, so read-only commands still ask there.</li>
         <li>Release binaries are not Apple-notarized or Authenticode-signed. Checksums and GitHub build-provenance attestations are how a download is verified.</li>
       </ul>
       <p style="margin-top:18px">
@@ -759,6 +773,7 @@ Max output      16384
           <li><a href="https://github.com/robert-mcdermott/collomia/blob/main/docs/USER_GUIDE.md">User guide</a></li>
           <li><a href="https://github.com/robert-mcdermott/collomia/blob/main/docs/WORK_MODE.md">Work mode</a></li>
           <li><a href="https://github.com/robert-mcdermott/collomia/blob/main/docs/FEATURES.md">Feature overview</a></li>
+          <li><a href="https://github.com/robert-mcdermott/collomia/blob/main/CHANGELOG.md">Changelog</a></li>
           <li><a href="https://github.com/robert-mcdermott/collomia/releases">Releases</a></li>
         </ul>
       </div>
@@ -776,6 +791,7 @@ Max output      16384
       <div>
         <h5>Deeper</h5>
         <ul>
+          <li><a href="https://github.com/robert-mcdermott/collomia/blob/main/docs/COMPLETION.md">Completion</a></li>
           <li><a href="https://github.com/robert-mcdermott/collomia/blob/main/docs/ORCHESTRATION_STRATEGY.md">Orchestration strategy</a></li>
           <li><a href="https://github.com/robert-mcdermott/collomia/blob/main/docs/AUTOMATION.md">Headless &amp; CI</a></li>
           <li><a href="https://github.com/robert-mcdermott/collomia/blob/main/docs/MCP_PROTOCOL.md">MCP coverage</a></li>

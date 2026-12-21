@@ -46,15 +46,17 @@ reserves the right space while it loads, and always write a real `alt`.
 
 ## Keeping it accurate
 
-Claims on this page are taken from `main`'s `README.md`, `docs/FEATURES.md`,
-`docs/WORK_MODE.md`, `docs/COMPLETION.md`, `docs/SECURITY.md`, and `docs/BETA.md`. When a capability's status changes in
+Claims on this page are taken from `main`'s `README.md`, `CHANGELOG.md`, `docs/FEATURES.md`,
+`docs/WORK_MODE.md`, `docs/COMPLETION.md`, `docs/SECURITY.md`, and `docs/BETA.md`.
+Last reviewed against v0.8.0 (`main` at `c206f76`). When a capability's status changes in
 those documents — particularly anything marked experimental — update the page
 to match rather than letting it drift ahead of what ships.
 
 
 The current page leads with Developer and Work task profiles. Keep these separate
 from Standard/Orchestrated execution and permission autonomy. Work uses Standard
-execution and ordinary folders; do not add a required sample project or imply
+execution and ordinary folders, and since v0.8.0 reads outside its folder by
+default, so do not say the two profiles share one permission boundary; do not add a required sample project or imply
 that specialized tools are bundled. Example prompts describe possible requests,
 not guaranteed outcomes on every model. Screenshot source: main's tracked
 `docs/collo-screenshot.png` (3786 × 2152); the screenshot shows Developer mode.
