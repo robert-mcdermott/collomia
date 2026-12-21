@@ -112,7 +112,10 @@ type toolObservation struct {
 	InputCorrection      bool // typed native input error: no attempted operation to reconcile
 	ExecutionPrevented   bool
 	CommandExited        bool // native runner observed an ordinary nonzero exit
-	VerificationCheck    verificationAssessment
+	// StillRunning marks a command that outlived its timeout and was left
+	// running in the background. It has neither passed nor failed.
+	StillRunning      bool
+	VerificationCheck verificationAssessment
 }
 
 type completionController struct {

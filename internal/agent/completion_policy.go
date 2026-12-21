@@ -142,6 +142,9 @@ func (l *turnLedger) observe(o toolObservation) {
 			label = check
 		}
 		switch {
+		case o.StillRunning:
+			// Nothing is known about how it ends, so it is neither the check
+			// that passed nor one that failed.
 		case !o.Failed:
 			l.lastFailed = ""
 			l.lastCommand = l.seq
@@ -388,7 +391,7 @@ func leanToolDefinitions(defs []provider.ToolDefinition) []provider.ToolDefiniti
 	return out
 }
 
-const leanRunCommandDescription = "Run one shell command in the workspace and return its combined stdout and stderr and exit status. The command starts in the workspace directory. The default timeout is 120 seconds: pass timeout_seconds (up to 1800) for slow commands, and use start_process for servers and anything long-running. Set pty=true for programs that need a terminal. An OS sandbox may deny writes outside the workspace; the error will say so."
+const leanRunCommandDescription = "Run one shell command in the workspace and return its combined stdout and stderr and exit status. The command starts in the workspace directory. The default timeout is 120 seconds: pass timeout_seconds (up to 1800) for slow commands, and use start_process for servers and anything long-running. A command still running at its timeout is not killed: it carries on as a background process and the result gives its id for process_output and stop_process. Set pty=true for programs that need a terminal; those are terminated at the timeout. An OS sandbox may deny writes outside the workspace; the error will say so."
 
 var leanRunCommandSchema = json.RawMessage(`{"type":"object","properties":{"command":{"type":"string"},"timeout_seconds":{"type":"integer","minimum":1,"maximum":1800},"pty":{"type":"boolean","description":"Run attached to a pseudo-terminal"}},"required":["command"],"additionalProperties":false}`)
 

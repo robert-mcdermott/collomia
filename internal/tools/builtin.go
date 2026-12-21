@@ -63,6 +63,7 @@ func Builtins(workspace string, cfg appconfig.Config) (*Registry, *diffmodel.Tra
 	tracker := diffmodel.NewTracker(guard.Workspace)
 	command.Guard = guard
 	procs := NewProcessManager()
+	command.Processes = procs
 	// One client is shared by both web tools: its transport, bounds, and
 	// public-internet address guard are the capability, and a second
 	// construction site is where one of them would go missing.

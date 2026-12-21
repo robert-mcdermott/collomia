@@ -38,6 +38,14 @@ an accurate one; their history is in the Git log and in
   `~/.collomia/scratch/<session>` for helper scripts and intermediate files,
   in place of `.collomia-tmp/` in the workspace. It is removed at the end of
   the session if empty.
+- **A command that outlives its timeout keeps running.** `run_command` used
+  to kill a command at its timeout, which left its effects unknown. It now
+  hands the command to the background-process tools and tells the model it
+  has not finished, with the id for `process_output` and `stop_process`.
+  - It shows in `/ps`, and ends with the session like any background process.
+  - A test run in that state is not reported as passed.
+  - Commands run with `pty: true`, and every command under
+    `options.completion: "strict"`, are still terminated at the timeout.
 - **Work offers fewer tools.** The Git wrappers, the language-server tools,
   `detect_verification` and `search_symbols` are left out of Work: 12 fewer
   tool definitions in every request. `git status` through `run_command` still

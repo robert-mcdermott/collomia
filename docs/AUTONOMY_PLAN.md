@@ -620,8 +620,9 @@ evidence rules.*
   say so in the Work prompt's first-run hint and in `/undo`.
 
 **Gate:** five live tasks with no Git repository, each finished without a
-harness block and with at most one permission prompt in `workspace` mode: a
-system report; find and remove duplicate files in a folder; analyse a CSV and
+harness block, with no permission prompt in `autopilot` and no more than one
+per program in `workspace` mode (reworded on 2026-12-20; see the decision
+below): a system report; find and remove duplicate files in a folder; analyse a CSV and
 write a summary with a chart; diagnose a failing service from its logs; a
 cited research note.
 
@@ -681,6 +682,13 @@ prefix survives. It applies to both profiles under the lean prompt, and is
 left out under `strict` and for delegates. Asked the date with no tools, the
 live model answered with the correct day, autonomy level and sandbox state.
 
+**Commands that outlive the timeout keep running.** Under the lean prompt,
+`run_command` hands a command still running at its timeout to the process
+manager. The result says it is not finished and gives the id for
+`process_output` and `stop_process`. The turn summary does not credit a test
+run in that state. PTY commands and `strict` keep the termination. This
+applies to Developer as well as Work.
+
 **Checked.** Unit tests for the analysis, the permission decision, the path
 guard and the search. Two live runs with `deepseek-v4.1-flash:cloud` in a
 folder with no Git repository, in `workspace` mode with nobody to answer a
@@ -691,16 +699,24 @@ prompt:
 | Total a CSV in another folder, count lines in `/etc/hosts`, list the other folder, write a summary | Done in 7 tool calls and 9 seconds; five outside reads, no prompt |
 | Search another folder holding a `.env`, then read the `.env` | The search skipped the file and said so; the read was refused; the file's contents appear nowhere in the trace |
 | In `autopilot`: write a helper script, run it, keep the current folder clean | Script and output went to the scratch directory; the sandboxed command wrote there; the folder was untouched |
+| A command given a 3-second timeout that takes 8 | Left running as process 1; the model did not rerun it, waited, read `process_output`, confirmed the file it wrote, and reported that it finished after the timeout |
 | In `workspace` mode: the same, then save the result in another folder | The scratch write needed no prompt; the outside write asked and, with nobody to answer, was refused; the model saved in the workspace and said so |
 
 One thing the last run showed: in `workspace` mode every command that is not
 read-only still asks, so `python3 helper.py` was refused with nobody to
 answer. That is how `workspace` has always worked, and it is the main thing
-between Work and this wave's gate of one prompt per task. Whether an
-enforcing sandbox should stand in for that prompt in `workspace` mode, as it
-does for unreadable commands in `autopilot`, is a decision for you.
+between Work and this wave's original gate of one prompt per task.
 
-**Not built yet.** Commands that outlive the timeout; the privileged
+**Decided 2026-12-20: `workspace` mode keeps asking about commands.** You
+chose to leave it as it is: `autopilot` does not ask, and the other modes do.
+The mode is a promise about what goes ahead on its own, and a command can use
+the network and read outside the folder even when its writes are confined. In
+the TUI the dialog's `G` answer grants a program for the session, so a
+program asks once. The gate above was reworded to match.
+
+**Not built yet.** `send_input` for a running process (it needs the process
+to have an open standard input, and giving every command a pipe there changes
+how tools such as `rg` behave, so it wants its own opt-in); the privileged
 hand-off; remote hosts; read-only
 delegates that can run commands; the undo hint; pruning old scratch
 directories. A delegate started from Work resolves outside paths but is asked

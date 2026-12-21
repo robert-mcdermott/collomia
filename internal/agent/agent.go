@@ -1386,7 +1386,21 @@ func (a *Agent) executeTool(ctx context.Context, call provider.ToolCall, plan bo
 	observation.Started = time.Now().UTC()
 	observation.ExecutionPrevented = false
 	observation.Effects = executionEffects(call.Name, action)
+	if lean && call.Name == "run_command" {
+		// Under the lean prompt the model is told plainly what happened and
+		// decides what to do, so a command that outlives its timeout can be
+		// left running. The strict controller keeps the termination it has
+		// always reasoned about.
+		ctx = tools.KeepRunningOnTimeout(ctx)
+	}
 	result, err := a.registry.ExecuteResultStream(ctx, call.Name, args, onOutput)
+	stillRunning := false
+	if running, ok := tools.StillRunning(err); ok {
+		// Not a failure and not a result: the command has not ended.
+		stillRunning = true
+		err = nil
+		result.Content += fmt.Sprintf("The command was still running after %d seconds, so it was left running as background process %d and is NOT finished. Nothing above shows how it will end.\n- process_output with id %d shows its output so far and whether it has exited.\n- stop_process with id %d stops it.\nDo not run the command again while it is running, and do not report it as done until process_output shows it exited.", running.Seconds, running.ID, running.ID, running.ID)
+	}
 	if editedFrom != "" {
 		// The model asked for one command and is about to read the output of
 		// another. Say so first, or it will reason from the wrong premise.
@@ -1445,9 +1459,14 @@ func (a *Agent) executeTool(ctx context.Context, call provider.ToolCall, plan bo
 	}
 	if call.Name == "run_command" && scoped == nil {
 		assessment := assessVerificationCommand(action.Command, a.workspace)
-		observation.Verification = assessment.Recognized
+		observation.Verification = assessment.Recognized && !stillRunning
 		observation.VerificationCheck = assessment
-		if err == nil && assessment.Recognized {
+		if stillRunning {
+			// A test suite that has not finished has not passed.
+			observation.VerificationCheck.Recognized = false
+			observation.StillRunning = true
+		}
+		if err == nil && assessment.Recognized && !stillRunning {
 			result.Evidence = &tools.Evidence{Kind: "verification", Subject: action.Command, Detail: "recognized verification command exited successfully"}
 		}
 		standardAwaitingVerification := completion != nil && completion.awaitingVerificationGuidance()
@@ -1495,7 +1514,7 @@ func (a *Agent) executeTool(ctx context.Context, call provider.ToolCall, plan bo
 			result.Content += notice
 		}
 	}
-	if scoped != nil && err == nil {
+	if scoped != nil && err == nil && !stillRunning {
 		if scopeErr := scoped.finish(ctx); scopeErr != nil {
 			observation.Failed = true
 			observation.CommandExited = true // command completed; its evidence was rejected

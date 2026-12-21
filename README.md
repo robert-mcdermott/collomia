@@ -55,7 +55,8 @@ completion controller of earlier releases is one setting away
 - **The model decides when it is done; the runtime says what it saw.** A turn
   ends when the model stops calling tools, answers stream as they are written,
   and a failed, denied, or timed-out call is an ordinary tool result that never
-  locks the session. A one-line summary under each answer reports files
+  locks the session. A command that outlives its timeout keeps running in the
+  background instead of being killed. A one-line summary under each answer reports files
   changed and whether a build or test passed afterwards. When you want a hard
   rule, `options.completion: "strict"` restores the evidence-checking
   controller, and a `stop` hook can send a finished turn back to work.

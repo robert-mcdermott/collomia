@@ -38,6 +38,9 @@ type Process struct {
 	// sandboxWarning is returned when auto mode could apply only part of the
 	// requested policy or had to run without OS enforcement.
 	sandboxWarning string
+	// adopted marks a run_command that outlived its timeout and was handed
+	// to the manager. Its broker is then closed when it exits.
+	adopted bool
 	// broker routes this process's egress while it runs. It is closed when the
 	// process exits, so a long-lived server keeps its brokered route for its
 	// whole life and releases the loopback port immediately afterwards.
@@ -54,6 +57,13 @@ func (p *Process) status() string {
 		return "exited: " + p.exitErr.Error()
 	}
 	return "exited: ok"
+}
+
+// snapshot returns the output retained so far.
+func (p *Process) snapshot() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.output.String()
 }
 
 func (p *Process) running() bool {
@@ -160,6 +170,16 @@ func (m *ProcessManager) StopAll() {
 			return
 		}
 	}
+}
+
+// adopt registers a process that something else started, so the process
+// tools can read and stop it and StopAll ends it with the session.
+func (m *ProcessManager) adopt(p *Process) {
+	m.mu.Lock()
+	m.next++
+	p.ID = m.next
+	m.procs[p.ID] = p
+	m.mu.Unlock()
 }
 
 // start launches a command detached from the tool call that created it.

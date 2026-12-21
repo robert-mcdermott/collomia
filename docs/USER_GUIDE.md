@@ -5125,6 +5125,34 @@ outlive Collomia. Shutdown waits for each tracked command to report completion
 after termination is requested, with a finite safety bound so a broken
 platform kill primitive cannot hang terminal restoration indefinitely.
 
+### Commands that outlive their timeout
+
+`run_command` has a timeout: 120 seconds unless the model asks for more, up
+to 1800. A command still running when it passes is not killed. It carries on
+as a background process, and the tool result says so:
+
+```text
+begin
+The command was still running after 120 seconds, so it was left running as
+background process 1 and is NOT finished. Nothing above shows how it will end.
+- process_output with id 1 shows its output so far and whether it has exited.
+- stop_process with id 1 stops it.
+```
+
+- **Why.** A command that takes longer than expected has usually not gone
+  wrong: an install, a migration, a test suite. Killing it leaves its effects
+  half done, and the only move left is to run it again.
+- **From there it is an ordinary background process.** It appears in `/ps`
+  and the Session tab, `/ps stop <id>` stops it, and it ends with the session
+  like any other.
+- **It is not counted as a result.** The one-line summary under the answer
+  does not report a test run as passed while it is still running.
+- **Pressing Esc still stops it** while the tool call is waiting. Only the
+  timeout hands it off.
+- **What is still terminated at the timeout:** a command run with `pty: true`,
+  and every command under `options.completion: "strict"`, where the
+  completion controller reasons about a terminated command.
+
 ### Git inspection
 
 The read-only `git_status`, `git_diff`, `git_log`, and `git_blame` tools invoke

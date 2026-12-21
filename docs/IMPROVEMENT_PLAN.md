@@ -45,8 +45,13 @@ boundaries, and non-goals. These waves do not reopen completed milestones.
     gate of one prompt per task.
   - Third slice: a context block with each user message (date, folder,
     platform, autonomy, sandbox), under the lean prompt in both profiles.
-  - Next in the wave: commands that outlive their timeout, then the
-    privileged hand-off. Read-only delegates
+  - Fourth slice: `run_command` hands a command still running at its
+    timeout to the background-process tools (lean prompt only; PTY and
+    `strict` still terminate).
+  - Decided by the user on 2026-12-20: `workspace` mode keeps asking about
+    commands; only `autopilot` lets the sandbox stand in. The wave's gate was
+    reworded to match.
+  - Next in the wave: the privileged hand-off, then `send_input`. Read-only delegates
     that run commands touch delegation, so read the orchestration strategy
     first.
 - **Release (2026-12-18): v0.7.0 published.** The tag workflow passed, the
