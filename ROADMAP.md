@@ -366,9 +366,9 @@ are in [docs/AUTONOMY_PLAN.md](docs/AUTONOMY_PLAN.md).
     workspace, so the write fails. [docs/BETA.md](docs/BETA.md) says so.
   - The plan's [as-built section](docs/AUTONOMY_PLAN.md#wave-c-as-built-so-far)
     has the detail.
-- **Next release, v0.9.0: built on `wave44-v0.9.0` on 2026-12-21, awaiting
-  user testing.** [docs/V0_9_PLAN.md](docs/V0_9_PLAN.md) lists every item:
-  read-only scripts run without a prompt, the mouse selects, copies and
+- **Next release, v0.9.0: built on `wave44-v0.9.0` on 2026-12-21, tried and
+  accepted by the user.** [docs/V0_9_PLAN.md](docs/V0_9_PLAN.md) lists every
+  item: read-only scripts run without a prompt, the mouse selects, copies and
   pastes, setup and `/model` are simpler, a turn survives a dropped
   connection or a full context, fewer tools are described on each request,
   and the chat shows what is happening. It covers most of Wave D and part of
