@@ -40,7 +40,7 @@ func runGitRaw(ctx context.Context, workspace string, args ...string) (string, e
 	runCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(runCtx, "git", append([]string{"-C", workspace, "--no-pager"}, args...)...)
-	buffer := &limitedBuffer{limit: gitOutputCap}
+	buffer := newOutputBuffer(gitOutputCap)
 	cmd.Stdout = buffer
 	cmd.Stderr = buffer
 	setProcessGroup(cmd)

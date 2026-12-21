@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 )
 
@@ -77,6 +78,7 @@ func Profile(policy Policy) (string, error) {
 		fmt.Fprintf(&b, "  %s\n", sbplPathFilter(abs))
 	}
 	b.WriteString(")\n")
+	pinRoots(&b, seen)
 	if policy.ConstrainReads {
 		// Deny content reads from the user's data roots rather than using a
 		// global file-read-data denial. Modern macOS processes consult runtime
@@ -127,6 +129,41 @@ func Profile(policy Policy) (string, error) {
 		b.WriteString("(allow network-inbound (local ip \"localhost:*\"))\n")
 	}
 	return b.String(), nil
+}
+
+// pinRoots keeps the writable folders where they are. Roots are named by path,
+// and the path is resolved again for the next command: one that could move a
+// folder away and leave a link in its place would decide what the next one may
+// write. So a root cannot be removed or renamed, nor can a folder above it
+// that lies inside another root, and a root that does not exist yet can be
+// created but not as a link.
+func pinRoots(b *strings.Builder, roots map[string]bool) {
+	pinned := map[string]bool{}
+	for root := range roots {
+		pinned[root] = true
+		for other := range roots {
+			if other == root || !strings.HasPrefix(root, strings.TrimSuffix(other, "/")+"/") {
+				continue
+			}
+			for parent := filepath.Dir(root); parent != other && len(parent) > len(other); parent = filepath.Dir(parent) {
+				pinned[parent] = true
+			}
+		}
+	}
+	paths := make([]string, 0, len(pinned))
+	for path := range pinned {
+		if info, err := os.Stat(path); err == nil && !info.IsDir() {
+			// A single file is usually rewritten by renaming a new one over it.
+			continue
+		}
+		paths = append(paths, path)
+	}
+	sort.Strings(paths)
+	for _, path := range paths {
+		literal := "(literal " + sbplString(path) + ")"
+		fmt.Fprintf(b, "(deny file-write-unlink %s)\n", literal)
+		fmt.Fprintf(b, "(deny file-write-create (require-all %s (vnode-type SYMLINK)))\n", literal)
+	}
 }
 
 func darwinSystemReadableRoots() []string {

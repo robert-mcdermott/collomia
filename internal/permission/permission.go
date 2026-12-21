@@ -1221,6 +1221,17 @@ func (m *Manager) AuthorizeEdited(tool, original string, action tools.Action) (G
 	return grant, nil
 }
 
+// AllowsUnasked reports whether an action would be allowed now without asking
+// anyone. It records nothing and is not a decision: the caller still has to
+// authorize the action before using what it did.
+func (m *Manager) AllowsUnasked(tool string, action tools.Action) bool {
+	if action.Risk != tools.RiskRead && strings.TrimSpace(m.reviewer) != "" {
+		return false
+	}
+	_, outcome, _ := m.decide(tool, action)
+	return outcome == "allow"
+}
+
 func (m *Manager) authorize(ctx context.Context, tool string, action tools.Action, editable bool) (Grant, error) {
 	grant, outcome, reason := m.decide(tool, action)
 	request := policy.Request{Tool: tool, Paths: action.Paths, Executables: action.Executables, Operations: action.Operations, Hosts: action.Hosts, Network: action.Network, HostsUndetermined: action.HostsUndetermined, Server: action.Server, Inspectable: !action.Uninspectable}

@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
@@ -20,7 +21,7 @@ var slashCommands = []commandInfo{
 	{name: "/help", args: "", desc: "show slash commands and keybindings"},
 	{name: "/status", args: "", desc: "workspace, provider, model, and autonomy"},
 	{name: "/controls", args: "", desc: "pick model, mode, autonomy, effort, plan, and completion from a menu"},
-	{name: "/model", args: "[provider[/model]]", desc: "show or switch the active provider/model"},
+	{name: "/model", args: "[provider/model|save]", desc: "choose the model; save makes it the default"},
 	{name: "/agent", args: "[name]", desc: "show or switch the named primary agent profile"},
 	{name: "/mode", args: "[developer|work]", desc: "show or switch the task profile"},
 	{name: "/completion", args: "[trust|nudge|strict|auto]", desc: "show or set who decides a turn is finished"},
@@ -32,11 +33,12 @@ var slashCommands = []commandInfo{
 	{name: "/plan", args: "[on|off]", desc: "toggle read-only planning mode"},
 	{name: "/orchestrate", args: "[goal|approve|status [node]|pause|resume|retry node|extend|integrate node|verify|waive reason|reconcile|discard node [confirm]|done|cancel]", desc: "explicit experimental goal proposal and execution"},
 	{name: "/autonomy", args: "[mode]", desc: "set ask, workspace, or autopilot"},
-	{name: "/theme", args: "[name]", desc: "list or switch color themes"},
+	{name: "/theme", args: "[name|save]", desc: "list, switch or keep a color theme"},
 	{name: "/skills", args: "[list]", desc: "pick a skill to use (list prints them instead)"},
 	{name: "/agents", args: "[stop|steer|verify|compare|apply …]", desc: "inspect, guide, verify, compare, stop, or integrate delegated agents"},
 	{name: "/prompt", args: "[workspace-file]", desc: "load a UTF-8 text file into the composer"},
 	{name: "/attach", args: "[workspace-image]", desc: "attach a PNG, JPEG, GIF, or WebP image"},
+	{name: "/security", args: "", desc: "show what this session may read, write, run, and reach"},
 	{name: "/attachments", args: "", desc: "list images attached to the pending prompt"},
 	{name: "/detach", args: "[number|all]", desc: "remove a pending image attachment"},
 	{name: "/mcp", args: "[list|prompts|resources|ping|refresh|reconnect|enable|disable|add|remove]", desc: "browse and manage MCP servers, prompts, and resources"},
@@ -44,6 +46,7 @@ var slashCommands = []commandInfo{
 	{name: "/review", args: "[ref] [instructions…]", desc: "review changes; '-' = uncommitted; extra words focus the review"},
 	{name: "/verify", args: "[focus]", desc: "detect and run build/lint/test commands"},
 	{name: "/diff", args: "", desc: "show all agent file changes this session"},
+	{name: "/copy", args: "", desc: "copy the last answer to the clipboard"},
 	{name: "/transcript", args: "", desc: "search and copy the complete session transcript"},
 	{name: "/activity", args: "", desc: "search and filter tools, decisions, changes, agents, and failures"},
 	{name: "/undo", args: "", desc: "revert the agent's most recent file change"},
@@ -61,24 +64,26 @@ var slashCommands = []commandInfo{
 	{name: "/quit", args: "", desc: "exit Collomia"},
 }
 
-// matchCommands returns slash commands matching the typed token, prefix
-// matches first, then substring matches, preserving declaration order within
+// matchCommands returns slash commands matching the typed token: an exact
+// match first, because Enter runs the first row, then prefix matches, then substring matches, preserving declaration order within
 // each group.
 func matchCommands(token string) []commandInfo {
 	query := strings.ToLower(strings.TrimPrefix(token, "/"))
-	var prefix, substr []commandInfo
+	var exact, prefix, substr []commandInfo
 	for _, cmd := range slashCommands {
 		name := strings.TrimPrefix(cmd.name, "/")
 		switch {
 		case query == "":
 			prefix = append(prefix, cmd)
+		case name == query:
+			exact = append(exact, cmd)
 		case strings.HasPrefix(name, query):
 			prefix = append(prefix, cmd)
 		case strings.Contains(name, query):
 			substr = append(substr, cmd)
 		}
 	}
-	return append(prefix, substr...)
+	return append(append(exact, prefix...), substr...)
 }
 
 // argumentMatches suggests completion values for a slash command's first
@@ -95,6 +100,12 @@ func (m *Model) argumentMatches(command, partial string) []commandInfo {
 			}
 			candidates = append(candidates, candidate{t.Name, desc})
 		}
+		candidates = append(candidates, candidate{"save", "start new sessions with the theme in use"})
+	case "/effort":
+		for _, level := range m.runtime.EffortStatus().Support.Levels {
+			candidates = append(candidates, candidate{level, "reasoning effort for this session"})
+		}
+		candidates = append(candidates, candidate{"default", "leave it to the provider"}, candidate{"reset", "back to the configured value"})
 	case "/autonomy":
 		candidates = []candidate{
 			{"ask", "confirm every write, command, and MCP call"},
@@ -130,13 +141,11 @@ func (m *Model) argumentMatches(command, partial string) []commandInfo {
 		}
 	case "/model":
 		for _, name := range m.runtime.Config.ProviderNames() {
-			p := m.runtime.Config.Providers[name]
-			desc := p.Type
-			if p.Model != "" {
-				desc += " · " + p.Model
+			for _, model := range savedModels(m.runtime.Config.Providers[name]) {
+				candidates = append(candidates, candidate{name + "/" + model, m.runtime.Config.Providers[name].Type})
 			}
-			candidates = append(candidates, candidate{name, desc})
 		}
+		candidates = append(candidates, candidate{"save", "start new sessions with the model in use"})
 	case "/agent":
 		for _, name := range m.runtime.PrimaryAgentNames() {
 			desc := "ordinary primary agent"
@@ -155,6 +164,18 @@ func (m *Model) argumentMatches(command, partial string) []commandInfo {
 	default:
 		return nil
 	}
+	// What was typed in full comes first, then what it begins. Enter takes the
+	// first, and "save" also matches the letters of "synthwave".
+	rank := func(c candidate) int {
+		switch {
+		case strings.EqualFold(c.value, partial):
+			return 0
+		case strings.HasPrefix(strings.ToLower(c.value), strings.ToLower(partial)):
+			return 1
+		}
+		return 2
+	}
+	slices.SortStableFunc(candidates, func(a, b candidate) int { return rank(a) - rank(b) })
 	var out []commandInfo
 	for _, c := range candidates {
 		if _, ok := fuzzyScore(partial, c.value); ok {

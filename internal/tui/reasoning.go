@@ -46,11 +46,11 @@ func (m *Model) renderReasoning(i int) string {
 	header := m.styles.muted.Render(m.wrapProse("THINKING SUMMARY", 0))
 	current := m.busy && i == len(m.blocks)-1
 	if !m.expandTools && !current {
-		note := fmt.Sprintf("▸ %s to expand", m.binding("toggle_tool_output"))
+		note := fmt.Sprintf("▸ thinking · %s to expand", m.binding("toggle_tool_output"))
 		if entry.reasoningTruncated {
 			note += " · truncated at 64 KiB"
 		}
-		return header + "\n" + m.styles.muted.Render(m.wrapProse(note, 0))
+		return m.styles.muted.Render(m.wrapProse(note, 0))
 	}
 	lines := strings.Split(m.wrapOutput(rawBlockText(entry), 0), "\n")
 	if !m.expandTools && len(lines) > reasoningPreviewLines {

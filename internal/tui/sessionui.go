@@ -1,7 +1,9 @@
 package tui
 
 import (
+	"cmp"
 	"encoding/json"
+	"strconv"
 	"strings"
 
 	"github.com/robert-mcdermott/collomia/internal/activity"
@@ -83,10 +85,10 @@ func restoredBlocks(messages []provider.Message) []block {
 			if !ok {
 				call = savedToolCall{name: "tool", summary: "restored result"}
 			}
-			blocks = append(blocks,
-				block{role: "tool", content: call.name + "\x00" + call.summary},
-				block{role: "tool-result", content: message.Content, tool: call.name, summary: call.summary},
-			)
+			header := block{role: "tool", content: call.name + "\x00" + call.summary}
+			result := block{role: "tool-result", content: message.Content, tool: call.name, summary: call.summary}
+			settleResult(&header, &result, nil)
+			blocks = append(blocks, header, result)
 			delete(calls, message.ToolCallID)
 		case "system":
 			if message.Content != "" {
@@ -116,7 +118,29 @@ func restoredToolSummary(call provider.ToolCall) string {
 	if json.Unmarshal(call.Arguments, &args) != nil {
 		return summary
 	}
+	text := func(name string) string { value, _ := args[name].(string); return value }
 	switch call.Name {
+	case "list_files", "write_file", "edit_file", "view_image", "format_file":
+		if path := text("path"); path != "" {
+			return path
+		}
+	case "search_files":
+		return "search " + cmp.Or(text("path"), ".") + " for " + strconv.Quote(text("pattern"))
+	case "web_fetch":
+		return cmp.Or(text("url"), summary)
+	case "web_search":
+		return cmp.Or(text("query"), summary)
+	case "apply_patch":
+		var patch struct {
+			Operations []struct{ Op, Path string }
+		}
+		if json.Unmarshal(call.Arguments, &patch) == nil && len(patch.Operations) > 0 {
+			var parts []string
+			for _, operation := range patch.Operations {
+				parts = append(parts, operation.Op+" "+operation.Path)
+			}
+			return strings.Join(parts, ", ")
+		}
 	case "read_file":
 		if path, ok := args["path"].(string); ok && path != "" {
 			return "read " + path
@@ -130,7 +154,7 @@ func restoredToolSummary(call provider.ToolCall) string {
 }
 
 func (m *Model) resetPromptHistory(messages []provider.Message) {
-	m.promptHistory = m.promptHistory[:0]
+	m.promptHistory = m.promptHistory[:m.earlier]
 	for _, message := range messages {
 		if message.Role == "user" && !message.Pinned && !strings.HasPrefix(message.Content, "[Context summary") && strings.TrimSpace(message.Content) != "" {
 			m.promptHistory = append(m.promptHistory, message.Content)

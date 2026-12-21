@@ -1,16 +1,12 @@
 package tools
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/robert-mcdermott/collomia/internal/secrets"
-	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 
@@ -100,6 +96,7 @@ func (t ListFilesTool) Execute(_ context.Context, raw json.RawMessage) (string, 
 		return "", err
 	}
 	var lines []string
+	full := errors.New("listing is full")
 	err = filepath.WalkDir(root, func(p string, d os.DirEntry, e error) error {
 		if e != nil {
 			if p == root {
@@ -132,129 +129,23 @@ func (t ListFilesTool) Execute(_ context.Context, raw json.RawMessage) (string, 
 		}
 		lines = append(lines, filepath.ToSlash(rel)+suffix)
 		if len(lines) >= 5000 {
-			return errors.New("listing exceeded 5000 entries; choose a narrower path")
+			return full
 		}
 		return nil
 	})
-	if err != nil {
+	if err != nil && !errors.Is(err, full) {
 		return "", err
 	}
 	sort.Strings(lines)
+	if err != nil {
+		lines = append(lines, "(stopped at 5000 entries; there are more, so list a narrower path or a smaller max_depth)")
+	}
 	return strings.Join(lines, "\n"), nil
 }
 
-type SearchFilesTool struct{ Guard *PathGuard }
-
-func (t SearchFilesTool) Definition() provider.ToolDefinition {
-	return provider.ToolDefinition{Name: "search_files", Description: "Search source text using a Go regular expression. Returns matching file paths, line numbers, and text without invoking grep; skips VCS metadata, dependencies, build output, caches, and virtual environments.", InputSchema: schema(`{"type":"object","properties":{"pattern":{"type":"string"},"path":{"type":"string"},"file_glob":{"type":"string","description":"Optional filepath glob such as *.go"},"max_results":{"type":"integer","minimum":1,"maximum":1000}},"required":["pattern"],"additionalProperties":false}`)}
-}
-func (t SearchFilesTool) Assess(raw json.RawMessage) (Action, error) {
-	var a struct {
-		Path string `json:"path"`
-	}
-	if err := json.Unmarshal(raw, &a); err != nil {
-		return Action{}, err
-	}
-	p, o, e := t.Guard.ResolveRead(a.Path)
-	return Action{Risk: RiskRead, Summary: "search " + p, Outside: o, Paths: []string{p}}, e
-}
-func (t SearchFilesTool) Execute(ctx context.Context, raw json.RawMessage) (string, error) {
-	var a struct {
-		Pattern    string `json:"pattern"`
-		Path       string `json:"path"`
-		FileGlob   string `json:"file_glob"`
-		MaxResults int    `json:"max_results"`
-	}
-	if err := json.Unmarshal(raw, &a); err != nil {
-		return "", err
-	}
-	re, err := regexp.Compile(a.Pattern)
-	if err != nil {
-		return "", err
-	}
-	root, outsideRoot, err := t.Guard.ResolveRead(a.Path)
-	if err != nil {
-		return "", err
-	}
-	skipped := 0
-	if a.MaxResults <= 0 {
-		a.MaxResults = 200
-	}
-	var matches []string
-	err = filepath.WalkDir(root, func(p string, d os.DirEntry, e error) error {
-		if e != nil {
-			return nil
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		default:
-		}
-		if d.IsDir() {
-			if skipGeneratedTree(d.Name()) {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if a.FileGlob != "" {
-			ok, _ := filepath.Match(a.FileGlob, d.Name())
-			if !ok {
-				return nil
-			}
-		}
-		info, e := d.Info()
-		if e != nil || info.Size() > maxReadBytes {
-			return nil
-		}
-		if outsideRoot && secrets.Classify(p) != "" {
-			// A search that starts outside the workspace was approved for
-			// the folder it names, not for the key files it walks past.
-			// read_file on one of them asks.
-			skipped++
-			return nil
-		}
-		f, e := os.Open(p)
-		if e != nil {
-			return nil
-		}
-		s := bufio.NewScanner(f)
-		s.Buffer(make([]byte, 64*1024), maxReadBytes)
-		line := 0
-		for s.Scan() {
-			line++
-			text := s.Text()
-			if strings.IndexByte(text, 0) >= 0 {
-				break
-			}
-			if re.MatchString(text) {
-				rel, _ := filepath.Rel(t.Guard.Workspace, p)
-				if outsideRoot {
-					rel = p
-				}
-				matches = append(matches, fmt.Sprintf("%s:%d:%s", filepath.ToSlash(rel), line, text))
-				if len(matches) >= a.MaxResults {
-					break
-				}
-			}
-		}
-		f.Close()
-		if len(matches) >= a.MaxResults {
-			return io.EOF
-		}
-		return nil
-	})
-	if err != nil && !errors.Is(err, io.EOF) {
-		return "", err
-	}
-	note := ""
-	if skipped > 0 {
-		note = fmt.Sprintf("\n(%d credential file(s) were not searched; read_file asks before opening one)", skipped)
-	}
-	if len(matches) == 0 {
-		return "(no matches)" + note, nil
-	}
-	return strings.Join(matches, "\n") + note, nil
-}
+// GeneratedFolder reports a folder that tools make and fill, which searches
+// and listings leave out.
+func GeneratedFolder(name string) bool { return skipGeneratedTree(name) }
 
 func skipGeneratedTree(name string) bool {
 	switch name {
@@ -357,10 +248,11 @@ func (t EditFileTool) Assess(raw json.RawMessage) (Action, error) {
 	}
 	p, o, e := t.Guard.ResolveWrite(a.Path)
 	action := Action{Risk: RiskWrite, Summary: "edit " + p, Outside: o, Paths: []string{p}}
-	if e == nil && a.Old != "" {
-		if data, readErr := os.ReadFile(p); readErr == nil && strings.Count(string(data), a.Old) == 1 {
-			updated := strings.Replace(string(data), a.Old, a.New, 1)
-			action.Preview = diffmodel.Unified(displayName(t.Guard.Workspace, p), string(data), updated)
+	if e == nil {
+		if data, readErr := os.ReadFile(p); readErr == nil {
+			if updated, replaceErr := replaceOnce(string(data), a.Old, a.New); replaceErr == nil {
+				action.Preview = diffmodel.Unified(displayName(t.Guard.Workspace, p), string(data), updated)
+			}
 		}
 	}
 	return action, e
@@ -374,9 +266,6 @@ func (t EditFileTool) Execute(_ context.Context, raw json.RawMessage) (string, e
 	if err := decodeFileInput(raw, &a, "path", "old_text", "new_text"); err != nil {
 		return "", err
 	}
-	if a.Old == "" {
-		return "", errors.New("old_text must not be empty")
-	}
 	target, _, err := t.Guard.MutationTarget(a.Path)
 	if err != nil {
 		return "", err
@@ -387,11 +276,10 @@ func (t EditFileTool) Execute(_ context.Context, raw json.RawMessage) (string, e
 	if err != nil {
 		return "", err
 	}
-	count := strings.Count(string(data), a.Old)
-	if count != 1 {
-		return "", fmt.Errorf("old_text must match exactly once (found %d)", count)
+	updated, err := replaceOnce(string(data), a.Old, a.New)
+	if err != nil {
+		return "", err
 	}
-	updated := strings.Replace(string(data), a.Old, a.New, 1)
 	info, err := target.Stat()
 	if err != nil {
 		return "", err

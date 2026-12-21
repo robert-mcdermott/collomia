@@ -52,6 +52,7 @@ var themes = []Theme{
 	{Name: "tokyo-night", Dark: true, Primary: "#7AA2F7", Secondary: "#BB9AF7", Accent: "#7DCFFF", Success: "#9ECE6A", Warning: "#E0AF68", Error: "#F7768E", Muted: "#565F89", Border: "#3B4261", StatusBG: "#1A1B26", Background: "#16161E"},
 	{Name: "fredhutch-dark", Dark: true, Primary: "#AA4AC4", Secondary: "#00ABC8", Accent: "#7FD7E8", Success: "#4CC38A", Warning: "#FFB500", Error: "#E5484D", Muted: "#64748B", Border: "#24324A", StatusBG: "#10192B", Background: "#0B1220"},
 	{Name: "fredhutch-light", Dark: false, Primary: "#1B365D", Secondary: "#00ABC8", Accent: "#FFB500", Success: "#2E7D32", Warning: "#B45309", Error: "#C62828", Muted: "#64748B", Border: "#94A3B8", StatusBG: "#E2E8F0", Background: "#F8FAFC"},
+	{Name: lightThemeName, Dark: false, Primary: "#7A2FD0", Secondary: "#C2256E", Accent: "#0B6E99", Success: "#1F7A3D", Warning: "#8A5A00", Error: "#B3261E", Muted: "#5F6070", Border: "#A9A6BC", StatusBG: "#E9E6F2", Background: "#FBFAFE"},
 	// plain uses no color at all: structure comes from bold, reverse video,
 	// and borders. Selected automatically when NO_COLOR is set.
 	{Name: "plain", Dark: true},
@@ -146,11 +147,13 @@ type styles struct {
 	heading     lipgloss.Style
 	panelTitle  lipgloss.Style
 	panelBody   lipgloss.Style
+	selection   lipgloss.Style
 }
 
 func newStyles(t Theme) styles {
 	c := func(v string) lipgloss.Color { return lipgloss.Color(v) }
 	s := styles{
+		selection:   selectionStyle(t),
 		brand:       lipgloss.NewStyle().Bold(true).Foreground(c(t.Primary)),
 		tabActive:   lipgloss.NewStyle().Bold(true).Foreground(c(onColor(t.Primary))).Background(c(t.Primary)).Padding(0, 1),
 		tabInactive: lipgloss.NewStyle().Foreground(c(t.Muted)).Padding(0, 1),

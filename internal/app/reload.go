@@ -35,6 +35,9 @@ type ProviderChange struct {
 	RenamedFrom string
 	// Removed reports that Name no longer exists.
 	Removed bool
+	// Credential is a key just entered for a variable that is yet to be
+	// exported. It serves this process and is written nowhere.
+	Credential string
 }
 
 func (r *Runtime) ReloadProviders(change ProviderChange) (ProviderReload, error) {
@@ -51,6 +54,10 @@ func (r *Runtime) ReloadProviders(change ProviderChange) (ProviderReload, error)
 			fresh.APIKey = old.APIKey
 			loaded.Providers[name] = fresh
 		}
+	}
+	if fresh, ok := loaded.Providers[changed]; ok && change.Credential != "" {
+		fresh.APIKey, fresh.CredentialSource = change.Credential, "the key you entered"
+		loaded.Providers[changed] = fresh
 	}
 	r.Config.Providers = loaded.Providers
 	r.Config.DefaultProvider, r.Config.DefaultModel = loaded.DefaultProvider, loaded.DefaultModel

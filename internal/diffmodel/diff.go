@@ -283,6 +283,51 @@ func (t *Tracker) Changed() []string {
 	return paths
 }
 
+// Mark is a point in the history, for ChangedSince.
+func (t *Tracker) Mark() int {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return len(t.history)
+}
+
+// ChangedSince is what was changed after a mark was taken, one entry per
+// file, in first-touch order.
+func (t *Tracker) ChangedSince(mark int, workspace string) []FileDiff {
+	t.mu.Lock()
+	var files []FileDiff
+	at := map[string]int{}
+	for _, snapshot := range t.history[min(max(mark, 0), len(t.history)):] {
+		before, after := "", ""
+		if snapshot.Before != nil {
+			before = *snapshot.Before
+		}
+		if snapshot.After != nil {
+			after = *snapshot.After
+		}
+		if i, seen := at[snapshot.Path]; seen {
+			files[i].After = after
+			continue
+		}
+		at[snapshot.Path] = len(files)
+		files = append(files, FileDiff{Path: snapshot.Path, Name: relativeName(workspace, snapshot.Path), Before: before, After: after})
+	}
+	t.mu.Unlock()
+	kept := files[:0]
+	for _, file := range files {
+		if file.Unified = Unified(file.Name, file.Before, file.After); file.Unified != "" {
+			kept = append(kept, file)
+		}
+	}
+	return kept
+}
+
+func relativeName(workspace, path string) string {
+	if rel, err := filepath.Rel(workspace, path); err == nil && !strings.HasPrefix(rel, "..") {
+		return filepath.ToSlash(rel)
+	}
+	return path
+}
+
 // Diff renders the session diff: each touched file's base content against
 // what is on disk now.
 func (t *Tracker) Diff(workspace string) string {
@@ -311,10 +356,7 @@ func (t *Tracker) FileDiffs(workspace string) []FileDiff {
 		if data, err := os.ReadFile(path); err == nil {
 			current = string(data)
 		}
-		name := path
-		if rel, err := filepath.Rel(workspace, path); err == nil && !strings.HasPrefix(rel, "..") {
-			name = filepath.ToSlash(rel)
-		}
+		name := relativeName(workspace, path)
 		unified := Unified(name, base, current)
 		if unified != "" {
 			files = append(files, FileDiff{Path: path, Name: name, Before: base, After: current, Unified: unified})

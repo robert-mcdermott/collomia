@@ -234,5 +234,5 @@ func (m Model) clickPicker(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 
 // controlsHint is the one-line reminder of what the mouse can do.
 func controlsHint() string {
-	return strings.Join([]string{"wheel scrolls", "click a tab or a status badge", "✿ opens all controls"}, " · ")
+	return strings.Join([]string{"drag copies", "right-click pastes", "wheel scrolls", "✿ opens all controls"}, " · ")
 }

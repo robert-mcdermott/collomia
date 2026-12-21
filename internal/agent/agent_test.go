@@ -2639,6 +2639,22 @@ func (c *concurrentClient) Chat(_ context.Context, request provider.Request, onD
 	return response, err
 }
 
+func TestDelegateRefusesMoreTasksThanItRuns(t *testing.T) {
+	asked := false
+	client := &concurrentClient{chat: func(provider.Request) (provider.Response, error) {
+		asked = true
+		return provider.Response{Content: "observed"}, nil
+	}}
+	registry := tools.NewRegistry()
+	a := New(Options{Client: client, ProviderName: "fake", Model: "m", ProviderConfig: appconfig.Provider{MaxTokens: 50}, Workspace: t.TempDir(), Registry: registry, Permissions: permission.New(appconfig.Permissions{Mode: "ask"}, nil), MaxIterations: 4})
+	a.AddDelegationTool(appconfig.Config{}, nil, NewTeam())
+	many := strings.TrimSuffix(strings.Repeat(`{"task":"look"},`, maxDelegateTasks+2), ",")
+	_, err := registry.Execute(t.Context(), "delegate", json.RawMessage(`{"tasks":[`+many+`]}`))
+	if err == nil || !strings.Contains(err.Error(), "none were started") || asked {
+		t.Fatalf("asked=%v err=%v", asked, err)
+	}
+}
+
 func TestDelegateRunsTasksConcurrently(t *testing.T) {
 	client := &concurrentClient{chat: func(provider.Request) (provider.Response, error) {
 		return provider.Response{Content: "observed"}, nil

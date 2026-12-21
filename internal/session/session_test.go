@@ -385,6 +385,38 @@ func TestInterruptedToolCallIsMarkedNotReplayed(t *testing.T) {
 	}
 }
 
+// Calls are answered one at a time. A crash after the first answer leaves the
+// others open, and a provider refuses a conversation with an open call.
+func TestCrashInTheMiddleOfABatchAnswersTheRest(t *testing.T) {
+	store := testStore(t)
+	sess, err := store.New("p", "m")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess.AppendMessage(provider.Message{Role: "user", Content: "look around"})
+	sess.AppendMessage(provider.Message{Role: "assistant", ToolCalls: []provider.ToolCall{{ID: "t1", Name: "read_file"}, {ID: "t2", Name: "read_file"}, {ID: "t3", Name: "run_command"}}})
+	sess.AppendMessage(provider.Message{Role: "tool", ToolCallID: "t1", Content: "first"})
+	id := sess.Meta.ID
+	sess.Close()
+	for range 2 {
+		loaded, err := store.Load(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		loaded.FlushInterrupted()
+		active := loaded.Active()
+		loaded.Close()
+		if len(active) != 5 || active[2].Content != "first" {
+			t.Fatalf("messages: %+v", active)
+		}
+		for i, want := range []string{"t1", "t2", "t3"} {
+			if got := active[2+i]; got.ToolCallID != want || (i > 0) != strings.Contains(got.Content, "interrupted") {
+				t.Errorf("answer %d: %+v", i, got)
+			}
+		}
+	}
+}
+
 func BenchmarkLoadLongSession(b *testing.B) {
 	store, err := OpenAt(b.TempDir(), "/workspace")
 	if err != nil {

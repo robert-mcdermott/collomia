@@ -37,8 +37,8 @@ func TestWorkOffersNoRepositoryTools(t *testing.T) {
 	work, _ := workProfileAgent(t, taskmode.Work)
 	inDeveloper, inWork := offered(developer), offered(work)
 	for _, name := range []string{"git_status", "git_diff", "git_log", "git_blame", "git_commit", "git_branch", "diagnostics", "find_definition", "find_references", "format_file", "detect_verification", "search_symbols"} {
-		if !inDeveloper[name] {
-			t.Errorf("Developer no longer offers %s; the list in developerTool is stale", name)
+		if tool, ok := developer.registry.Get(name); !ok || !developer.toolAvailable(tool, false) {
+			t.Errorf("Developer no longer has %s; the list in developerTool is stale", name)
 		}
 		if inWork[name] {
 			t.Errorf("Work offers %s", name)

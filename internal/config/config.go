@@ -1612,7 +1612,7 @@ func (c Config) Selected(providerName, modelOverride string) (string, Provider, 
 	}
 	p, ok := c.Providers[providerName]
 	if !ok {
-		return "", Provider{}, "", fmt.Errorf("unknown provider %q", providerName)
+		return "", Provider{}, "", fmt.Errorf("unknown provider %q; configured: %s", providerName, strings.Join(c.ProviderNames(), ", "))
 	}
 	model := modelOverride
 	if model == "" {

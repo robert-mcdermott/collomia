@@ -170,7 +170,7 @@ func TestProbeReportsRunningWithNoModels(t *testing.T) {
 	if probes[0].State != ProbeReady {
 		t.Fatalf("state = %q", probes[0].State)
 	}
-	if !strings.Contains(probes[0].Detail(), "no models are installed") {
+	if !strings.Contains(probes[0].Detail(), "running with no models") {
 		t.Errorf("detail = %q", probes[0].Detail())
 	}
 }
@@ -797,7 +797,7 @@ func TestDiagnoseStillReportsRealModelAccessDenials(t *testing.T) {
 	if !strings.Contains(d.Summary, "not allowed to use this model") {
 		t.Errorf("summary = %q", d.Summary)
 	}
-	if !containsSubstring(d.Fixes, "request model access") {
+	if !containsSubstring(d.Fixes, "Request model access") {
 		t.Errorf("fixes = %v", d.Fixes)
 	}
 }
@@ -929,5 +929,23 @@ func TestApplyLeavesAnExistingSchemaReferenceAlone(t *testing.T) {
 	}
 	if !strings.Contains(string(data), "https://example.test/team.json") {
 		t.Errorf("setup replaced a deliberate $schema reference:\n%s", data)
+	}
+}
+
+func TestOllamaURL(t *testing.T) {
+	for host, want := range map[string]string{
+		"":                       "http://127.0.0.1:11434/v1",
+		"0.0.0.0":                "http://127.0.0.1:11434/v1",
+		"0.0.0.0:9000":           "http://127.0.0.1:9000/v1",
+		":9000":                  "http://127.0.0.1:9000/v1",
+		"gpu-box":                "http://gpu-box:11434/v1",
+		"gpu-box:9000":           "http://gpu-box:9000/v1",
+		"http://gpu-box:9000/":   "http://gpu-box:9000/v1",
+		"https://ollama.example": "https://ollama.example:443/v1",
+		"[::1]:11434":            "http://[::1]:11434/v1",
+	} {
+		if got := ollamaURL(host); got != want {
+			t.Errorf("ollamaURL(%q) = %q, want %q", host, got, want)
+		}
 	}
 }

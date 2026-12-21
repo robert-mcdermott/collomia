@@ -101,7 +101,7 @@ func TestSwitchingModelSendsNothingAndSaysSo(t *testing.T) {
 	next, _ := m.Update(catalogMsg{models: []provider.ModelInfo{{ID: "claude-opus-4-6"}, {ID: "claude-opus-4-7"}}})
 	m = next.(setupModel)
 	m.cursor = 1
-	next, _ = m.onSelect()
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	m = next.(setupModel)
 	msg := m.verifyCmd()().(verifiedMsg)
 	if !msg.verification.Skipped || msg.limits.ContextWindow == 0 {
@@ -123,7 +123,7 @@ func TestAddingAModelLeavesTheDefaultAlone(t *testing.T) {
 	next, _ := m.Update(catalogMsg{models: []provider.ModelInfo{{ID: "claude-opus-4-6"}, {ID: "claude-opus-4-7"}}})
 	m = next.(setupModel)
 	m.cursor = 1
-	next, _ = m.onSelect()
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	next, _ = next.(setupModel).Update(verifiedMsg{verification: setup.Verification{OK: true, ToolsOK: true, Reply: "ok"},
 		limits: provider.Limits{ContextWindow: 200000, MaxOutput: 32000, ContextSource: provider.LimitsTable, OutputSource: provider.LimitsTable}})
 	m = acceptLimits(t, next.(setupModel))

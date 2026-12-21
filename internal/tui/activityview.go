@@ -6,13 +6,12 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/robert-mcdermott/collomia/internal/activity"
 )
 
 type activityViewState struct {
-	viewport  viewport.Model
+	viewport  scrollView
 	category  int // index into Model.activityFilters; 0 is all
 	visible   []int
 	cursor    int // index into Model.activities
@@ -31,7 +30,7 @@ func (m *Model) openActivityView() {
 		return
 	}
 	m.activityView = &activityViewState{
-		viewport: viewport.New(max(1, m.width), max(1, m.height-2)),
+		viewport: newScrollView(max(1, m.width), max(1, m.height-2)),
 		cursor:   len(m.activities) - 1,
 		offsets:  map[int]int{},
 	}
@@ -148,7 +147,7 @@ func (m Model) renderActivityView() string {
 	} else if state.notice != "" {
 		footer = state.notice + "  ·  " + footer
 	}
-	return fitLine(header, max(1, m.width)) + "\n" + state.viewport.View() + "\n" + fitLine(m.styles.muted.Render(footer), max(1, m.width))
+	return fitLine(header, max(1, m.width)) + "\n" + m.viewRows() + "\n" + fitLine(m.styles.muted.Render(footer), max(1, m.width))
 }
 
 func selectedActivityPosition(state *activityViewState) int {
@@ -219,12 +218,11 @@ func (m Model) handleActivityKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		item := m.activities[state.cursor]
-		value, label := m.runtime.Redactor.Redact(activityItemText(item)), "activity item copied"
+		value, label := m.runtime.Redactor.Redact(activityItemText(item)), "this item"
 		if item.FailureID != "" {
-			value, label = item.FailureID, "failure ID copied"
+			value, label = item.FailureID, "the failure ID"
 		}
-		state.notice = clipboardNotice(copyTerminalText(value, m.terminalOutput), label)
-		return m, nil
+		return m, m.copyInBackground(value, label)
 	default:
 		switch {
 		case m.keyIs("page_up", keyName):

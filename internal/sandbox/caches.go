@@ -2,6 +2,7 @@ package sandbox
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -75,4 +76,43 @@ func ToolCacheRoots() []string {
 		add(filepath.Join(home, "go", "pkg", "mod"))
 	}
 	return roots
+}
+
+// CreateToolCaches makes the cache directories that ToolCacheRoots grants and
+// that do not exist yet. A directory that belongs to one tool is made only if
+// that tool is installed.
+func CreateToolCaches() {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return
+	}
+	home = filepath.Clean(home)
+	if info, err := os.Stat(home); err != nil || !info.IsDir() {
+		return
+	}
+	installed := func(name string) bool {
+		_, err := exec.LookPath(name)
+		return err == nil
+	}
+	for _, root := range ToolCacheRoots() {
+		if _, err := os.Lstat(root); err == nil {
+			continue
+		}
+		owner := ""
+		switch {
+		case root == filepath.Join(home, ".npm"):
+			owner = "npm"
+		case strings.HasPrefix(root, filepath.Join(home, ".cargo")+string(filepath.Separator)):
+			owner = "cargo"
+		case strings.HasSuffix(root, filepath.Join("pkg", "mod")):
+			owner = "go"
+		case runtime.GOOS == "darwin" && root == filepath.Join(home, ".cache"):
+			// macOS keeps caches in Library; this one is for tools that
+			// follow Linux, and they make it when they need it.
+			continue
+		}
+		if owner == "" || installed(owner) {
+			_ = os.MkdirAll(root, 0o700)
+		}
+	}
 }

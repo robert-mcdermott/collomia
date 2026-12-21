@@ -834,11 +834,22 @@ func (sess *Session) markInterrupted() {
 	if len(sess.active) == 0 {
 		return
 	}
-	last := sess.active[len(sess.active)-1]
-	if last.Role != "assistant" || len(last.ToolCalls) == 0 {
+	// The calls of a response are answered one at a time, so a session can end
+	// with some of them answered. A provider refuses a conversation with a
+	// call left open, wherever in the batch it is.
+	owner := len(sess.active) - 1
+	answered := map[string]bool{}
+	for owner >= 0 && sess.active[owner].Role == "tool" {
+		answered[sess.active[owner].ToolCallID] = true
+		owner--
+	}
+	if owner < 0 || sess.active[owner].Role != "assistant" {
 		return
 	}
-	for _, call := range last.ToolCalls {
+	for _, call := range sess.active[owner].ToolCalls {
+		if answered[call.ID] {
+			continue
+		}
 		note := provider.Message{Role: "tool", ToolCallID: call.ID, Content: "Tool call interrupted: the session ended before a result was recorded. The call may or may not have taken effect; verify before repeating any mutating operation."}
 		sess.Transcript = append(sess.Transcript, note)
 		sess.active = append(sess.active, note)

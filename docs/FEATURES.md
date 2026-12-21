@@ -22,16 +22,17 @@ as experimental or unsupported; the generated
 
 - **Interactive user experience**
 
-  - Full-screen terminal interface with 19 themes, syntax highlighting, tabs, status indicators, command palette, responsive layouts, and configurable keybindings.
+  - Full-screen terminal interface with 20 themes, light and dark, syntax highlighting, tabs, status indicators, command palette, responsive layouts, and configurable keybindings.
   - Honors `NO_COLOR`, includes a color-independent `plain` theme, and supports configurable alternate-screen behavior.
   - Integrated approval, question, diff, and hunk-review dialogs.
   - `collo work` starts the interactive session in the Work task profile in the current folder.
   - On macOS and Linux, `run_in_user_terminal` lets the model propose one command for the user to run in their own terminal, for a step that needs a password or an interactive sign-in. Collomia shows the exact command and asks every time, no rule or autonomy mode approves it, and it runs outside the sandbox as the user; the model receives the output and exit status.
   - The approval dialog can also deny with typed guidance that reaches the model as the refused call's result, run a command the user edited (assessed and ruled on from scratch, with no lasting grant), and approve every tool of one MCP server for the session.
   - Full-screen change review supports responsive unified and side-by-side diffs, folding, file and hunk navigation, line numbers, and safe external-editor handoff.
-  - Activity center, session status dashboard, transcript browser, prompt history, draft preservation, notifications, and OSC52 clipboard support.
+  - Activity center, session status dashboard, transcript browser, prompt history, draft preservation, and notifications.
   - Workspace-aware `@` file and folder selection, saved prompt insertion, and image attachments.
-  - Mouse reporting can be toggled while the application is running, allowing either in-application scrolling and tab selection or ordinary terminal text selection.
+  - Text can be selected and copied with the mouse in the chat and the full-screen views, and pasted with a right or middle click. Copied text is as it was written, without frames or the line breaks of the window. The system clipboard is used locally and OSC 52 over SSH.
+  - `alt+m` gives the mouse to the terminal and takes it back while the application is running.
   - With the mouse on, status-bar badges are controls: the model and autonomy badges open their pickers, and `✿ ▾` or `/controls` opens one menu for model, task mode, autonomy, reasoning effort, plan mode, completion policy, and mouse.
   - A one-line summary under each answer states what the runtime observed: files changed through tracked tools, and whether a recognized build or test passed, ran, failed, or was not run afterwards. It is never sent to the model.
   - A running turn can be steered by typing and pressing enter. Guidance arrives at the next iteration boundary, never interrupting an executing tool or a pending approval, and grants no permissions of its own.
@@ -80,7 +81,7 @@ as experimental or unsupported; the generated
   - Supports Azure OpenAI and Azure AI Foundry, including API-key, bearer-token, and Azure credential-chain authentication.
   - Provides model discovery and a capability registry covering tools, streaming, reasoning, images, structured output, usage reporting, caching, parallel tools, context limits, and endpoint compatibility.
   - Contradictory or unsupported model configurations fail before a provider request is sent.
-  - Provider failures are classified, with bounded retries, backoff, jitter, `Retry-After` handling, configurable timeouts, and circuit-health reporting.
+  - Provider failures are classified, with bounded retries, backoff, jitter, `Retry-After` handling, configurable timeouts, and circuit-health reporting. A turn outlasts a dropped connection or an overloaded provider: it waits, says why and for how long, and sends the request again up to five times.
   - Streaming output normalizes text, reasoning, tool-call arguments, usage, warnings, and errors across providers.
   - Readable thinking is kept with the answer it preceded, so reopened sessions show it; synchronous fallbacks extract it too. On the Anthropic, Azure Foundry-Claude, and Bedrock-Claude routes, signed thinking is replayed verbatim to the endpoint that issued it so the model keeps its reasoning across tool calls, and Claude models that think by default are asked for summarized display. A refused replay falls back to not replaying rather than failing the turn.
   - Prompt caching is requested automatically on Anthropic-compatible routes, where the stable prefix of tool schemas and system prompt is otherwise resent in full on every call of a turn. OpenAI-family endpoints cache implicitly; Bedrock is declared without support rather than sending a cache point that varies by model and region.
@@ -174,7 +175,7 @@ as experimental or unsupported; the generated
   - Session storage is append-only and fails safely if a required durable write cannot be completed.
   - Rewinding creates a new branch of the conversation; it does not silently replay tool actions.
   - Restoring branches the conversation and reverses the file changes recorded after that turn as one operation, refusing the whole operation and naming every affected file if anything changed outside Collomia. Commands, network calls, and other external effects are never reversed.
-  - Automatic and manual context compaction preserve important evidence, including failed verification results.
+  - Automatic and manual context compaction preserve important evidence, including failed verification results. Old tool results are shortened first, and a request that is too long for the model is shortened and sent again.
   - Token and cost accounting is available per turn and per session, with configurable budget limits.
   - Images and other attachments are retained as governed session context.
 

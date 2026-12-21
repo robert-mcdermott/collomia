@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/robert-mcdermott/collomia/internal/diffmodel"
@@ -17,7 +16,7 @@ type diffViewState struct {
 	file        int
 	mode        string
 	folded      bool
-	viewport    viewport.Model
+	viewport    scrollView
 	hunkOffsets []int
 	hunkLines   []int
 	hunk        int
@@ -52,7 +51,7 @@ func (m *Model) openDiffView() {
 		stats:    stats,
 		mode:     mode,
 		folded:   true,
-		viewport: viewport.New(max(1, m.width), max(1, m.height-2)),
+		viewport: newScrollView(max(1, m.width), max(1, m.height-2)),
 	}
 	m.input.Blur()
 	m.rebuildDiffView()
@@ -331,7 +330,7 @@ func (m Model) renderDiffView() string {
 	if state.notice != "" {
 		footer = state.notice + "  ·  " + footer
 	}
-	return fitLine(header, max(1, m.width)) + "\n" + state.viewport.View() + "\n" + fitLine(m.styles.muted.Render(footer), max(1, m.width))
+	return fitLine(header, max(1, m.width)) + "\n" + m.viewRows() + "\n" + fitLine(m.styles.muted.Render(footer), max(1, m.width))
 }
 
 func reviewTargetLine(row diffmodel.AlignedLine) int {

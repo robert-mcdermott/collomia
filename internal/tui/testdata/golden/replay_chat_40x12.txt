@@ -2,8 +2,8 @@
 ────────────────────────────────────────
 
  ✿ COLLOMIA
-main.go defines an empty Go
-  entry point.
+main.go defines an empty Go entry
+point.
 
 ╭──────────────────────────────────────╮
 │❯ Ask Collomia to build, debug,       │

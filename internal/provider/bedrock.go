@@ -374,10 +374,14 @@ func bedrockToolResult(msg Message) (map[string]any, error) {
 	if len(content) == 0 {
 		content = []any{map[string]any{"text": msg.Content}}
 	}
+	status := "success"
+	if reportedAsFailed(msg) {
+		status = "error"
+	}
 	return map[string]any{"toolResult": map[string]any{
 		"toolUseId": msg.ToolCallID,
 		"content":   content,
-		"status":    "success",
+		"status":    status,
 	}}, nil
 }
 
@@ -493,7 +497,7 @@ func parseBedrockStreamRecording(r io.Reader, label, requestID string, onDelta f
 			break
 		}
 		if err != nil {
-			return Response{}, err
+			return Response{}, fmt.Errorf("%w: %w", ErrStreamInterrupted, err)
 		}
 		messageType := bedrockHeader(message.Headers, ":message-type")
 		switch messageType {
@@ -624,7 +628,7 @@ func parseBedrockStreamRecording(r io.Reader, label, requestID string, onDelta f
 		}
 	}
 	if !terminal {
-		return Response{}, fmt.Errorf("Bedrock stream ended without messageStop")
+		return Response{}, fmt.Errorf("%w: Bedrock sent no messageStop", ErrStreamInterrupted)
 	}
 	if !out.acceptsToolCalls() {
 		return out, nil
@@ -636,14 +640,7 @@ func parseBedrockStreamRecording(r io.Reader, label, requestID string, onDelta f
 	sort.Ints(indexes)
 	for _, index := range indexes {
 		acc := tools[index]
-		args := strings.TrimSpace(acc.args.String())
-		if args == "" {
-			args = "{}"
-		}
-		if !json.Valid([]byte(args)) {
-			return Response{}, fmt.Errorf("tool %s returned invalid JSON arguments", acc.name)
-		}
-		out.ToolCalls = append(out.ToolCalls, ToolCall{ID: acc.id, Name: acc.name, Arguments: json.RawMessage(args)})
+		out.ToolCalls = append(out.ToolCalls, finishedCall(acc.id, acc.name, acc.args.String()))
 	}
 	return out, nil
 }

@@ -15,6 +15,11 @@ type ToolCall struct {
 	ID        string          `json:"id"`
 	Name      string          `json:"name"`
 	Arguments json.RawMessage `json:"arguments"`
+	// ArgumentError says why the arguments the model sent could not be read.
+	// Arguments is then an empty object, so the conversation stays one a
+	// provider accepts, and the call must be answered with this error and not
+	// run. It is not saved: a call that was answered needs no second reading.
+	ArgumentError string `json:"-"`
 }
 
 // ContentPart is an optional typed part attached to a message. Text-only
@@ -44,6 +49,9 @@ type Message struct {
 	Parts      []ContentPart `json:"parts,omitempty"`
 	ToolCalls  []ToolCall    `json:"tool_calls,omitempty"`
 	ToolCallID string        `json:"tool_call_id,omitempty"`
+	// ToolFailed marks the result of a tool call that failed, for providers
+	// that have a field for it. The others learn it from the text.
+	ToolFailed bool `json:"tool_failed,omitempty"`
 	// Reasoning is the readable thinking the provider streamed for this
 	// assistant message, kept so a reopened session can show it. It is
 	// display text only: no adapter sends it back, and it carries no

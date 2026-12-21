@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"regexp"
@@ -54,6 +55,47 @@ func SetDefault(path, name, model string) error {
 		document["default_model"], err = json.Marshal(model)
 		return err
 	})
+}
+
+// SaveTheme makes a theme what sessions start with.
+func SaveTheme(path, name string) error {
+	return editConfigFile(path, func(document, _ map[string]json.RawMessage) error {
+		options := map[string]json.RawMessage{}
+		if raw, ok := document["options"]; ok {
+			if err := json.Unmarshal(raw, &options); err != nil {
+				return fmt.Errorf("options in %s is not an object: %w", path, err)
+			}
+		}
+		var err error
+		if options["theme"], err = json.Marshal(name); err != nil {
+			return err
+		}
+		document["options"], err = json.Marshal(options)
+		return err
+	})
+}
+
+// SaveModel makes a model of a configured provider what sessions start with.
+// The provider's own model has to change too, because it outranks
+// default_model. No request is made to try it: the session already has.
+func SaveModel(ctx context.Context, path, name, model string) error {
+	existing, err := ReadExisting(path)
+	if err != nil {
+		return err
+	}
+	definition, ok := existing.Definitions[name]
+	if !ok {
+		return fmt.Errorf("%s is not configured in %s", name, path)
+	}
+	if definition.Model == model {
+		return SetDefault(path, name, model)
+	}
+	p := appconfig.ResolveProvider(name, definition)
+	p.Context, p.MaxTokens = 0, 0
+	result := Build(name, p, model, CredentialKeep, "", "", ModelLimits(ctx, p, model, nil))
+	result.Provider.BaseURL = definition.BaseURL
+	result.MakeDefault = true
+	return Apply(path, result)
 }
 
 // SettingsEdit is the set of provider fields edited directly: sampling
@@ -217,6 +259,32 @@ func editProvider(path, name string, edit func(block map[string]json.RawMessage)
 			return err
 		}
 		providers[name] = encoded
+		return nil
+	})
+}
+
+// SaveCredential changes where a provider's key comes from and nothing else.
+// A key written into the file by hand goes, since it would keep winning.
+func SaveCredential(path, name string, plan CredentialPlan, envVar, secret string) error {
+	if plan == CredentialStore {
+		if !storeAvailable() {
+			return fmt.Errorf("no credential store on this platform; export %s instead", orPlaceholder(envVar, "an API key variable"))
+		}
+		if err := storeSet(name, secret); err != nil {
+			return fmt.Errorf("store credential for %s: %w", name, err)
+		}
+	}
+	return editProvider(path, name, func(block map[string]json.RawMessage) error {
+		delete(block, "api_key")
+		delete(block, "api_key_env")
+		if plan == CredentialStore {
+			return nil
+		}
+		encoded, err := json.Marshal(envVar)
+		if err != nil {
+			return err
+		}
+		block["api_key_env"] = encoded
 		return nil
 	})
 }

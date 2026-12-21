@@ -41,6 +41,10 @@ func TestRejectedProviderResponseNeverFinishesOrExecutesTools(t *testing.T) {
 					if stop == "length" || stop == "max_tokens" {
 						wantCalls, wantOutcome = 3, GoalBudgetExhausted
 					}
+					if stop == "incomplete" {
+						// The stream was cut, which may not happen again.
+						wantCalls = 1 + len(providerRetryDelays)
+					}
 					if err == nil || GoalOutcomeFor(err) != wantOutcome || answer != "Partial answer" || executed || client.calls != wantCalls {
 						t.Fatalf("answer=%q err=%v executed=%v calls=%d", answer, err, executed, client.calls)
 					}

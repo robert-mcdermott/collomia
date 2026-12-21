@@ -89,9 +89,9 @@ func (f setupForm) cycle(step int) setupForm {
 func (m setupModel) onFormKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "esc":
+		m.form = m.form.capture(m.input)
 		m.input.Blur()
-		m.stage, m.cursor = stageChooseProvider, 0
-		return m, nil
+		return m.toProviders()
 	case "up", "shift+tab":
 		m.form = m.form.capture(m.input).move(-1)
 		m.input = m.form.syncInto(m.input)
@@ -135,7 +135,7 @@ func (m setupModel) onFormKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 // the provider still needs: a credential, a catalog, or a typed model.
 func (m setupModel) onFormComplete() (tea.Model, tea.Cmd) {
 	name, p := m.form.spec.Build(m.form.values)
-	m.name, m.provider = name, p
+	m.name, m.provider, m.secret = name, p, ""
 	m.input.Blur()
 
 	if !m.form.spec.NeedsCredential(m.form.values) {
@@ -143,41 +143,36 @@ func (m setupModel) onFormComplete() (tea.Model, tea.Cmd) {
 		return m.afterCredential()
 	}
 	// An already-exported variable is still preferred over asking, even here.
-	if variable, value, ok := manualEnvCredential(m.form.spec); ok {
+	if variable, value, ok := manualEnvCredential(m.form.spec, name); ok {
 		cleaned := setup.SanitizeSecret(value)
 		m.secret, m.envVar, m.credPlan = cleaned, variable, setup.CredentialEnv
-		m.provider.APIKey = cleaned
+		m.provider.APIKey, m.provider.APIKeyEnv = cleaned, variable
 		return m.afterCredential()
 	}
-	m.envVar = manualEnvVar(m.form.spec)
-	m.stage = stageCredential
-	m.input.SetValue("")
-	m.input.Placeholder = "API key"
-	m.input.EchoMode = textinput.EchoPassword
-	m.input.Focus()
-	return m, textinput.Blink
+	m.envVar = manualEnvVar(m.form.spec, name)
+	return m.openCredential()
 }
 
 // afterCredential runs the step that follows having (or not needing) a key:
 // discovery where the provider publishes a catalog, a typed model where it does
 // not, and the AWS identity report alongside either for Bedrock.
 func (m setupModel) afterCredential() (tea.Model, tea.Cmd) {
-	cmds := []tea.Cmd{m.spin.Tick}
+	var identity tea.Cmd
 	if m.provider.Type == "bedrock" {
-		cmds = append(cmds, m.awsIdentityCmd())
+		identity = m.awsIdentityCmd()
 	}
-	if m.form.spec.Discovers {
-		m.stage = stageScanning
-		cmds = append(cmds, m.discoverCmd(m.name, m.provider))
-		return m, tea.Batch(cmds...)
+	var next tea.Model
+	var cmd tea.Cmd
+	switch {
+	case m.model != "":
+		// A model was already chosen and only the key was in question.
+		next, cmd = m.verify()
+	case m.form.spec.Discovers || m.fromMenu:
+		next, cmd = m.discover()
+	default:
+		next, cmd = m.openManualModel("")
 	}
-	m.stage = stageManualModel
-	m.input.SetValue("")
-	m.input.Placeholder = manualModelPlaceholder(m.provider.Type)
-	m.input.EchoMode = textinput.EchoNormal
-	m.input.Focus()
-	cmds = append(cmds, textinput.Blink)
-	return m, tea.Batch(cmds...)
+	return next, tea.Batch(identity, cmd)
 }
 
 func manualModelPlaceholder(providerType string) string {
@@ -193,13 +188,15 @@ func manualModelPlaceholder(providerType string) string {
 // manualEnvVar delegates to the one definition, which the documentation guard
 // also reads. A second copy here is how the wizard would start honoring a
 // variable the guide does not mention.
-func manualEnvVar(spec setup.Manual) string { return setup.ManualEnvVar(spec) }
-
-func manualEnvCredential(spec setup.Manual) (variable, value string, ok bool) {
-	name := manualEnvVar(spec)
-	if name == "" {
-		return "", "", false
+func manualEnvVar(spec setup.Manual, provider string) string {
+	if name := setup.ManualEnvVar(spec); name != "" {
+		return name
 	}
+	return setup.DefaultEnvVar(provider)
+}
+
+func manualEnvCredential(spec setup.Manual, provider string) (variable, value string, ok bool) {
+	name := manualEnvVar(spec, provider)
 	if v := strings.TrimSpace(osGetenv(name)); v != "" {
 		return name, v, true
 	}

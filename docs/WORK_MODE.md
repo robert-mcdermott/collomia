@@ -42,7 +42,8 @@ Since v0.8.0 it does change where the session reaches on disk, unless
 
 - Work reads outside its folder without a prompt, except credential stores.
 - A file tool can write outside the folder after asking, and one answer
-  allows that folder for the session. The folder must already exist.
+  allows that folder for the session. Since v0.9.0 a folder that does not
+  exist yet is created once the write is approved.
 - Helper files go to a scratch directory under `~/.collomia/scratch/`.
 
 Work also leaves out the repository and language-server tools, and

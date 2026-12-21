@@ -355,16 +355,22 @@ func run(args []string) error {
 	programOptions = append(programOptions, tea.WithContext(ctx), tea.WithOutput(output))
 	model := tui.NewWithOutput(ctx, runtime, broker, initial, output)
 	program := tea.NewProgram(model, programOptions...)
+	tui.KeepWindowTitle(output)
 	_, err = program.Run()
 	wasShutdown := shutdownRequested(err, ctx)
 	cancelUI()
 	model.WaitForRuns(5 * time.Second)
 	tui.ResetTerminalBackground(output)
+	tui.RestoreWindowTitle(output)
 	if outputErr := output.Err(); outputErr != nil {
 		return fmt.Errorf("%w: %v", tui.ErrTerminalOutputStalled, outputErr)
 	}
 	if wasShutdown {
 		return nil
+	}
+	if sess := runtime.Session; err == nil && sess != nil && sess.Meta.Turns > 0 {
+		// The conversation has just left the screen. Say that it is not lost.
+		fmt.Fprintf(output, "Session saved. Carry on with: collo --continue\n")
 	}
 	return err
 }
@@ -408,6 +414,11 @@ func (o *runObservation) Observe(e event.Event) {
 	case event.KindTextDelta:
 		o.streamedAnswer.WriteString(e.Text)
 		o.progressed = true
+	case event.KindWarning:
+		if e.Provider != nil && e.Provider.Retryable {
+			// The reply is about to start over, so what came is not the answer.
+			o.streamedAnswer.Reset()
+		}
 	case event.KindReasoningDelta, event.KindToolCallDelta, event.KindToolStart, event.KindToolOutput, event.KindToolResult, event.KindGoalGraphUpdate:
 		o.progressed = true
 	case event.KindPermissionDecision:
@@ -489,6 +500,10 @@ func runNonInteractive(ctx context.Context, opts options) (runErr error) {
 		switch e.Kind {
 		case event.KindTextDelta:
 			fmt.Print(e.Text)
+		case event.KindWarning:
+			if e.Provider != nil && e.Provider.Retryable {
+				fmt.Fprintf(os.Stderr, "\n· %s\n", e.Text)
+			}
 		case event.KindToolStart:
 			if e.Tool != nil {
 				fmt.Fprintf(os.Stderr, "\n◆ %s  %s\n", e.Tool.Name, e.Tool.Summary)

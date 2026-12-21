@@ -2216,7 +2216,7 @@ func (r *Runtime) applyReach() {
 			guard := r.Registry.Guard()
 			// A folder the user allows in the approval dialog becomes
 			// writable by the file tools and the command sandbox as well.
-			r.Permissions.OnFolderGrant(func(dir string) { guard.AddWriteRoot(dir) })
+			r.Permissions.OnFolderGrant(func(dir string) { guard.CreateWriteRoot(dir) })
 		}
 	}
 	if r.Agent == nil {

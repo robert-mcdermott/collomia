@@ -63,13 +63,25 @@ func (t Theme) syntaxStyleOn(name, background string) *chroma.Style {
 }
 
 func (t Theme) markdownStyle() glamouransi.StyleConfig {
-	if t.plain() {
-		return glamourstyles.NoTTYStyleConfig
-	}
 	config := glamourstyles.DarkStyleConfig
-	if !t.Dark {
+	switch {
+	case t.plain():
+		config = glamourstyles.NoTTYStyleConfig
+	case !t.Dark:
 		config = glamourstyles.LightStyleConfig
 	}
+	// The transcript has its own margins; one of Glamour's would push every
+	// line of an answer but the first in by two columns.
+	none := uint(0)
+	config.Document.Margin = &none
+	config.Document.BlockPrefix, config.Document.BlockSuffix = "", ""
+	if t.plain() {
+		return config
+	}
+	// Inline code in the theme's colour. Glamour's red reads as an error, and
+	// its padding puts gaps inside brackets and before commas.
+	accent := t.Accent
+	config.Code = glamouransi.StyleBlock{StylePrimitive: glamouransi.StylePrimitive{Color: &accent}}
 	style := t.syntaxStyle()
 	chromastyles.Register(style)
 	// Use a named Chroma style rather than Glamour's shared anonymous style;
@@ -157,7 +169,7 @@ func (m Model) renderDiffPreview(lines []string, path string, width int) []strin
 		body = ansi.Truncate(body, max(1, width-1), "…")
 		rendered := markerStyle.Background(lipgloss.Color(tint)).Render(marker)
 		if style != nil {
-			rendered += highlight(lexer, style, body)
+			rendered += onTint(highlight(lexer, style, body), tint)
 		} else {
 			rendered += markerStyle.Render(body)
 		}
@@ -177,13 +189,25 @@ func expandTabs(line string) string {
 	return strings.ReplaceAll(line, "\t", "    ")
 }
 
+// onTint puts text that sets its own colours on a background. Chroma's
+// terminal formatters leave a style's background out, and end every token
+// with a reset that would end one put around the whole line.
+func onTint(text, tint string) string {
+	color := lipgloss.ColorProfile().Color(tint)
+	if color == nil || color.Sequence(true) == "" {
+		return text
+	}
+	start := "\x1b[" + color.Sequence(true) + "m"
+	return start + strings.ReplaceAll(text, "\x1b[0m", "\x1b[0m"+start) + "\x1b[0m"
+}
+
 func highlight(lexer chroma.Lexer, style *chroma.Style, code string) string {
 	iterator, err := lexer.Tokenise(nil, code)
 	if err != nil {
 		return code
 	}
 	var out bytes.Buffer
-	if err := formatters.TTY16m.Format(&out, style, iterator); err != nil {
+	if err := formatters.Get(codeFormatter()).Format(&out, style, iterator); err != nil {
 		return code
 	}
 	return strings.TrimRight(out.String(), "\n")
@@ -211,7 +235,7 @@ func (m *Model) highlightToolResult(entry block) (string, bool) {
 		return "", false
 	}
 	var out bytes.Buffer
-	if err := formatters.TTY16m.Format(&out, m.theme.syntaxStyle(), iterator); err != nil {
+	if err := formatters.Get(codeFormatter()).Format(&out, m.theme.syntaxStyle(), iterator); err != nil {
 		return "", false
 	}
 	return strings.TrimRight(out.String(), "\n"), true

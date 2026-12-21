@@ -168,11 +168,10 @@ func (t ApplyPatchTool) resolve(raw json.RawMessage, secure bool) ([]resolvedOpe
 			if current == nil {
 				return fail(&inputError{fmt.Errorf("operations[%d]: %s does not exist; use create", i, op.Path)})
 			}
-			count := strings.Count(*current, *op.OldText)
-			if count != 1 {
-				return fail(&inputError{fmt.Errorf("operations[%d]: old_text must match %s exactly once (found %d); the file may differ from what you expect — re-read it", i, op.Path, count)})
+			updated, replaceErr := replaceOnce(*current, *op.OldText, *op.NewText)
+			if replaceErr != nil {
+				return fail(&inputError{fmt.Errorf("operations[%d]: %s: %w", i, op.Path, replaceErr)})
 			}
-			updated := strings.Replace(*current, *op.OldText, *op.NewText, 1)
 			resolved.after = &updated
 		case "delete":
 			if current == nil {

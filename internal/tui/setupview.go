@@ -45,7 +45,11 @@ func (m setupModel) View() string {
 	case stageChooseModel:
 		sections = append(sections, m.modelView())
 	case stageManualModel:
-		sections = append(sections, m.promptView("Model", "This endpoint publishes no catalog, so the model is named rather than chosen."))
+		notice := m.notice
+		if notice == "" {
+			notice = "This endpoint publishes no list of models."
+		}
+		sections = append(sections, m.promptView("Model", notice+" Type the id of the model to use."))
 	case stageCredential:
 		sections = append(sections, m.credentialView())
 	case stageStorage:
@@ -163,19 +167,39 @@ func (m setupModel) providerView() string {
 }
 
 func (m setupModel) modelView() string {
-	lines := []string{
-		m.title("Which model?"),
-		m.hint(fmt.Sprintf("%d reported by %s.", len(m.catalog), orDash(m.provider.BaseURL))),
-		"",
+	count := fmt.Sprintf("%d reported by %s.", len(m.catalog), orDash(m.provider.BaseURL))
+	if m.input.Value() != "" {
+		listed := len(m.shown)
+		if listed > 0 && m.shown[listed-1] == typedID {
+			listed--
+		}
+		count = fmt.Sprintf("%d of %d reported by %s.", listed, len(m.catalog), orDash(m.provider.BaseURL))
 	}
-	window, first := m.visibleWindow(len(m.catalog))
-	for i := first; i < first+window && i < len(m.catalog); i++ {
-		lines = append(lines, m.choiceLine(i, m.catalog[i].ID, capabilityNote(m.catalog[i]), false))
+	lines := []string{m.title("Which model?"), m.hint(count), "", "  " + m.input.View(), ""}
+	window, first := m.visibleWindow(len(m.shown))
+	for i := first; i < first+window && i < len(m.shown); i++ {
+		if m.shown[i] == typedID {
+			lines = append(lines, m.choiceLine(i, strings.TrimSpace(m.input.Value()), "use this id as typed; it is tried before anything is written", false))
+			continue
+		}
+		model := m.catalog[m.shown[i]]
+		lines = append(lines, m.choiceLine(i, model.ID, modelNote(model), false))
 	}
-	if first+window < len(m.catalog) {
-		lines = append(lines, m.styles.muted.Render(fmt.Sprintf("  … %d more", len(m.catalog)-first-window)))
+	if first+window < len(m.shown) {
+		lines = append(lines, m.styles.muted.Render(fmt.Sprintf("  … %d more", len(m.shown)-first-window)))
 	}
 	return strings.Join(lines, "\n")
+}
+
+// modelNote is what to know about a model before choosing it.
+func modelNote(model provider.ModelInfo) string {
+	switch {
+	case setup.LooksLikeEmbeddingModel(model.ID):
+		return "for embeddings; it cannot chat"
+	case strings.HasSuffix(model.ID, ":cloud"), strings.HasSuffix(model.ID, "-cloud"):
+		return strings.TrimSuffix("runs on ollama.com, not this machine · "+capabilityNote(model), " · ")
+	}
+	return capabilityNote(model)
 }
 
 // capabilityNote reports what the registry declares, and is careful not to
@@ -476,9 +500,19 @@ func (m setupModel) credentialView() string {
 	if n := len([]rune(m.input.Value())); n > 0 {
 		counter = m.styles.muted.Render(fmt.Sprintf("   %d characters", n))
 	}
+	title := "API key for " + m.name
+	hint := "Typed without echo. Collomia never writes a key into a configuration file — the next screen chooses where it goes."
+	if m.keyOptional() {
+		title += " (optional)"
+		if m.provider.Type == "bedrock" {
+			hint = "Leave it blank to sign with your AWS credentials: exported keys, a profile, SSO or an instance role. " + hint
+		} else {
+			hint = "Leave it blank if the endpoint needs no key. " + hint
+		}
+	}
 	return strings.Join([]string{
-		m.title("API key"),
-		m.hint("Typed without echo. Collomia never writes a key into a configuration file — the next screen chooses where it goes."),
+		m.title(title),
+		m.hint(hint),
 		"", "  " + m.input.View() + counter,
 		"", m.styles.muted.Render(wrapText("Paste the whole value. Surrounding quotes and any whitespace are removed for you, including newlines from a wrapped copy.", m.contentWidth())),
 	}, "\n")
@@ -539,11 +573,15 @@ func (m setupModel) failedView() string {
 	// is the record of what was actually attempted, and a panel that names a
 	// different model than the one the diagnosis is about would send the
 	// reader to the wrong fix.
+	what := orDash(m.verification.Model)
+	if m.failedCatalog {
+		what = m.name
+	}
 	return strings.Join([]string{
 		m.title("Not verified"),
-		m.hint("Nothing has been written."),
+		m.hint("Nothing has been written. Going back keeps what you entered."),
 		"",
-		m.box("✗ "+orDash(m.verification.Model), strings.Join(body, "\n"), m.theme.Error),
+		m.box("✗ "+what, strings.Join(body, "\n"), m.theme.Error),
 	}, "\n")
 }
 
@@ -694,13 +732,13 @@ func (m setupModel) choiceLine(index int, label, detail string, disabled bool) s
 	return line
 }
 
+// listWindow is how many rows of a long list fit.
+func (m setupModel) listWindow() int { return max(3, m.height-20) }
+
 // visibleWindow keeps the selected row on screen for a catalog longer than the
 // terminal, scrolling the window rather than the cursor.
 func (m setupModel) visibleWindow(total int) (window, first int) {
-	window = m.height - 18
-	if window < 3 {
-		window = 3
-	}
+	window = m.listWindow()
 	if window > total {
 		window = total
 	}
@@ -753,7 +791,10 @@ func (m setupModel) footer() string {
 	var keys [][2]string
 	switch m.stage {
 	case stageScanning, stageVerifying, stageEffortVerifying:
-		keys = [][2]string{{"esc", "cancel"}}
+		keys = [][2]string{{"esc", "back"}}
+		if m.stage == stageScanning && m.name == "" && len(m.choices) == 0 {
+			keys = [][2]string{{"esc", m.leaveWord()}}
+		}
 	case stageEffort:
 		keys = [][2]string{{"↑↓", "move"}, {"enter", "select"}, {"esc", "back"}}
 	case stageProviderActions:
@@ -773,15 +814,28 @@ func (m setupModel) footer() string {
 	case stageApplying:
 		keys = nil
 	case stageChooseProvider:
-		keys = [][2]string{{"↑↓", "move"}, {"enter", "select"}, {"esc", m.leaveWord()}}
-	case stageChooseModel, stageStorage:
+		keys = [][2]string{{"↑↓", "move"}, {"enter", "select"}, {"r", "look again for local models"}, {"esc", m.leaveWord()}}
+	case stageChooseModel:
+		back := "back"
+		if m.input.Value() != "" {
+			back = "clear"
+		}
+		keys = [][2]string{{"type", "filter"}, {"↑↓", "move"}, {"pgup/pgdn", "page"}, {"enter", "select"}, {"esc", back}}
+	case stageStorage:
 		keys = [][2]string{{"↑↓", "move"}, {"enter", "select"}, {"esc", "back"}}
 	case stageManualModel, stageCredential:
 		keys = [][2]string{{"enter", "continue"}, {"esc", "back"}}
 	case stageForm:
 		keys = [][2]string{{"↑↓", "field"}, {"←→", "option"}, {"enter", "continue"}, {"esc", "back"}}
 	case stageFailed:
-		keys = [][2]string{{"r", "retry"}, {"b", "back"}, {"q", m.leaveWord()}}
+		keys = [][2]string{{"r", "retry"}}
+		if m.verification.Diagnosis.Credential {
+			keys = append(keys, [2]string{"k", "enter another key"})
+		}
+		if m.failedCatalog && m.intent != intentKey {
+			keys = append(keys, [2]string{"m", "type a model id"})
+		}
+		keys = append(keys, [2]string{"b", "back"}, [2]string{"q", m.leaveWord()})
 	case stageLimits:
 		keys = [][2]string{{"↑↓", "field"}, {"enter", "continue"}, {"esc", "back"}}
 	case stageConfirm:

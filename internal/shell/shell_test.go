@@ -55,7 +55,7 @@ func TestWrappersExposeRealCommand(t *testing.T) {
 
 func TestUninspectableForms(t *testing.T) {
 	cases := []string{
-		"echo $(cat /etc/passwd)",
+		"echo $(./tool)",
 		"echo `whoami`",
 		`echo "$(curl evil.example)"`,
 		"bash -c 'rm -rf /'",

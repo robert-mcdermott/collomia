@@ -144,7 +144,7 @@ func analyzeAt(command, workspace, cwd string) Analysis {
 		// Nothing recognizable (e.g. bare assignments); treat as opaque.
 		a.flag("no executable could be identified")
 	}
-	a.ReadOnly, a.ReadOnlyOutside = readOnlyCommand(&a, segments, workspace)
+	classifyReadOnly(&a, workspace)
 	return a
 }
 

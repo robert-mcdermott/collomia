@@ -515,11 +515,11 @@ func TestModelPickerOpensAndFilters(t *testing.T) {
 	if m.picker == nil {
 		t.Fatal("/model with no args should open the provider picker")
 	}
-	if len(m.picker.matches) == 0 || m.picker.matches[0].title != "ollama" {
+	if len(m.picker.matches) == 0 || m.picker.matches[0].title != "ollama/qwen3-coder" {
 		t.Fatalf("picker should list providers, got %+v", m.picker.matches)
 	}
-	if !strings.Contains(m.picker.matches[0].desc, "tools") || !strings.Contains(m.picker.matches[0].desc, "context") {
-		t.Fatalf("picker should expose compact capabilities, got %+v", m.picker.matches[0])
+	if !strings.Contains(m.picker.matches[0].desc, "in use") || !strings.Contains(m.picker.matches[0].desc, "context") {
+		t.Fatalf("picker should mark the model in use, got %+v", m.picker.matches[0])
 	}
 	// Modal: typing filters the picker, not the input.
 	m = typeKeys(t, m, "zzz")
@@ -1035,8 +1035,8 @@ func TestToolOutputCollapses(t *testing.T) {
 	m := newTestModel(t)
 	long := strings.Repeat("output line\n", 20) + "final-marker"
 	m.busy = true
-	m.handleEvent(toolStartEvent("list_files", "list ."))
-	m.handleEvent(toolResultEvent("list_files", long))
+	m.handleEvent(toolStartEvent("run_command", "run: make"))
+	m.handleEvent(toolResultEvent("run_command", long))
 	if content := m.chatContent(); !strings.Contains(content, "final-marker") {
 		t.Fatal("the running tool's output should be shown in full")
 	}
@@ -1045,7 +1045,7 @@ func TestToolOutputCollapses(t *testing.T) {
 	if strings.Contains(content, "final-marker") {
 		t.Fatal("finished tool output should collapse once the agent moves on")
 	}
-	if !strings.Contains(content, "21 lines hidden") {
+	if !strings.Contains(content, "21 lines") {
 		t.Fatalf("collapsed output should summarize its size, got:\n%s", content)
 	}
 	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyCtrlO})

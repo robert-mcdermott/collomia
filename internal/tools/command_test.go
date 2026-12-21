@@ -101,7 +101,7 @@ func TestAssessCarriesCommandAnalysis(t *testing.T) {
 	if !strings.Contains(joined, "go") || !strings.Contains(joined, "tee") {
 		t.Fatalf("executables=%v", action.Executables)
 	}
-	action, err = tool.Assess(json.RawMessage(`{"command":"echo $(whoami)"}`))
+	action, err = tool.Assess(json.RawMessage(`{"command":"echo $(./tool)"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -276,9 +276,9 @@ func TestExecuteStreamDeliversLiveChunks(t *testing.T) {
 	}
 }
 
-func TestLimitedBufferCanRetainMoreThanItStreams(t *testing.T) {
+func TestOutputBufferCanRetainMoreThanItStreams(t *testing.T) {
 	var streamed strings.Builder
-	buffer := &limitedBuffer{limit: 12, streamLimit: 5, onChunk: func(chunk string) { streamed.WriteString(chunk) }}
+	buffer := &outputBuffer{head: 8, tail: 4, streamLimit: 5, onChunk: func(chunk string) { streamed.WriteString(chunk) }}
 	if n, err := buffer.Write([]byte("abcdefgh")); err != nil || n != 8 {
 		t.Fatalf("first write n=%d err=%v", n, err)
 	}
@@ -288,7 +288,7 @@ func TestLimitedBufferCanRetainMoreThanItStreams(t *testing.T) {
 	if got := streamed.String(); got != "abcde" {
 		t.Fatalf("streamed=%q", got)
 	}
-	if got := buffer.String(); !strings.HasPrefix(got, "abcdefghijkl") || !strings.Contains(got, "output truncated") {
+	if got := buffer.String(); got != "abcdefgh\n… output truncated: 4 bytes omitted here …\nmnop" {
 		t.Fatalf("retained=%q", got)
 	}
 }

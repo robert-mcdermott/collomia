@@ -50,10 +50,35 @@ type Candidate struct {
 // LocalCandidates returns the local runtimes probed on every wizard run.
 func LocalCandidates() []Candidate {
 	return []Candidate{
-		{Name: "Ollama", Key: "ollama", BaseURL: "http://127.0.0.1:11434/v1", Type: "openai-compatible", Start: "ollama serve"},
+		{Name: "Ollama", Key: "ollama", BaseURL: ollamaURL(os.Getenv("OLLAMA_HOST")), Type: "openai-compatible", Start: "ollama serve"},
 		{Name: "LM Studio", Key: "lmstudio", BaseURL: "http://127.0.0.1:1234/v1", Type: "openai-compatible", Start: "start the LM Studio local server"},
 		{Name: "vLLM", Key: "vllm", BaseURL: "http://127.0.0.1:8000/v1", Type: "openai-compatible", Start: "vllm serve <model>"},
 	}
+}
+
+// ollamaURL is where Ollama listens. OLLAMA_HOST is what its own command line
+// reads, in any of the forms host, host:port, :port and http://host:port.
+func ollamaURL(host string) string {
+	const port = "11434"
+	host = strings.Trim(strings.TrimSpace(host), `"'`)
+	scheme, rest, ok := strings.Cut(host, "://")
+	if !ok {
+		scheme, rest = "http", host
+	}
+	rest, _, _ = strings.Cut(rest, "/")
+	name, at, err := net.SplitHostPort(rest)
+	if err != nil {
+		name, at = strings.Trim(rest, "[]"), port
+		if scheme == "https" {
+			at = "443"
+		}
+	}
+	switch name {
+	case "", "0.0.0.0", "::":
+		// Those are addresses to listen on, not to connect to.
+		name = "127.0.0.1"
+	}
+	return scheme + "://" + net.JoinHostPort(name, at) + "/v1"
 }
 
 // ProbeState is the outcome of looking for one local runtime.
@@ -91,7 +116,10 @@ func (p Probe) Detail() string {
 		case 0:
 			// Reachable with an empty catalog is its own case: the server is
 			// fine and has nothing to serve, which no amount of restarting fixes.
-			return "running, but no models are installed"
+			if p.Candidate.Key == "ollama" {
+				return "running with no models; run `ollama pull <model>`, then press r"
+			}
+			return "running with no models; load one, then press r"
 		case 1:
 			return "1 model"
 		default:
@@ -101,7 +129,7 @@ func (p Probe) Detail() string {
 		return "something is on the port, but it is not answering as an OpenAI-compatible API"
 	default:
 		if p.Candidate.Start != "" {
-			return "not running — " + p.Candidate.Start
+			return "not running — " + p.Candidate.Start + ", then press r"
 		}
 		return "not running"
 	}
@@ -225,6 +253,10 @@ func (h Hosted) EnvKey() (key, variable string, ok bool) {
 
 func (h Hosted) envVars() []string {
 	names := []string{h.EnvVar}
+	if h.Key == "openrouter" {
+		// The name earlier starter files and examples used.
+		names = append(names, "OR_API_KEY")
+	}
 	if implicit := appconfig.ImplicitCredentialEnv(h.Type); implicit != "" && implicit != h.EnvVar {
 		names = append(names, implicit)
 	}
@@ -272,7 +304,14 @@ func Discover(ctx context.Context, name string, p appconfig.Provider) ([]provide
 			return nil, err
 		}
 	}
-	sort.SliceStable(models, func(i, j int) bool { return models[i].ID < models[j].ID })
+	sort.SliceStable(models, func(i, j int) bool {
+		// Models that cannot chat go last: a local catalog lists them among
+		// the rest, and choosing one is an easy mistake.
+		if a, b := LooksLikeEmbeddingModel(models[i].ID), LooksLikeEmbeddingModel(models[j].ID); a != b {
+			return b
+		}
+		return models[i].ID < models[j].ID
+	})
 	return models, nil
 }
 

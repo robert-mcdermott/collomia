@@ -39,6 +39,8 @@ acceptance; historical test builds are not installation instructions.
 | Document | Status and purpose |
 | --- | --- |
 | [Improvement plan](IMPROVEMENT_PLAN.md) | Current release handoff, accepted manual checks, and later priorities; completed sections retain dated evidence. |
+| [v0.9.0 plan](V0_9_PLAN.md) | What the next release changes, item by item, and what it leaves out. |
+| [Autonomy plan](AUTONOMY_PLAN.md) | The longer direction: why the model decides when it is done, and the state of each wave. |
 | [Orchestration strategy](ORCHESTRATION_STRATEGY.md) | Authoritative current graph contract and milestone status, followed by dated implementation decisions. |
 | [Roadmap history](ROADMAP_HISTORY.md) | Historical decisions and validation at the time they shipped; later entries may supersede earlier behavior. |
 | [September 4 review](PROJECT_REVIEW_2026-09-04.md) | Historical assessment of `f523696`; findings and proposals are not current capability claims. |

@@ -2,6 +2,8 @@ package tui
 
 import (
 	"context"
+	"errors"
+	runtimeevent "github.com/robert-mcdermott/collomia/internal/event"
 	"os"
 	"path/filepath"
 	"strings"
@@ -36,7 +38,9 @@ func TestBusyTurnCancellationRemainsInteractive(t *testing.T) {
 	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyCtrlC})
 	m = updated.(Model)
 	if cmd != nil {
-		t.Fatal("cancelling an active turn unexpectedly quit the TUI")
+		if _, quit := cmd().(tea.QuitMsg); quit {
+			t.Fatal("cancelling an active turn unexpectedly quit the TUI")
+		}
 	}
 	select {
 	case <-ctx.Done():
@@ -120,10 +124,17 @@ func TestTranscriptSearchNavigationAndCopyFallback(t *testing.T) {
 	if m.transcript.cursor != 1 || len(m.transcript.matches) != 1 {
 		t.Fatalf("search cursor=%d matches=%v", m.transcript.cursor, m.transcript.matches)
 	}
-	updated, _ = m.handleTranscriptKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'y'}})
-	m = updated.(Model)
+	useClipboard(t, "").err = errors.New("no clipboard here")
+	updated, cmd := m.handleTranscriptKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'y'}})
+	m, _ = send(t, updated.(Model), cmd())
 	if !strings.Contains(m.transcript.notice, "copy unavailable") {
-		t.Fatalf("non-terminal copy should explain fallback, got %q", m.transcript.notice)
+		t.Fatalf("a copy that failed should say so, got %q", m.transcript.notice)
+	}
+	board := useClipboard(t, "")
+	updated, cmd = m.handleTranscriptKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'y'}})
+	m, _ = send(t, updated.(Model), cmd())
+	if board.text != "the needle is here" || m.transcript.notice != "copied this message" {
+		t.Fatalf("clipboard = %q, notice = %q", board.text, m.transcript.notice)
 	}
 	if view := m.renderTranscriptView(); !strings.Contains(view, "message 2/3") || !strings.Contains(view, "the needle is here") {
 		t.Fatalf("transcript view missing selection:\n%s", view)
@@ -249,4 +260,86 @@ func TestNarrowApprovalKeepsAllThreeAnswers(t *testing.T) {
 			}
 		}
 	}
+}
+
+// Text that arrives faster than it can be drawn is drawn together, and
+// nothing behind it is lost or moved ahead of it.
+func TestWaitingTextIsTakenTogether(t *testing.T) {
+	m := newTestModel(t)
+	events := make(chan runMsg, 16)
+	push := func(kind runtimeevent.Kind, text string) {
+		e := runtimeevent.New(kind)
+		e.Text = text
+		events <- runMsg{event: &e}
+	}
+	push(runtimeevent.KindReasoningDelta, "think")
+	push(runtimeevent.KindTextDelta, "one ")
+	push(runtimeevent.KindTextDelta, "two ")
+	push(runtimeevent.KindTextDelta, "three")
+	events <- runMsg{done: true, final: "one two three"}
+	close(events)
+	m.busy, m.runEvents = true, events
+	steps := 0
+	for ; m.busy && steps < 10; steps++ {
+		m, _ = send(t, m, waitRun(events)())
+	}
+	if steps != 2 {
+		t.Fatalf("took %d redraws, want 2", steps)
+	}
+	var got []string
+	for _, b := range m.blocks {
+		got = append(got, b.role+":"+b.content)
+	}
+	if text := strings.Join(got, "|"); !strings.Contains(text, "think|assistant:one two three") {
+		t.Fatalf("transcript = %q", text)
+	}
+}
+
+// Each message's position in the full-screen transcript is the row its title
+// is on, however many messages come before it.
+func TestTranscriptOffsetsPointAtTitles(t *testing.T) {
+	m := newTestModel(t)
+	for range 20 {
+		m.blocks = append(m.blocks, block{role: "user", content: "one\ntwo"})
+	}
+	m.openTranscriptView()
+	for i, offset := range m.transcript.offsets {
+		if line := ansi.Strip(m.transcript.viewport.lines[offset]); !strings.Contains(line, "YOU") {
+			t.Fatalf("message %d is said to be at row %d, which reads %q", i, offset, line)
+		}
+	}
+}
+
+// Drawing only what changed must give the same screen as drawing all of it.
+func TestCachedTranscriptMatchesAFreshOne(t *testing.T) {
+	m := newTestModel(t)
+	check := func(what string) {
+		t.Helper()
+		got := m.chatContent()
+		m.rendered = nil
+		if want := m.chatContent(); got != want {
+			t.Fatalf("after %s the transcript was drawn from stale text:\n%s\nwant\n%s", what, got, want)
+		}
+	}
+	m.blocks = []block{
+		{role: "user", content: "go"},
+		{role: "tool", content: "run_command\x00ls", tool: "run_command"},
+		{role: "tool-result", tool: "run_command", content: strings.Repeat("line\n", 60)},
+		{role: "assistant", content: "**done**"},
+	}
+	check("the first drawing")
+	m.expandTools = true
+	check("expanding output")
+	m.blocks[3].content += " and more"
+	check("more text")
+	m.busy = true
+	check("a turn starting")
+	m.blocks = append(m.blocks[:1], m.blocks[2:]...)
+	check("removing a message")
+	next, _ := send(t, m, tea.WindowSizeMsg{Width: 70, Height: 30})
+	m = next
+	check("a new width")
+	theme, _ := themeByName("plain")
+	m.applyTheme(theme)
+	check("a new theme")
 }

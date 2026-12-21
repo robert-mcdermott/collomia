@@ -35,8 +35,17 @@ func (m setupModel) definition() appconfig.Provider { return m.opts.Existing.Def
 
 // enterActions opens the menu for the configured provider in m.name.
 func (m setupModel) enterActions() setupModel {
+	if m.credPlan != setup.CredentialKeep || m.intent == intentConnection {
+		// An address or a key that was tried and given up is not the
+		// provider's own.
+		m.opts.Reconfigure = m.name
+		if p, _, ok := m.reconfigureTarget(); ok {
+			m.provider, m.credPlan, m.envVar, m.secret = p, setup.CredentialKeep, p.APIKeyEnv, ""
+		}
+	}
 	m.actions = m.providerActions()
-	m.stage, m.cursor, m.intent, m.form.err = stageProviderActions, 0, intentReverify, ""
+	m.stage, m.cursor, m.intent, m.form = stageProviderActions, 0, intentReverify, setupForm{}
+	m.fromMenu, m.model, m.catalog, m.notice = true, "", nil, ""
 	return m
 }
 
@@ -54,12 +63,20 @@ func (m setupModel) providerActions() []providerAction {
 		{key: "switch", label: "Switch model without re-verifying", detail: "pick another model it serves; no requests are sent"},
 		{key: "add", label: "Add a model", detail: "verify another model and save its limits and effort; " + model + " stays its model"},
 		{key: "connection", label: "Edit connection", detail: "endpoint and authentication, then re-verify; other settings are kept"},
+		{key: "key", label: "Change API key", detail: "now " + m.keySource() + "; the new one is tried before it is saved"},
 		{key: "settings", label: "Edit temperature and headers", detail: settings},
 		{key: "rename", label: "Rename", detail: "a stored key moves with it"},
 		{key: "remove", label: "Remove", detail: "delete it from " + m.opts.ConfigPath},
 	}
 	for i := range actions {
 		switch actions[i].key {
+		case "key":
+			switch auth := strings.ToLower(current.Auth); {
+			case auth == "entra" || auth == "sigv4":
+				actions[i].detail, actions[i].disabled = "it signs in with "+auth+", which uses no key", true
+			case strings.TrimSpace(current.Model) == "":
+				actions[i].detail, actions[i].disabled = "choose a model first, so there is something to try the key with", true
+			}
 		case "default":
 			if isDefault && m.opts.Existing.DefaultModel == current.Model {
 				actions[i].detail, actions[i].disabled = "already the default", true
@@ -74,6 +91,17 @@ func (m setupModel) providerActions() []providerAction {
 		}
 	}
 	return actions
+}
+
+// keySource says where the provider's key comes from now.
+func (m setupModel) keySource() string {
+	if source := m.provider.CredentialSource; source != "" {
+		return "from the " + strings.Replace(source, "environment ", "environment variable $", 1)
+	}
+	if m.provider.APIKeyEnv != "" {
+		return "expected in $" + m.provider.APIKeyEnv + ", which is not set"
+	}
+	return "none"
 }
 
 func temperatureText(value *float64) string {
@@ -92,8 +120,10 @@ func (m setupModel) onAction() (tea.Model, tea.Cmd) {
 	switch action.key {
 	case "reverify", "switch", "add":
 		m.intent = map[string]setupIntent{"reverify": intentReverify, "switch": intentSwitchModel, "add": intentAddModel}[action.key]
-		m.stage = stageScanning
-		return m, tea.Batch(m.spin.Tick, m.discoverCmd(m.name, m.provider))
+		return m.discover()
+	case "key":
+		m.intent, m.model, m.secret = intentKey, m.definition().Model, ""
+		return m.openCredential()
 	case "default":
 		name, model, path := m.name, m.definition().Model, m.opts.ConfigPath
 		m.stage = stageApplying
@@ -279,8 +309,8 @@ func (m setupModel) onEditFormKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 			m.input.Blur()
 			m.provider = applyConnection(m.provider, m.form.values)
-			m.intent, m.catalog, m.stage = intentConnection, nil, stageScanning
-			return m, tea.Batch(m.spin.Tick, m.discoverCmd(m.name, m.provider))
+			m.intent = intentConnection
+			return m.discover()
 		}
 		edit, problem := parseSettings(m.form.values)
 		if problem != "" {
@@ -360,6 +390,9 @@ func (m setupModel) onDirectEdit(msg directEditMsg) (tea.Model, tea.Cmd) {
 	m.name, m.model = msg.name, msg.model
 	m.outcome = SetupOutcome{Wrote: true, ConfigPath: m.opts.ConfigPath, Summary: msg.summary,
 		RenamedFrom: msg.renamedFrom, Removed: msg.removed, Result: setup.Result{Name: msg.name, Model: msg.model}}
+	if m.intent == intentKey && m.credPlan == setup.CredentialManual {
+		m.outcome.Result.Credential, m.outcome.Result.Secret = m.credPlan, m.secret
+	}
 	m.stage = stageDone
 	return m, nil
 }

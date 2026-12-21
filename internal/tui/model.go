@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -11,11 +12,11 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/textarea"
-	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/glamour"
 	"github.com/charmbracelet/lipgloss"
@@ -23,6 +24,7 @@ import (
 	"github.com/robert-mcdermott/collomia/internal/activity"
 	"github.com/robert-mcdermott/collomia/internal/agent"
 	"github.com/robert-mcdermott/collomia/internal/app"
+	"github.com/robert-mcdermott/collomia/internal/diffmodel"
 	runtimeevent "github.com/robert-mcdermott/collomia/internal/event"
 	"github.com/robert-mcdermott/collomia/internal/failureid"
 	"github.com/robert-mcdermott/collomia/internal/permission"
@@ -39,6 +41,8 @@ type block struct {
 	tool, summary        string
 	// Reasoning is display-only provider text, bounded independently of answers.
 	reasoningTruncated bool
+	// failed is set on a "tool-result" block whose call returned an error.
+	failed bool
 	// status and elapsed are set on "tool" header blocks as the turn runs.
 	// Replayed sessions leave both zero: the transcript records what a tool
 	// did but not how long it took, and inventing a duration there would be
@@ -46,6 +50,15 @@ type block struct {
 	status  toolStatus
 	started time.Time
 	elapsed time.Duration
+	// note is what came of a finished call, on its "tool" header.
+	note string
+	// lines, quiet and diff are set on a finished "tool-result": how long its
+	// output is, whether its header says enough, and what the call changed.
+	lines int
+	quiet bool
+	diff  string
+	// path names the first changed file, to highlight its diff by.
+	path string
 }
 
 type pendingAttachment struct {
@@ -54,9 +67,13 @@ type pendingAttachment struct {
 }
 type runMsg struct {
 	event *runtimeevent.Event
-	done  bool
-	final string
-	err   error
+	// changes is what a finished tool call did to files.
+	changes []diffmodel.FileDiff
+	done    bool
+	final   string
+	err     error
+	// then is a message that was already waiting behind this one.
+	then *runMsg
 }
 
 const (
@@ -69,12 +86,18 @@ const (
 var tabNames = [tabCount]string{"Chat", "Session", "Help"}
 
 type Model struct {
+	// phase is what the running turn is doing.
+	phase phase
+	// approvalOffset is how far the action in an approval is scrolled.
+	approvalOffset int
+	// title is the window title last asked for.
+	title          string
 	runContext     context.Context
 	terminalOutput io.Writer
 	runLifetime    *sync.WaitGroup
 	runtime        *app.Runtime
 	broker         *ApprovalBroker
-	viewport       viewport.Model
+	viewport       scrollView
 	input          textarea.Model
 	spinner        spinner.Model
 	blocks         []block
@@ -103,6 +126,20 @@ type Model struct {
 	agentIntegration *agentIntegrationState
 	started          time.Time
 	turnStarted      time.Time
+	// job names local work running in place of a turn; see startJob.
+	job string
+	// cancelling is set from the moment a cancel is asked for until the work
+	// has stopped.
+	cancelling bool
+	// quitArmed means ctrl+c was pressed once over an unsent draft.
+	quitArmed bool
+	// flashText is a passing notice in the status bar.
+	flashText string
+	flashID   int
+	// lastTyped and approvalArmed keep a dialog that opens mid-sentence from
+	// taking the sentence as its answer.
+	lastTyped     time.Time
+	approvalArmed time.Time
 
 	theme  Theme
 	styles styles
@@ -111,6 +148,8 @@ type Model struct {
 	vpInit      bool
 	expandTools bool
 	streaming   bool
+	// liveOutput is the raw text behind the tool result now being streamed.
+	liveOutput string
 
 	// mouseOn tracks whether Collomia is currently capturing mouse reports.
 	// While it is on the terminal cannot run its own drag-selection, so the
@@ -128,8 +167,14 @@ type Model struct {
 	paletteDismissed bool
 	lastInput        string
 
-	renderer      *glamour.TermRenderer
+	renderer *glamour.TermRenderer
+	// tableRenderer draws tables, which have to be given a width.
+	tableRenderer *glamour.TermRenderer
 	rendererWidth int
+	// rendered is each block as last drawn; see chatLines.
+	rendered []renderedBlock
+
+	selection selection
 
 	chatFollow   bool
 	tabOffsets   [tabCount]int
@@ -138,7 +183,11 @@ type Model struct {
 	activityView *activityViewState
 	activities   []activity.Item
 
-	promptHistory      []string
+	promptHistory []string
+	// earlier is how many of them come from earlier sessions.
+	earlier int
+	// unseenOutput is set when output arrived below what is on screen.
+	unseenOutput       bool
 	historyIndex       int
 	historyDraft       string
 	sessionDrafts      map[string]string
@@ -158,7 +207,7 @@ func New(runtime *app.Runtime, broker *ApprovalBroker, initial string) Model {
 // NewWithOutput binds agent cancellation and theme writes to the same guarded
 // interactive lifetime as the renderer.
 func NewWithOutput(ctx context.Context, runtime *app.Runtime, broker *ApprovalBroker, initial string, output io.Writer) Model {
-	theme := resolveTheme(runtime.Config.Options.Theme)
+	theme := startingTheme(runtime.Config.Options.Theme, lipgloss.HasDarkBackground)
 	in := newComposer()
 	spin := spinner.New()
 	spin.Spinner = spinner.Points
@@ -177,6 +226,7 @@ func NewWithOutput(ctx context.Context, runtime *app.Runtime, broker *ApprovalBr
 	if initial != "" {
 		m.setComposerValue(initial)
 	}
+	m.windowTitle()
 	return m
 }
 
@@ -208,17 +258,33 @@ func (m *Model) applyTheme(t Theme) {
 }
 
 func (m Model) Init() tea.Cmd {
-	return tea.Batch(textarea.Blink, m.progressTick(), m.broker.wait(), inspectWorkspaceCmd(m.runtime.Workspace, m.workspaceGeneration))
+	return tea.Batch(textarea.Blink, tea.SetWindowTitle(notifyText(m.title)), m.progressTick(), m.broker.wait(), m.loadEarlierPrompts(), inspectWorkspaceCmd(m.runtime.Workspace, m.workspaceGeneration))
 }
 
 func (m Model) progressTick() tea.Cmd {
 	if m.runtime.Config.Options.ReducedMotion {
-		return nil
+		return clockTick()
 	}
 	return m.spinner.Tick
 }
 
+// Update takes a message and keeps the window's title in step with what came
+// of it.
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	next, cmd := m.update(msg)
+	if updated, ok := next.(Model); ok {
+		if updated.tab == tabChat && updated.viewport.AtBottom() {
+			updated.unseenOutput = false
+		}
+		if title := updated.windowTitle(); title != nil {
+			return updated, tea.Batch(cmd, title)
+		}
+		return updated, cmd
+	}
+	return next, cmd
+}
+
+func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmds []tea.Cmd
 	// Terminals that speak a keyboard disambiguation protocol report
 	// shift+enter and ctrl+enter as CSI sequences Bubble Tea 1.x does not
@@ -252,16 +318,21 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.resizeFullScreenViews()
 	case approvalMsg:
 		env := msg.envelope
+		env.request.Reason = displayForApproval(env.request.Reason)
+		env.request.Action.Summary = displayForApproval(env.request.Action.Summary)
+		env.request.Action.Preview = displayForApproval(env.request.Action.Preview)
 		m.pending = &env
+		m.approvalOffset = 0
 		m.paletteOn = false
+		m.guardApproval()
 		m.input.Blur()
 		m.alert("Approval needed: " + env.request.Action.Summary)
 		m.layout()
 		m.refresh()
 	case modelListMsg:
-		// Only interrupt with the model catalog if the user isn't mid-task.
-		if !m.busy && m.pending == nil && m.question == nil && m.picker == nil && strings.TrimSpace(m.input.Value()) == "" {
-			m.openDiscoveredModels(msg)
+		// A turn that started meanwhile keeps the model it has.
+		if !m.busy {
+			m.showModels(msg)
 		}
 	case effortStatusMsg:
 		m.addPanel("Reasoning effort", renderEffortStatus(msg.status))
@@ -280,10 +351,27 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.finishExternalEditor(msg)
 	case composerEditorMsg:
 		m.finishComposerEditor(msg)
+	case localJobMsg:
+		m.finishJob(msg)
+	case copiedMsg:
+		return m, m.reportCopy(msg)
+	case pasteMsg:
+		if msg.err != nil {
+			return m, m.flash("cannot paste: " + msg.err.Error())
+		}
+		if msg.text == "" || m.modalActive() && m.question == nil && m.approvalEntry == "" {
+			return m, nil
+		}
+		return m.Update(pasteKey(msg.text))
+	case edgeScrollMsg:
+		return m, m.scrollAtEdge()
+	case flashDoneMsg:
+		if msg.id == m.flashID {
+			m.flashText = ""
+		}
+		return m, nil
 	case agentIntegrationAppliedMsg:
-		m.busy = false
-		m.cancel = nil
-		m.input.Focus()
+		m.settleBusy()
 		if msg.err != nil {
 			m.addError(msg.err)
 		} else {
@@ -293,9 +381,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.layout()
 		m.refresh()
 	case agentVerificationCompletedMsg:
-		m.busy = false
-		m.cancel = nil
-		m.input.Focus()
+		m.settleBusy()
 		passed := 0
 		for _, result := range msg.results {
 			if result.Status == "passed" {
@@ -326,12 +412,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.refresh()
 	case runMsg:
 		if msg.event != nil {
-			m.handleEvent(*msg.event)
+			m.handleToolEvent(*msg.event, msg.changes)
 		}
 		if msg.done {
-			m.busy = false
-			m.cancel = nil
-			m.input.Focus()
+			if cmd := m.dismissDialogs(); cmd != nil {
+				cmds = append(cmds, cmd)
+			}
+			asked := m.cancelling
+			m.settleBusy()
 			m.settleRunningTools()
 			// Guidance the turn ended before reaching is discarded rather
 			// than held. A cancelled turn is the common case, and surfacing
@@ -354,7 +442,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					case agent.GoalNeedsVerification:
 						m.alert("Verification incomplete")
 					case agent.GoalCancelled:
-						m.alert("Turn cancelled")
+						if !asked {
+							m.alert("Turn cancelled")
+						}
 					default:
 						m.alert("Turn blocked: " + failureid.Display(msg.err))
 					}
@@ -377,7 +467,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				} else if agent.GoalOutcomeFor(msg.err) == agent.GoalCancelled {
 					label = "Cancelled"
 				}
-				m.blocks = append(m.blocks, block{role: role, content: label + ": " + failureid.Display(msg.err)})
+				if asked && label == "Cancelled" {
+					// They know why. The session log has the details.
+					m.addSystem(fmt.Sprintf("Cancelled after %s. What was already done stays done; your next prompt carries on from here.", elapsed))
+				} else {
+					m.blocks = append(m.blocks, block{role: role, content: label + ": " + failureid.Display(msg.err)})
+					if advice := m.providerAdvice(msg.err); advice != "" && role == "error" {
+						m.blocks = append(m.blocks, block{role: "system", content: advice})
+					}
+				}
 			} else if strings.TrimSpace(msg.final) == "" {
 				m.blocks = append(m.blocks, block{role: "system", content: fmt.Sprintf("✓ turn complete in %s", elapsed)})
 			}
@@ -386,9 +484,20 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			cmds = append(cmds, m.refreshWorkspaceStatus())
 			m.refresh()
+		} else if msg.then != nil {
+			next, cmd := m.update(*msg.then)
+			return next, tea.Batch(append(cmds, cmd)...)
 		} else {
 			cmds = append(cmds, waitRun(m.runEvents))
 		}
+	case earlierPromptsMsg:
+		m.recallEarlier(msg.prompts)
+		return m, nil
+	case clockMsg:
+		if m.busy {
+			return m, clockTick()
+		}
+		return m, nil
 	case spinner.TickMsg:
 		var cmd tea.Cmd
 		m.spinner, cmd = m.spinner.Update(msg)
@@ -401,6 +510,26 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.MouseMsg:
 		return m.handleMouse(msg)
 	case tea.KeyMsg:
+		if m.selection.moved && m.providerSetup == nil {
+			text := m.selectedText()
+			m.clearSelection()
+			if msg.Type == tea.KeyCtrlC && !m.busy && text != "" {
+				return m, m.copyInBackground(text, describeSelection(text))
+			}
+			if msg.Type == tea.KeyEsc && !m.busy && !m.modalActive() {
+				return m, nil
+			}
+		}
+		if msg.Type == tea.KeyCtrlC && m.providerSetup == nil {
+			return m.handleInterruptKey()
+		}
+		m.quitArmed = false
+		if m.pending != nil && m.strayApprovalKey(msg) {
+			return m, nil
+		}
+		if isTyping(msg) {
+			m.lastTyped = time.Now()
+		}
 		if m.agentIntegration != nil {
 			return m.handleAgentIntegrationKey(msg)
 		}
@@ -426,15 +555,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, cmd
 		}
 		key := msg.String()
-		if key == "ctrl+c" {
-			if m.busy && m.cancel != nil {
-				m.cancel()
-				m.blocks = append(m.blocks, block{role: "system", content: "Cancelling current turn…"})
-				m.refresh()
-				return m, nil
-			}
-			return m, tea.Quit
-		}
 		// Checked ahead of the full-screen views: releasing the mouse is most
 		// often wanted while reading the transcript or a diff, which is
 		// exactly where those views would otherwise swallow the key.
@@ -450,7 +570,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.activityView != nil {
 			return m.handleActivityKey(msg)
 		}
-		if m.tab == tabSession && strings.EqualFold(msg.String(), "r") {
+		// Only as the first key: after that an r is a letter in a prompt.
+		if m.tab == tabSession && key == "r" && m.input.Value() == "" {
 			cmd := m.refreshWorkspaceStatus()
 			m.refresh()
 			return m, cmd
@@ -522,7 +643,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.tabOffsets[m.tab] = m.viewport.YOffset
 			return m, nil
 		}
-		if m.keyIs("scroll_top", key) {
+		// In a draft these keys belong to the text; with ctrl they always
+		// scroll.
+		editing := (key == "home" || key == "end") && m.input.Value() != ""
+		if m.keyIs("scroll_top", key) && !editing || key == "ctrl+home" {
 			m.viewport.GotoTop()
 			if m.tab == tabChat {
 				m.chatFollow = false
@@ -530,7 +654,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.tabOffsets[m.tab] = m.viewport.YOffset
 			return m, nil
 		}
-		if m.keyIs("scroll_bottom", key) {
+		if m.keyIs("scroll_bottom", key) && !editing || key == "ctrl+end" {
 			m.viewport.GotoBottom()
 			if m.tab == tabChat {
 				m.chatFollow = true
@@ -539,8 +663,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if key == "esc" && m.busy && m.cancel != nil && !m.paletteOn {
-			m.cancel()
-			return m, nil
+			return m, m.interrupt()
 		}
 		if m.paletteOn {
 			switch key {
@@ -620,7 +743,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 			if m.busy {
-				if !strings.HasPrefix(value, "/") {
+				if !isCommandLine(value) {
 					return m, m.steerRunningTurn(value)
 				}
 				if !busySlashAllowed(value) {
@@ -641,7 +764,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.input.Reset()
 			m.switchTab(tabChat)
-			if strings.HasPrefix(value, "/") {
+			if isCommandLine(value) {
 				quit, cmd := m.slash(value)
 				m.updatePalette()
 				m.layout()
@@ -665,16 +788,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 	var cmd tea.Cmd
-	// The viewport's default keymap also binds letters (u/d, j/k, b/f), which
-	// would scroll the transcript while the user types a prompt. Keyboard
-	// scrolling is handled explicitly above; mouse events still pass through.
-	if _, isKey := msg.(tea.KeyMsg); !isKey {
-		m.viewport, cmd = m.viewport.Update(msg)
-		if m.tab == tabChat && !m.viewport.AtBottom() {
-			m.chatFollow = false
-		}
-		cmds = append(cmds, cmd)
-	}
 	if m.pending == nil {
 		if key, isKey := msg.(tea.KeyMsg); isKey && key.String() != "up" && key.String() != "down" {
 			if !m.busy {
@@ -789,6 +902,7 @@ func (m *Model) steerRunningTurn(value string) tea.Cmd {
 		return nil
 	}
 	m.recordPrompt(value)
+	m.chatFollow = true
 	m.blocks = append(m.blocks, block{role: "steering", content: value})
 	m.input.Reset()
 	m.switchTab(tabChat)
@@ -813,21 +927,36 @@ func (m *Model) startTurn(value string) tea.Cmd {
 	if key := m.sessionDraftKey(); key != "" {
 		delete(m.sessionAttachments, key)
 	}
+	// Whoever sends a prompt wants to see what comes of it, wherever they had
+	// scrolled to.
+	m.chatFollow = true
 	m.busy = true
 	m.turnStarted = time.Now()
+	m.phase = phase{name: waitingForModel, since: m.turnStarted}
 	m.input.Focus()
 	ctx, cancel := context.WithCancel(m.runContext)
 	m.cancel = cancel
 	m.runEvents = make(chan runMsg, 64)
 	events := m.runEvents
 	runtime := m.runtime
+	lifetime := m.runContext
 	m.runLifetime.Add(1)
 	go func() {
 		defer m.runLifetime.Done()
+		// Taken here and not when the event is drawn, by which time the tool
+		// may have finished.
+		var mark atomic.Int64
 		final, err := runtime.Agent.RunWithParts(ctx, value, parts, func(e runtimeevent.Event) {
 			runtime.LogEvent(e)
+			msg := runMsg{event: &e}
+			switch e.Kind {
+			case runtimeevent.KindToolStart:
+				mark.Store(int64(runtime.Changes.Mark()))
+			case runtimeevent.KindToolResult:
+				msg.changes = runtime.Changes.ChangedSince(int(mark.Load()), runtime.Workspace)
+			}
 			select {
-			case events <- runMsg{event: &e}:
+			case events <- msg:
 			case <-ctx.Done():
 			}
 		})
@@ -848,9 +977,12 @@ func (m *Model) startTurn(value string) tea.Cmd {
 		} else {
 			err = failureid.Ensure(err)
 		}
+		// The outcome is always delivered. Giving up on it when the turn was
+		// cancelled is how a cancelled turn came to be reported as complete.
+		// Only the end of the program stops anyone listening.
 		select {
 		case events <- runMsg{done: true, final: final, err: err}:
-		case <-ctx.Done():
+		case <-lifetime.Done():
 		}
 		close(events)
 	}()
@@ -861,17 +993,46 @@ func isMentionBoundary(c byte) bool {
 	return c == ' ' || c == '\t' || c == '\n' || c == '(' || c == '"' || c == '\''
 }
 
+// waitRun takes the next thing the turn has to say. Text that piled up while
+// the last of it was being drawn is taken together: a fast model sends many
+// pieces a second, and each would otherwise be laid out on its own.
 func waitRun(events <-chan runMsg) tea.Cmd {
 	return func() tea.Msg {
 		msg, ok := <-events
 		if !ok {
 			return runMsg{done: true}
 		}
+		for msg.event != nil && (msg.event.Kind == runtimeevent.KindTextDelta || msg.event.Kind == runtimeevent.KindReasoningDelta) {
+			select {
+			case next, ok := <-events:
+				if !ok {
+					next = runMsg{done: true}
+				}
+				if next.event == nil || next.event.Kind != msg.event.Kind {
+					msg.then = &next
+					return msg
+				}
+				joined := *msg.event
+				joined.Text += next.event.Text
+				msg.event = &joined
+			default:
+				return msg
+			}
+		}
 		return msg
 	}
 }
 
-func (m *Model) handleEvent(e runtimeevent.Event) {
+func (m *Model) handleEvent(e runtimeevent.Event) { m.handleToolEvent(e, nil) }
+
+// handleToolEvent takes an event and, for a finished tool call, what it
+// changed.
+func (m *Model) handleToolEvent(e runtimeevent.Event, changes []diffmodel.FileDiff) {
+	m.followPhase(e)
+	switch e.Kind {
+	case runtimeevent.KindTextDelta, runtimeevent.KindToolStart, runtimeevent.KindToolResult, runtimeevent.KindWarning:
+		m.unseenOutput = true
+	}
 	wasActivityBottom := m.activityView != nil && m.activityView.cursor == len(m.activities)-1
 	m.activities = activity.Append(m.activities, e, activity.DefaultLimit)
 	switch e.Kind {
@@ -881,13 +1042,13 @@ func (m *Model) handleEvent(e runtimeevent.Event) {
 		if len(m.blocks) == 0 || m.blocks[len(m.blocks)-1].role != "assistant" {
 			m.blocks = append(m.blocks, block{role: "assistant"})
 		}
-		m.blocks[len(m.blocks)-1].content += e.Text
+		m.blocks[len(m.blocks)-1].content += displayProse(e.Text)
 	case runtimeevent.KindToolStart:
 		if e.Tool != nil {
 			m.streaming = false
 			m.blocks = append(m.blocks, block{
 				role:    "tool",
-				content: e.Tool.Name + "\x00" + e.Tool.Summary,
+				content: e.Tool.Name + "\x00" + displayOutput(e.Tool.Summary),
 				status:  toolRunning,
 				started: time.Now(),
 			})
@@ -897,27 +1058,30 @@ func (m *Model) handleEvent(e runtimeevent.Event) {
 		// place so the user watches builds and tests as they happen.
 		if e.Tool != nil && e.Tool.Output != "" {
 			if !m.streaming || len(m.blocks) == 0 || m.blocks[len(m.blocks)-1].role != "tool-result" {
-				m.blocks = append(m.blocks, block{role: "tool-result", tool: e.Tool.Name, summary: e.Tool.Summary})
+				m.blocks = append(m.blocks, block{role: "tool-result", tool: e.Tool.Name, summary: displayOutput(e.Tool.Summary)})
 				m.streaming = true
+				m.liveOutput = ""
 			}
-			m.blocks[len(m.blocks)-1].content += e.Tool.Output
+			// The raw text is kept beside what is shown, because a colour or a
+			// progress line may arrive in two pieces.
+			m.liveOutput = keepEnd(m.liveOutput+e.Tool.Output, toolOutputKept)
+			m.blocks[len(m.blocks)-1].content = displayOutput(m.liveOutput)
 		}
 	case runtimeevent.KindToolResult:
 		if e.Tool != nil {
-			summary := e.Tool.Output
-			if len(summary) > 1200 {
-				summary = summary[:1200] + "\n…"
-			}
+			output := keepEnds(displayOutput(e.Tool.Output), toolOutputKept)
 			if m.streaming && len(m.blocks) > 0 && m.blocks[len(m.blocks)-1].role == "tool-result" {
 				// The final result replaces the streamed view (it may add
 				// error text and truncation markers).
-				m.blocks[len(m.blocks)-1].content = summary
+				m.blocks[len(m.blocks)-1].content = output
 				m.blocks[len(m.blocks)-1].tool = e.Tool.Name
-				m.blocks[len(m.blocks)-1].summary = e.Tool.Summary
+				m.blocks[len(m.blocks)-1].summary = displayOutput(e.Tool.Summary)
+				m.blocks[len(m.blocks)-1].failed = e.Tool.IsError
 			} else {
-				m.blocks = append(m.blocks, block{role: "tool-result", content: summary, tool: e.Tool.Name, summary: e.Tool.Summary})
+				m.blocks = append(m.blocks, block{role: "tool-result", content: output, tool: e.Tool.Name, summary: displayOutput(e.Tool.Summary), failed: e.Tool.IsError})
 			}
-			m.completeToolBlock(e.Tool.Name, e.Tool.IsError)
+			header := m.completeToolBlock(e.Tool.Name, e.Tool.IsError)
+			settleResult(header, &m.blocks[len(m.blocks)-1], changes)
 			m.streaming = false
 		}
 	case runtimeevent.KindWarning:
@@ -931,7 +1095,7 @@ func (m *Model) handleEvent(e runtimeevent.Event) {
 		// whether anything checked it. It is an observation for the reader,
 		// shown under the answer, and was never sent to the model.
 		if strings.TrimSpace(e.Text) != "" {
-			m.blocks = append(m.blocks, block{role: "system", content: "· " + e.Text})
+			m.blocks = append(m.blocks, block{role: "system", content: e.Text})
 		}
 	}
 	if m.transcript != nil {
@@ -1054,6 +1218,9 @@ func (m Model) handleApprovalKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if m.approvalEntry != "" {
 		return m.handleApprovalEntryKey(key)
 	}
+	if next, scrolled := m.approvalScrollKey(key); scrolled {
+		return next, nil
+	}
 	if strings.ToLower(key.String()) == "h" {
 		return m.tryEnterHunkReview(), nil
 	}
@@ -1125,7 +1292,7 @@ func (m *Model) layout() {
 	// the composer as well would punish the user for opening a reference
 	// panel by shrinking the thing they are typing into.
 	if !m.vpInit {
-		m.viewport = viewport.New(max(10, m.bodyWidth()), h)
+		m.viewport = newScrollView(max(10, m.bodyWidth()), h)
 		m.vpInit = true
 	}
 	m.viewport.Width = max(10, m.bodyWidth())
@@ -1151,14 +1318,16 @@ func (m *Model) refreshAt(offset int, wasBottom bool) {
 		m.viewport.SetContent(m.helpContent())
 		m.viewport.SetYOffset(offset)
 	default:
-		m.viewport.SetContent(m.chatContent())
-		if m.chatFollow || wasBottom {
+		m.viewport.SetLines(m.chatLines())
+		// Following would pull the text out from under a drag.
+		if (m.chatFollow || wasBottom) && !m.selection.dragging {
 			m.viewport.GotoBottom()
 		} else {
 			m.viewport.SetYOffset(offset)
 		}
 	}
 	m.tabOffsets[m.tab] = m.viewport.YOffset
+	m.checkSelection()
 }
 
 func (m *Model) switchTab(next int) {
@@ -1171,42 +1340,91 @@ func (m *Model) switchTab(next int) {
 	m.refreshAt(offset, m.tab == tabChat && m.chatFollow)
 }
 
-func (m *Model) chatContent() string {
+// renderedBlock is one block as it was last drawn, with everything that
+// decided how. A long session is drawn again for every word that arrives, and
+// all but the last block of it is the same as before.
+type renderedBlock struct {
+	block  block
+	expand bool
+	// current is set for the last block while a turn runs.
+	current bool
+	// closed is set where no other tool call follows.
+	closed bool
+	width  int
+	theme  string
+	lines  []string
+	// first is the line of the transcript the block starts on.
+	first int
+}
+
+// chatLines is the transcript, one string per row.
+func (m *Model) chatLines() []string {
 	if len(m.blocks) == 0 {
-		return m.renderEmptyState()
+		m.rendered = nil
+		return strings.Split(m.renderEmptyState(), "\n")
 	}
-	var b strings.Builder
-	b.WriteString(m.banner() + "\n\n")
-	for i, block := range m.blocks {
-		switch block.role {
-		case "user":
-			b.WriteString(m.styles.userBadge.Render("YOU") + "\n" + m.wrapProse(block.content, 0) + "\n\n")
-		case "steering":
-			b.WriteString(m.styles.userBadge.Render("YOU · STEERING") + "\n" + m.wrapProse(block.content, 0) + "\n" +
-				m.styles.muted.Render(m.wrapProse("↳ delivered at the agent's next step; grants no permissions", 0)) + "\n\n")
-		case "assistant":
-			b.WriteString(m.styles.botBadge.Render("✿ COLLOMIA") + "\n" + m.renderMarkdown(block.content) + "\n\n")
-		case "reasoning":
-			b.WriteString(m.renderReasoning(i) + "\n\n")
-		case "status-detail":
-			b.WriteString(m.styles.system.Render(m.wrapProse("· "+block.summary+" ("+m.binding("toggle_tool_output")+" for details)", 0)) + "\n")
-			if m.expandTools {
-				b.WriteString(m.styles.system.Render(m.wrapProse(block.content, 0)) + "\n")
+	lines := append(strings.Split(m.banner(), "\n"), "")
+	rendered := make([]renderedBlock, len(m.blocks))
+	for i, entry := range m.blocks {
+		next := renderedBlock{block: entry, expand: m.expandTools, current: m.currentBlock(i), closed: m.closed(i), width: m.bodyWidth(), theme: m.theme.Name}
+		if i < len(m.rendered) {
+			last := m.rendered[i]
+			next.lines, next.first = last.lines, last.first
+			if last.block != next.block || last.expand != next.expand || last.current != next.current || last.closed != next.closed || last.width != next.width || last.theme != next.theme {
+				next.lines = nil
 			}
-			b.WriteString("\n")
-		case "tool":
-			b.WriteString(m.renderToolHeader(block) + "\n")
-		case "tool-result":
-			b.WriteString(m.renderToolResult(i) + "\n\n")
-		case "error":
-			b.WriteString(m.styles.errText.Render(m.wrapProse("✖ "+block.content, 0)) + "\n\n")
-		case "panel":
-			b.WriteString(m.renderPanel(block.title, block.content) + "\n\n")
-		default:
-			b.WriteString(m.styles.system.Render(m.wrapProse("· "+block.content, 0)) + "\n\n")
 		}
+		switch {
+		case next.lines != nil:
+		case !m.folded(i):
+			next.lines = strings.Split(m.renderBlock(i), "\n")
+		case next.closed:
+			next.lines = []string{""}
+		default:
+			next.lines = []string{}
+		}
+		next.first = len(lines)
+		lines = append(lines, next.lines...)
+		rendered[i] = next
 	}
-	return b.String()
+	m.rendered = rendered
+	return append(lines, "")
+}
+
+func (m *Model) chatContent() string { return strings.Join(m.chatLines(), "\n") }
+
+// renderBlock draws one block and the blank line that follows it.
+func (m *Model) renderBlock(i int) string {
+	entry := m.blocks[i]
+	switch entry.role {
+	case "user":
+		return m.styles.userBadge.Render("YOU") + "\n" + m.wrapProse(entry.content, 0) + "\n"
+	case "steering":
+		return m.styles.userBadge.Render("YOU · STEERING") + "\n" + m.wrapProse(entry.content, 0) + "\n" +
+			m.styles.muted.Render(m.wrapProse("↳ delivered at the agent's next step; grants no permissions", 0)) + "\n"
+	case "assistant":
+		return m.styles.botBadge.Render("✿ COLLOMIA") + "\n" + m.renderMarkdown(entry.content) + "\n"
+	case "reasoning":
+		if m.brief(i) {
+			return m.renderReasoning(i)
+		}
+		return m.renderReasoning(i) + "\n"
+	case "status-detail":
+		out := m.styles.system.Render(m.wrapProse("· "+entry.summary+" ("+m.binding("toggle_tool_output")+" for details)", 0)) + "\n"
+		if m.expandTools {
+			out += m.styles.system.Render(m.wrapProse(entry.content, 0)) + "\n"
+		}
+		return out
+	case "tool":
+		return m.renderToolHeader(entry)
+	case "tool-result":
+		return m.renderToolResult(i) + "\n"
+	case "error":
+		return m.styles.errText.Render(m.wrapProse("✖ "+entry.content, 0)) + "\n"
+	case "panel":
+		return m.renderPanel(entry.title, entry.content) + "\n"
+	}
+	return m.styles.system.Render(m.wrapProse("· "+entry.content, 0)) + "\n"
 }
 
 // wrapProse folds a transcript line to the width the transcript actually has.
@@ -1216,43 +1434,74 @@ func (m *Model) chatContent() string {
 // caller adds afterwards. ansi.Wrap breaks a word longer than the measure
 // rather than letting it overrun, which matters for pasted paths and URLs.
 func (m *Model) wrapProse(text string, reserve int) string {
-	return ansi.Wrap(text, m.transcriptMeasure(reserve), "")
+	return ansi.Wrap(expandTabs(text), m.transcriptMeasure(reserve), "")
 }
 
 // wrapOutput folds tool output. It is not prose — it is command output, file
 // contents, and diffs, where a reflowed column is more misleading than a break
 // at the right margin — so it is hard-wrapped at the same measure.
 func (m *Model) wrapOutput(text string, reserve int) string {
-	return ansi.Hardwrap(text, m.transcriptMeasure(reserve), true)
+	return ansi.Hardwrap(expandTabs(text), m.transcriptMeasure(reserve), true)
 }
 
 func (m *Model) transcriptMeasure(reserve int) int {
 	return max(8, m.bodyWidth()-reserve)
 }
 
-// Tool results at or below this line count are always shown in full;
-// collapsing them would not save meaningful space.
-const toolCollapseThreshold = 4
+const (
+	// Tool results at or below this line count are always shown in full;
+	// collapsing them would not save meaningful space.
+	toolCollapseThreshold = 4
+	// toolLiveLines is how much of the newest result is shown while the turn
+	// runs. More than this and a test run scrolls the answer off the screen.
+	toolLiveLines = 24
+	// toolFailureLines stay visible of a failed call: the reason is nearly
+	// always at the end, and hiding it makes the reader go and look.
+	toolFailureLines = 6
+)
 
-// renderToolResult shows the newest tool output in full while the turn is
+// renderToolResult shows the end of the newest tool output while the turn is
 // still running, then collapses it to a one-line summary once the agent moves
-// on. ctrl+o expands every collapsed result for inspection.
+// on, keeping the last lines of a failure. ctrl+o expands every collapsed
+// result for inspection.
 func (m *Model) renderToolResult(i int) string {
 	entry := m.blocks[i]
-	content := entry.content
-	lines := strings.Count(content, "\n") + 1
-	current := m.busy && i == len(m.blocks)-1
-	if m.expandTools || current || lines <= toolCollapseThreshold {
+	if entry.diff != "" {
+		return m.renderChange(entry)
+	}
+	lines := strings.Count(entry.content, "\n") + 1
+	current := m.currentBlock(i)
+	shown := 0
+	switch {
+	case m.expandTools || lines <= toolCollapseThreshold:
+		shown = lines
+	case current:
+		shown = toolLiveLines
+	case entry.failed:
+		shown = toolFailureLines
+	}
+	if shown > 0 {
+		above := ""
+		if shown+1 < lines {
+			all := strings.Split(entry.content, "\n")
+			entry.content = strings.Join(all[lines-shown:], "\n")
+			above = m.hiddenLines(lines-shown) + "\n"
+		}
+		content := entry.content
 		// The gutter costs four columns, so the output is folded to what is
 		// left rather than to the full body.
 		if highlighted, ok := m.highlightToolResult(entry); ok {
-			return indent(m.wrapOutput(highlighted, 4), "  │ ")
+			return above + indent(m.wrapOutput(highlighted, 4), "  │ ")
 		}
-		return m.styles.toolResult.Render(indent(m.wrapOutput(content, 4), "  │ "))
+		return above + m.styles.toolResult.Render(indent(m.wrapOutput(content, 4), "  │ "))
 	}
+	return m.hiddenLines(lines)
+}
+
+func (m *Model) hiddenLines(count int) string {
 	return m.styles.toolResult.Render("  ▸ ") +
-		m.styles.tool.Render(fmt.Sprintf("%d lines hidden · ", lines)) +
-		m.styles.toolName.Render("ctrl+o") + m.styles.tool.Render(" to expand")
+		m.styles.tool.Render(fmt.Sprintf("%d lines hidden · ", count)) +
+		m.styles.toolName.Render(m.binding("toggle_tool_output")) + m.styles.tool.Render(" to expand")
 }
 
 func (m *Model) banner() string {
@@ -1633,13 +1882,7 @@ func (m *Model) sessionSections(width int) string {
 func (m *Model) helpContent() string {
 	var b strings.Builder
 	b.WriteString(m.styles.heading.Render("Slash commands") + "\n")
-	for _, cmd := range slashCommands {
-		label := cmd.name
-		if cmd.args != "" {
-			label += " " + cmd.args
-		}
-		b.WriteString("  " + m.styles.accent.Render(fmt.Sprintf("%-26s", label)) + m.styles.muted.Render(cmd.desc) + "\n")
-	}
+	b.WriteString(m.helpRows(commandRows(), m.width))
 	b.WriteString("\n" + m.styles.heading.Render("Keys") + "\n")
 	keys := [][2]string{
 		{"enter", "send prompt / run selected command"},
@@ -1658,51 +1901,58 @@ func (m *Model) helpContent() string {
 		{m.binding("transcript_view"), "open transcript search/copy mode"},
 		{m.binding("diff_view"), "open the interactive diff viewer"},
 		{m.binding("context_rail"), "show / hide the context rail (automatic above " + fmt.Sprintf("%d", railAutoWidth) + " columns)"},
-		{"wheel · click", "scroll the transcript · select a tab (set options.mouse false to disable)"},
-		{m.binding("toggle_mouse"), "release the mouse so the terminal can drag-select and copy, and take it back"},
-		{"shift · option drag", "select text without releasing the mouse (shift in most terminals, option on macOS)"},
+		{"drag", "select text and copy it; double-click takes a word, triple-click a line"},
+		{"right · middle click", "paste into the prompt"},
+		{"wheel · click", "scroll · open a tab, a status badge or a menu row"},
+		{m.binding("toggle_mouse"), "give the mouse back to the terminal, or take it again (options.mouse sets the start)"},
+		{"shift · option drag", "use the terminal's own selection (shift in most terminals, option on macOS)"},
 		{"/activity", "search/filter runtime activity and copy failure IDs"},
 		{"↑ / ↓ (composer)", "previous / next prompt at the first or last line"},
 		{"y / a / n (approval)", "approve once / always for this tool / deny"},
+		{"↑ ↓ wheel (approval)", "read the rest of a long command or change"},
 		{"g (approval)", "approve and allow exactly this reach (commands, endpoints) for the session"},
 		{"h (approval)", "review a multi-hunk file write and approve only some hunks"},
 		{"esc", "cancel turn · dismiss palette or picker"},
 		{m.binding("page_up") + "/" + m.binding("page_down"), "scroll without moving the prompt cursor"},
-		{m.binding("scroll_top") + "/" + m.binding("scroll_bottom"), "jump to top / resume live follow"},
+		{m.binding("scroll_top") + "/" + m.binding("scroll_bottom"), "jump to top / resume live follow; with ctrl while there is a draft"},
 		{"ctrl+c", "cancel turn, again to quit"},
 	}
-	for _, k := range keys {
-		b.WriteString("  " + m.styles.accent.Render(fmt.Sprintf("%-26s", k[0])) + m.styles.muted.Render(k[1]) + "\n")
-	}
+	b.WriteString(m.helpRows(keys, m.width))
 	return b.String()
 }
 
-func (m *Model) renderMarkdown(value string) string {
-	if strings.TrimSpace(value) == "" {
-		return ""
+func commandRows() [][2]string {
+	rows := make([][2]string, 0, len(slashCommands))
+	for _, cmd := range slashCommands {
+		rows = append(rows, [2]string{strings.TrimSpace(cmd.name + " " + cmd.args), cmd.desc})
 	}
-	// Glamour wraps to whatever it is given, so it has to be given the body's
-	// width and not the terminal's: wrapping at the terminal width and then
-	// compositing the rail over the result is what cut the right-hand end off
-	// every long line of an answer.
-	width := max(20, m.bodyWidth()-6)
-	if m.renderer == nil || m.rendererWidth != width {
-		renderer, err := glamour.NewTermRenderer(
-			glamour.WithStyles(m.theme.markdownStyle()),
-			glamour.WithChromaFormatter("terminal16m"),
-			glamour.WithWordWrap(width),
-		)
-		if err != nil {
-			return value
+	return rows
+}
+
+// helpRows lays out names and what they do in two columns. A description
+// that does not fit goes on under itself, and a name wider than its column
+// has the description on the next line, so that nothing is cut off.
+func (m *Model) helpRows(rows [][2]string, width int) string {
+	const indentBy = 2
+	column := min(38, max(26, width/3))
+	var b strings.Builder
+	room := max(20, width-indentBy-column-1)
+	under := strings.Repeat(" ", indentBy+column)
+	for _, row := range rows {
+		name := row[0]
+		lines := strings.Split(ansi.Wrap(row[1], room, ""), "\n")
+		b.WriteString(strings.Repeat(" ", indentBy))
+		if ansi.StringWidth(name) >= column {
+			b.WriteString(m.styles.accent.Render(ansi.Truncate(name, max(1, width-indentBy), "…")) + "\n" + under)
+		} else {
+			b.WriteString(m.styles.accent.Render(padTo(name, column)))
 		}
-		m.renderer = renderer
-		m.rendererWidth = width
+		b.WriteString(m.styles.muted.Render(lines[0]) + "\n")
+		for _, line := range lines[1:] {
+			b.WriteString(under + m.styles.muted.Render(line) + "\n")
+		}
 	}
-	rendered, err := m.renderer.Render(value)
-	if err != nil {
-		return value
-	}
-	return strings.TrimSpace(rendered)
+	return b.String()
 }
 
 func (m Model) View() string {
@@ -1750,15 +2000,11 @@ func (m Model) View() string {
 // everything in it, so mirroring it there would just be two copies of the
 // same data competing for the same columns.
 func (m Model) renderBody() string {
-	body := m.viewport.View()
+	lines := m.withNewOutput(m.withSelection(m.viewport.rows()))
 	if !m.railVisible() {
-		return body
+		return strings.Join(lines, "\n")
 	}
 	rail := strings.Split(m.renderRail(m.viewport.Height), "\n")
-	lines := strings.Split(body, "\n")
-	for len(lines) < m.viewport.Height {
-		lines = append(lines, "")
-	}
 	// Pad against the intended body width rather than letting a horizontal
 	// join measure the widest transcript line: a short line would otherwise
 	// pull the whole rail leftwards for that row.
@@ -1769,6 +2015,12 @@ func (m Model) renderBody() string {
 		}
 	}
 	return strings.Join(lines, "\n")
+}
+
+// viewRows is the full-screen view now open, with any selection drawn on it.
+func (m Model) viewRows() string {
+	view, _, _ := m.surface()
+	return strings.Join(m.withSelection(view.rows()), "\n")
 }
 
 func (m Model) renderHeader() string {
@@ -1798,7 +2050,7 @@ func (m Model) renderStatusBar() string {
 
 // statusBarParts builds the bar's badges and control hints. Rendering and
 // click handling both start here, so a click lands on what was drawn.
-func (m Model) statusBarParts() ([]statusSegment, []string) {
+func (m Model) statusBarParts() (badges []statusSegment, hints []string) {
 	provider, model := m.runtime.Agent.Selection()
 	mode := m.runtime.Permissions.Mode()
 	modeColor := m.theme.Success
@@ -1888,6 +2140,14 @@ func (m Model) statusBarParts() ([]statusSegment, []string) {
 	}
 	segments = append(segments, statusSegment{text: m.styles.statusBase.Render(contextGauge(m.theme, estimate, window, 10)), drop: 20})
 
+	defer func() {
+		// A passing notice takes the place of the hints, and gives way when
+		// there is no room for it.
+		if m.flashText != "" && !m.modalActive() {
+			hints = append([]string{m.styles.statusKey.Render(m.flashText + " ")}, hints[len(hints)-1])
+		}
+	}()
+
 	// Control hints, widest first. The last entry is the one that must
 	// survive a narrow terminal: the key that stops or leaves whatever is
 	// happening. Everything ahead of it is detail that can be given up.
@@ -1905,11 +2165,15 @@ func (m Model) statusBarParts() ([]statusSegment, []string) {
 			m.styles.statusBase.Render("esc cancel "),
 		}
 	case m.pending != nil:
-		controls = []string{
-			m.styles.statusBase.Render("y approve · a always · n deny "),
-			// All three keys stay together at every width. A prompt that
-			// shows only how to approve is a prompt biased toward approving.
-			m.styles.statusBase.Render("y/a/n "),
+		// The keys stay together at every width. A prompt that shows only how
+		// to approve is a prompt biased toward approving.
+		switch {
+		case m.approvalEntry != "":
+			controls = []string{m.styles.statusBase.Render("enter confirm · esc back ")}
+		case m.pending.request.AllowsAlways:
+			controls = []string{m.styles.statusBase.Render("y approve · a always · n deny "), m.styles.statusBase.Render("y/a/n ")}
+		default:
+			controls = []string{m.styles.statusBase.Render("y approve · n deny "), m.styles.statusBase.Render("y/n ")}
 		}
 	case m.question != nil:
 		controls = []string{
@@ -1917,12 +2181,28 @@ func (m Model) statusBarParts() ([]statusSegment, []string) {
 			m.styles.statusBase.Render("esc decline "),
 		}
 	case m.busy:
-		elapsed := time.Since(m.turnStarted).Round(time.Second)
 		progress := m.spinner.View()
 		if m.runtime.Config.Options.ReducedMotion {
 			progress = "•"
 		}
-		head := m.styles.statusKey.Render(progress) + m.styles.statusBase.Render(fmt.Sprintf(" working %s · ", elapsed))
+		if m.cancelling {
+			controls = []string{
+				m.styles.statusKey.Render(progress) + m.styles.statusBase.Render(" cancelling… · ctrl+c quits without waiting "),
+				m.styles.statusKey.Render(progress) + m.styles.statusBase.Render(" cancelling… "),
+			}
+			break
+		}
+		now := time.Now()
+		total := now.Sub(m.turnStarted).Truncate(time.Second)
+		doing := m.phase.describe(now)
+		if m.job != "" || m.phase.name == "" {
+			doing = fmt.Sprintf("%s %s", cmp.Or(strings.ToLower(m.job), "working"), total)
+		}
+		head := m.styles.statusKey.Render(progress) + m.styles.statusBase.Render(" "+doing+" · ")
+		whole := head
+		if m.job == "" && m.phase.since.Sub(m.turnStarted) > time.Second {
+			whole += m.styles.statusBase.Render(fmt.Sprintf("%s in all · ", total))
+		}
 		agents := ""
 		if m.runtime.Team.Active() > 0 {
 			agents = m.styles.statusKey.Render(m.binding("agent_control")) + m.styles.statusBase.Render(" agents · ")
@@ -1937,7 +2217,8 @@ func (m Model) statusBarParts() ([]statusSegment, []string) {
 		}
 		tail := m.styles.statusKey.Render("/") + m.styles.statusBase.Render(" local commands · esc cancel ")
 		controls = []string{
-			head + agents + steer + tail,
+			whole + agents + steer + tail,
+			whole + tail,
 			head + tail,
 			head + m.styles.statusBase.Render("esc cancel "),
 			m.styles.statusKey.Render(progress) + m.styles.statusBase.Render(" esc cancel "),

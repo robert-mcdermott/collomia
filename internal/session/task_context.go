@@ -186,6 +186,6 @@ func (sess *Session) PinnedTaskContext() string {
 	if sess.omittedRequests {
 		b.WriteString("Earlier request previews omitted; use search_session/read_session to retrieve them.\n")
 	}
-	b.WriteString("For substantial continuing work, maintain concise decisions, constraints, references, unresolved gaps, and next action with update_task_context. Do not create a task record for trivial Q&A. Retrieve original evidence when a summary is insufficient; recheck files/receipts before claiming current validity.\n")
+	b.WriteString("For substantial continuing work, once update_task_context is offered, use it to maintain concise decisions, constraints, references, unresolved gaps, and next action. Do not create a task record for trivial Q&A. Retrieve original evidence when a summary is insufficient; recheck files/receipts before claiming current validity.\n")
 	return b.String()
 }

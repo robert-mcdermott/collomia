@@ -137,10 +137,18 @@ func (m *Model) emptyStateSuggestions(width int) string {
 	if status := m.workspaceStatus; status.Staged+status.Modified+status.Untracked > 0 {
 		suggestions = append(suggestions, [2]string{"/review -", "review what is already changed here"})
 	}
-	suggestions = append(suggestions,
-		[2]string{"/verify", "detect and run the build, lint, and tests"},
-		[2]string{"/status", "workspace, provider, model, and autonomy"},
-	)
+	if m.runtime.TaskMode.String() == "work" {
+		suggestions = append(suggestions,
+			[2]string{"@", "mention a file or folder"},
+			[2]string{"/security", "what this session may read, write and run"},
+			[2]string{"/mode", "switch between general and software work"},
+		)
+	} else {
+		suggestions = append(suggestions,
+			[2]string{"/verify", "detect and run the build, lint, and tests"},
+			[2]string{"/status", "workspace, provider, model, and autonomy"},
+		)
+	}
 	if len(m.promptHistory) > 0 {
 		suggestions = append(suggestions, [2]string{"↑", "recall your last prompt"})
 	}

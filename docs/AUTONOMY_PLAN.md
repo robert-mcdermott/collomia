@@ -12,8 +12,8 @@ day and all passed; Waves A, G and B have not had your hands-on testing.
 | A — the model decides when it is done | Implemented, measured ([results](#wave-a-as-built-and-measured)). Awaiting your testing. |
 | B — the sandbox is the permission boundary | Implemented ([first part](#wave-b-as-built-so-far), [second part](#wave-b-second-part)). Awaiting your testing. |
 | C — Work as a general-purpose agent | Implemented ([notes](#wave-c-as-built-so-far)); the `autopilot` half of its gate passed, and your three hands-on checks in `workspace` mode passed. The gate's five tasks have not been run in `workspace` mode. |
-| D — speed | Not started (the shorter prompt and streamed answer landed with A) |
-| E — long tasks without supervision | Not started |
+| D — speed | Built for v0.9.0 except reading instruction files from more places ([list](V0_9_PLAN.md#5-a-loop-that-keeps-going)). The gate has not been run. |
+| E — long tasks without supervision | Partly built for v0.9.0: the repeat notice, recovery from a full context, and the output-limit counter. `/goal` and `/review` after a turn are not started. |
 | G — controls you can click | Implemented ([notes](#wave-g-as-built)). Awaiting your testing. |
 | F — measure, then delete | Baseline recorded; deletion not started |
 
@@ -807,8 +807,8 @@ in `workspace` mode.
 file tool anchors an outside write to the file's parent folder, so when that
 folder does not exist the write fails with "no such file or directory" after
 it was approved. Inside the workspace, missing folders are created. You
-decided to release v0.8.0 without a fix; the changelog and beta notes list
-it. Not verified: what a folder grant given for a missing folder leaves
+decided to release v0.8.0 without a fix; the changelog and beta notes listed
+it. Fixed for v0.9.0. Not verified at the time: what a folder grant given for a missing folder leaves
 behind, and whether the model's own `mkdir` gets through in `autopilot`.
 
 ### Wave D — speed

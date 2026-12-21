@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -16,42 +15,6 @@ import (
 	"github.com/robert-mcdermott/collomia/internal/provider"
 	"github.com/robert-mcdermott/collomia/internal/tools"
 )
-
-// openModelPicker lists every configured provider (and its default model)
-// for fuzzy selection.
-func (m *Model) openModelPicker() {
-	currentProvider, currentModel := m.runtime.Agent.Selection()
-	var items []pickerItem
-	for _, name := range m.runtime.Config.ProviderNames() {
-		p := m.runtime.Config.Providers[name]
-		desc := p.Type
-		if p.Model != "" {
-			desc += " · " + p.Model
-		}
-		if capabilities, err := provider.CapabilitiesFor(p.Type, p.Model, p.Context); err == nil {
-			desc += " · " + capabilities.CompactSummary()
-		}
-		if name == currentProvider {
-			desc += "  (current: " + currentModel + ")"
-		}
-		items = append(items, pickerItem{id: name, title: name, desc: desc})
-	}
-	m.picker = newPicker("Switch provider", items, func(m *Model, item pickerItem) tea.Cmd {
-		if err := m.runtime.Select(item.id, ""); err != nil {
-			m.addError(err)
-			return nil
-		}
-		providerName, model := m.runtime.Agent.Selection()
-		m.addSystem(fmt.Sprintf("Switched to %s/%s. Checking which models %s offers…", providerName, model, providerName))
-		runtime := m.runtime
-		return func() tea.Msg {
-			models, err := runtime.ListModels(context.Background(), item.id)
-			return modelListMsg{provider: item.id, models: models, err: err}
-		}
-	})
-	m.layout()
-	m.refresh()
-}
 
 // openPrimaryAgentPicker lists only profiles explicitly available to the
 // primary conversation. Existing delegate-only profiles stay out of this UI.
@@ -88,50 +51,6 @@ func (m *Model) openPrimaryAgentPicker() {
 		}
 		providerName, model := m.runtime.Agent.Selection()
 		m.addSystem(fmt.Sprintf("Primary agent switched to %s (%s/%s). Conversation and cumulative usage were preserved.", active, providerName, model))
-		return nil
-	})
-	m.layout()
-	m.refresh()
-}
-
-// modelListMsg carries a provider's discovered model catalog.
-type modelListMsg struct {
-	provider string
-	models   []provider.ModelInfo
-	err      error
-}
-
-// openDiscoveredModels shows the live model catalog for a provider.
-func (m *Model) openDiscoveredModels(msg modelListMsg) {
-	currentProvider, currentModel := m.runtime.Agent.Selection()
-	if msg.err != nil || len(msg.models) == 0 || msg.provider != currentProvider {
-		// Discovery is best-effort; the provider default is already active.
-		return
-	}
-	var items []pickerItem
-	for _, info := range msg.models {
-		desc := info.DisplayName
-		if summary := info.Capabilities.CompactSummary(); summary != "capabilities unknown" {
-			if desc != "" {
-				desc += " · "
-			}
-			desc += summary
-		}
-		if info.ID == currentModel {
-			if desc != "" {
-				desc += " · "
-			}
-			desc += "current"
-		}
-		items = append(items, pickerItem{id: info.ID, title: info.ID, desc: desc})
-	}
-	m.picker = newPicker("Pick a model on "+msg.provider, items, func(m *Model, item pickerItem) tea.Cmd {
-		if err := m.runtime.Select(msg.provider, item.id); err != nil {
-			m.addError(err)
-			return nil
-		}
-		providerName, model := m.runtime.Agent.Selection()
-		m.addSystem(fmt.Sprintf("Switched to %s/%s.", providerName, model))
 		return nil
 	})
 	m.layout()
@@ -202,7 +121,7 @@ func (m *Model) openThemePicker() {
 	m.picker = newPicker("Switch theme", items, func(m *Model, item pickerItem) tea.Cmd {
 		if t, ok := themeByName(item.id); ok {
 			m.applyTheme(t)
-			m.addSystem("Theme switched to " + t.Name + ". Set options.theme in the configuration to persist it.")
+			m.addSystem("Theme switched to " + t.Name + ". /theme save keeps it for new sessions.")
 		}
 		return nil
 	})
@@ -531,7 +450,9 @@ func (m *Model) serverTools(server string) []provider.ToolDefinition {
 	return out
 }
 
-const filePickerCap = 4000
+// filePickerCap bounds the walk. It is high enough for a large repository;
+// what lies beyond it cannot be found by typing its name.
+const filePickerCap = 30000
 
 // workspaceEntries lists workspace-relative paths for the @ mention and
 // prompt-file pickers, skipping VCS and dependency directories. Directories
@@ -546,7 +467,10 @@ func (m *Model) workspaceEntries(includeDirectories bool) []pickerItem {
 		}
 		name := d.Name()
 		if d.IsDir() {
-			if name == ".git" || name == "node_modules" || name == "vendor" || name == ".cache" || name == "__pycache__" || name == ".venv" {
+			// A generated folder can be mentioned, but what is in it would bury
+			// everything else. Those that begin with a dot are left out whole.
+			generated := path != root && (name == ".cache" || tools.GeneratedFolder(name))
+			if generated && (!includeDirectories || strings.HasPrefix(name, ".")) {
 				return filepath.SkipDir
 			}
 			if !includeDirectories || path == root {
@@ -560,6 +484,9 @@ func (m *Model) workspaceEntries(includeDirectories bool) []pickerItem {
 			items = append(items, pickerItem{id: rel, title: quoteComposerPath(rel), desc: "folder"})
 			if len(items) >= filePickerCap {
 				return fmt.Errorf("capped")
+			}
+			if generated {
+				return filepath.SkipDir
 			}
 			return nil
 		}

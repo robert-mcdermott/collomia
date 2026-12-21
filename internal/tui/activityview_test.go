@@ -46,10 +46,11 @@ func TestActivityViewSearchFilterCopyAndResize(t *testing.T) {
 		t.Fatalf("activity search matches=%v cursor=%d", m.activityView.matches, m.activityView.cursor)
 	}
 
-	updated, _ = m.handleActivityKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'y'}})
-	m = updated.(Model)
-	if !strings.Contains(m.activityView.notice, "copy unavailable") {
-		t.Fatalf("copy fallback = %q", m.activityView.notice)
+	board := useClipboard(t, "")
+	updated, cmd := m.handleActivityKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'y'}})
+	m, _ = send(t, updated.(Model), cmd())
+	if !strings.Contains(m.activityView.notice, "copied") || board.text == "" {
+		t.Fatalf("notice = %q, clipboard = %q", m.activityView.notice, board.text)
 	}
 
 	filters := m.activityFilters()

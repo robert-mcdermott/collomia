@@ -2,7 +2,9 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -123,6 +125,9 @@ const (
 	// intentConnection edits endpoint and identity fields, then re-verifies,
 	// keeping the entry's other settings.
 	intentConnection
+	// intentKey replaces the credential, proves it with the provider's own
+	// model, and changes nothing else.
+	intentKey
 )
 
 // setupChoice is one selectable line on the provider screen.
@@ -152,6 +157,21 @@ type setupModel struct {
 
 	probes  []setup.Probe
 	catalog []provider.ModelInfo
+	// shown is what the model screen lists, as positions in catalog. typedID
+	// stands for the text of the filter used as a model id.
+	shown []int
+
+	// run numbers the requests being waited for. Leaving a step raises it, so
+	// an answer that arrives afterwards cannot move the screen.
+	run int
+	// fromMenu means the provider was opened from its own menu, which is
+	// where going back leads.
+	fromMenu bool
+	// failedCatalog means the failure on screen came from asking for the
+	// models rather than from trying one.
+	failedCatalog bool
+	// notice explains why a model has to be typed.
+	notice string
 
 	name     string
 	provider appconfig.Provider
@@ -197,12 +217,17 @@ type setupModel struct {
 	quitting bool
 }
 
-type probesDoneMsg struct{ probes []setup.Probe }
+type probesDoneMsg struct {
+	probes []setup.Probe
+	run    int
+}
 type catalogMsg struct {
+	run    int
 	models []provider.ModelInfo
 	err    error
 }
 type verifiedMsg struct {
+	run          int
 	verification setup.Verification
 	// limits are resolved alongside verification rather than after it, because
 	// resolving them may cost a request to the endpoint and the wizard is
@@ -216,7 +241,10 @@ type effortVerifiedMsg struct {
 	detail   string
 }
 type wroteMsg struct{ err error }
-type awsIdentityMsg struct{ identity setup.AWSIdentity }
+type awsIdentityMsg struct {
+	identity setup.AWSIdentity
+	run      int
+}
 
 // RunSetup runs interactive provider setup and reports what it wrote.
 func RunSetup(ctx context.Context, opts SetupOptions) (SetupOutcome, error) {
@@ -299,7 +327,7 @@ func (m setupModel) Init() tea.Cmd {
 	if m.name != "" {
 		return tea.Batch(m.spin.Tick, m.discoverCmd(m.name, m.provider))
 	}
-	return tea.Batch(m.spin.Tick, scanCmd())
+	return tea.Batch(m.spin.Tick, m.scanCmd())
 }
 
 // reconfigureTarget resolves the named provider from the file being written.
@@ -324,25 +352,27 @@ func (m setupModel) reconfigureTarget() (appconfig.Provider, string, bool) {
 	return resolved, name, true
 }
 
-func scanCmd() tea.Cmd {
+func (m setupModel) scanCmd() tea.Cmd {
+	run := m.run
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		return probesDoneMsg{probes: setup.ProbeLocal(ctx, setup.LocalCandidates())}
+		return probesDoneMsg{run: run, probes: setup.ProbeLocal(ctx, setup.LocalCandidates())}
 	}
 }
 
 func (m setupModel) discoverCmd(name string, p appconfig.Provider) tea.Cmd {
+	run := m.run
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
 		models, err := setup.Discover(ctx, name, p)
-		return catalogMsg{models: models, err: err}
+		return catalogMsg{run: run, models: models, err: err}
 	}
 }
 
 func (m setupModel) verifyCmd() tea.Cmd {
-	name, p, model, catalog := m.name, m.provider, m.model, m.catalog
+	run, name, p, model, catalog := m.run, m.name, m.provider, m.model, m.catalog
 	skip := m.intent == intentSwitchModel
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
@@ -350,14 +380,14 @@ func (m setupModel) verifyCmd() tea.Cmd {
 		if skip {
 			// Switching a working provider's model sends nothing; the limits
 			// and effort still come from what the endpoint publishes.
-			return verifiedMsg{verification: setup.Unverified(model), limits: setup.ModelLimits(ctx, p, model, catalog),
+			return verifiedMsg{run: run, verification: setup.Unverified(model), limits: setup.ModelLimits(ctx, p, model, catalog),
 				reasoning: setup.ModelReasoning(ctx, p, model, catalog)}
 		}
 		verification := setup.Verify(ctx, name, p, model, catalog)
 		if !verification.OK {
-			return verifiedMsg{verification: verification}
+			return verifiedMsg{run: run, verification: verification}
 		}
-		return verifiedMsg{verification: verification, limits: setup.ModelLimits(ctx, p, model, catalog),
+		return verifiedMsg{run: run, verification: verification, limits: setup.ModelLimits(ctx, p, model, catalog),
 			reasoning: setup.ModelReasoning(ctx, p, model, catalog)}
 	}
 }
@@ -371,9 +401,9 @@ func (m setupModel) effortVerifyCmd(level string) tea.Cmd {
 }
 
 func (m setupModel) awsIdentityCmd() tea.Cmd {
-	p := m.provider
+	run, p := m.run, m.provider
 	return func() tea.Msg {
-		return awsIdentityMsg{identity: setup.ResolveAWSIdentity(context.Background(), p)}
+		return awsIdentityMsg{run: run, identity: setup.ResolveAWSIdentity(context.Background(), p)}
 	}
 }
 
@@ -393,18 +423,30 @@ func (m setupModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.spin, cmd = m.spin.Update(msg)
 		return m, cmd
 	case probesDoneMsg:
+		if msg.run != m.run {
+			return m, nil
+		}
 		m.probes = msg.probes
 		m.choices = m.buildChoices()
 		m.cursor = m.firstSelectable()
 		m.stage = stageChooseProvider
 		return m, nil
 	case catalogMsg:
+		if msg.run != m.run {
+			return m, nil
+		}
 		return m.onCatalog(msg)
 	case awsIdentityMsg:
+		if msg.run != m.run {
+			return m, nil
+		}
 		identity := msg.identity
 		m.awsIdentity = &identity
 		return m, nil
 	case verifiedMsg:
+		if msg.run != m.run {
+			return m, nil
+		}
 		return m.onVerified(msg)
 	case directEditMsg:
 		return m.onDirectEdit(msg)
@@ -433,44 +475,97 @@ func (m setupModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case tea.KeyMsg:
 		return m.onKey(msg)
+	case tea.MouseMsg:
+		if msg.Action == tea.MouseActionPress && m.listLength() > 0 {
+			switch msg.Button {
+			case tea.MouseButtonWheelUp:
+				m.cursor = m.pageCursor(-1)
+			case tea.MouseButtonWheelDown:
+				m.cursor = m.pageCursor(1)
+			}
+		}
+		return m, nil
+	}
+	// Anything else belongs to the field being edited: its cursor's blinking,
+	// and the clipboard's answer to ctrl+v.
+	if m.typing() {
+		var cmd tea.Cmd
+		m.input, cmd = m.input.Update(msg)
+		return m.afterInput(), cmd
 	}
 	return m, nil
 }
 
+// typing reports whether the current screen has a text field.
+func (m setupModel) typing() bool {
+	switch m.stage {
+	case stageForm, stageConnectionForm, stageSettingsForm:
+		return m.form.current().Kind != setup.FieldChoice
+	case stageManualModel, stageChooseModel, stageCredential, stageLimits, stageRename:
+		return true
+	}
+	return false
+}
+
+// afterInput carries what is now in the field to where its screen keeps it.
+func (m setupModel) afterInput() setupModel {
+	switch m.stage {
+	case stageForm, stageConnectionForm, stageSettingsForm:
+		m.form = m.form.capture(m.input)
+	case stageLimits:
+		m.limitsForm = m.limitsForm.capture(m.input)
+	case stageChooseModel:
+		m = m.filterModels()
+	}
+	return m
+}
+
 func (m setupModel) onCatalog(msg catalogMsg) (tea.Model, tea.Cmd) {
-	if msg.err != nil || len(msg.models) == 0 {
-		// No catalog is not a failure. Bedrock publishes none at all, and a
-		// gateway may withhold one; the model is typed instead of chosen, and
-		// the verification step still has to pass either way.
-		m.stage = stageManualModel
-		m.input.SetValue("")
-		m.input.Placeholder = manualModelPlaceholder(m.provider.Type)
-		m.input.EchoMode = textinput.EchoNormal
-		m.input.Focus()
-		return m, textinput.Blink
+	switch notice, none := noCatalog(msg.err, m.provider); {
+	case msg.err != nil && !none:
+		// A rejected key or a dead address is not an endpoint without a
+		// catalog. Asking for a model id here would only put the same failure
+		// off until after it had been typed.
+		m.verification = setup.Verification{Err: msg.err, Diagnosis: setup.Diagnose(m.provider, "", nil, msg.err)}
+		m.failedCatalog, m.stage = true, stageFailed
+		return m, nil
+	case msg.err != nil:
+		m.notice = notice
+		return m.openManualModel("")
+	case len(msg.models) == 0:
+		m.notice = "The endpoint answered with an empty model list."
+		return m.openManualModel("")
 	}
 	m.catalog = msg.models
-	// Open on the model this provider already uses, where it is still in the
-	// catalog. A re-verification usually means keeping the model and correcting
-	// what surrounds it, and making the user find their own model in a
-	// fifty-entry list invites picking the wrong one by accident.
-	m.stage, m.cursor = stageChooseModel, 0
-	if current := strings.TrimSpace(m.opts.Existing.Models[m.name]); current != "" {
-		for i, entry := range m.catalog {
-			if entry.ID == current {
-				m.cursor = i
-				break
-			}
-		}
+	return m.openModelList()
+}
+
+// noCatalog reports whether an error means only that the endpoint has no list
+// of models, and what to tell the user about it.
+func noCatalog(err error, p appconfig.Provider) (notice string, none bool) {
+	if errors.Is(err, setup.ErrNoDiscovery) {
+		return "", true
 	}
-	return m, nil
+	var failure *provider.Error
+	if errors.As(err, &failure) && (failure.Kind == provider.ErrorNotFound || failure.StatusCode == 405 || failure.StatusCode == 501) {
+		return "The endpoint has no model list. If you expected one, go back and check the address: " + orDash(p.BaseURL), true
+	}
+	return "", false
 }
 
 func (m setupModel) onVerified(msg verifiedMsg) (tea.Model, tea.Cmd) {
 	m.verification = msg.verification
 	if !msg.verification.OK {
-		m.stage = stageFailed
+		m.failedCatalog, m.stage = false, stageFailed
 		return m, nil
+	}
+	if m.intent == intentKey {
+		m.stage = stageApplying
+		name, model, path, plan, envVar, secret := m.name, m.model, m.opts.ConfigPath, m.credPlan, m.envVar, m.secret
+		return m, func() tea.Msg {
+			return directEditMsg{name: name, model: model, err: setup.SaveCredential(path, name, plan, envVar, secret),
+				summary: "Changed the key of " + name + ", and " + model + " answered with it. " + credentialPlace(plan, envVar)}
+		}
 	}
 	m.result = setup.Build(m.name, m.provider, m.model, m.credPlan, m.envVar, m.secret, msg.limits)
 	m.result.EntryOnly = m.intent == intentAddModel
@@ -648,8 +743,17 @@ func (m setupModel) onKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 
 	switch m.stage {
-	case stageChooseProvider, stageChooseModel, stageStorage:
+	case stageChooseProvider:
+		if msg.String() == "r" {
+			m.run++
+			m.stage, m.probes = stageScanning, nil
+			return m, tea.Batch(m.spin.Tick, m.scanCmd())
+		}
 		return m.onListKey(msg)
+	case stageStorage:
+		return m.onListKey(msg)
+	case stageChooseModel:
+		return m.onModelKey(msg)
 	case stageForm:
 		return m.onFormKey(msg)
 	case stageLimits:
@@ -686,8 +790,20 @@ func (m setupModel) onKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case stageFailed:
 		switch msg.String() {
 		case "r":
-			m.stage = stageVerifying
-			return m, tea.Batch(m.spin.Tick, m.verifyCmd())
+			if m.failedCatalog {
+				return m.discover()
+			}
+			return m.verify()
+		case "k":
+			if m.verification.Diagnosis.Credential {
+				m.secret = ""
+				return m.openCredential()
+			}
+		case "m":
+			if m.failedCatalog && m.intent != intentKey {
+				m.notice = ""
+				return m.openManualModel("")
+			}
 		case "b", "esc":
 			return m.back()
 		case "q":
@@ -721,8 +837,7 @@ func (m setupModel) onKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, m.exit()
 	case stageScanning, stageVerifying:
 		if msg.String() == "esc" {
-			m.quitting = true
-			return m, m.exit()
+			return m.back()
 		}
 	}
 	return m, nil
@@ -748,14 +863,79 @@ func (m setupModel) onListKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// back returns to the provider list, or leaves when there is no list to return
-// to.
+// back returns to the step before this one with what was entered there still
+// in place. An answer still on its way to the step being left is dropped.
+func (m setupModel) back() (tea.Model, tea.Cmd) {
+	m.run++
+	m.input.Blur()
+	switch m.stage {
+	case stageConfirm:
+		if setup.Offered(m.effortSupport) {
+			return m.enterEffort(false)
+		}
+		return m.reopenLimitsFrom(false)
+	case stageLimits, stageVerifying:
+		return m.chooseModelAgain()
+	case stageFailed:
+		if m.failedCatalog {
+			return m.beforeModel()
+		}
+		return m.chooseModelAgain()
+	case stageStorage:
+		return m.openCredential()
+	case stageCredential:
+		if !m.fromMenu && len(m.form.spec.Fields) > 0 {
+			return m.openForm()
+		}
+		if m.fromMenu {
+			return m.enterActions(), nil
+		}
+	case stageScanning, stageChooseModel, stageManualModel:
+		if m.name != "" {
+			return m.beforeModel()
+		}
+	}
+	return m.toProviders()
+}
+
+// chooseModelAgain is the model step as it was left.
+func (m setupModel) chooseModelAgain() (tea.Model, tea.Cmd) {
+	switch {
+	case m.intent == intentKey:
+		return m.openCredential()
+	case len(m.catalog) > 0:
+		return m.openModelList()
+	}
+	return m.openManualModel(m.model)
+}
+
+// beforeModel is the step that led to the model: the key if one was typed,
+// else the form, else the provider's menu, else the list of providers.
+func (m setupModel) beforeModel() (tea.Model, tea.Cmd) {
+	switch {
+	case m.secret != "" && (m.credPlan == setup.CredentialStore || m.credPlan == setup.CredentialManual):
+		return m.openCredential()
+	case m.fromMenu && m.intent == intentConnection:
+		m.stage = stageConnectionForm
+		m.input = m.form.syncInto(m.input)
+		m.input.Focus()
+		return m, textinput.Blink
+	case m.fromMenu:
+		return m.enterActions(), nil
+	case len(m.form.spec.Fields) > 0:
+		return m.openForm()
+	}
+	return m.toProviders()
+}
+
+// toProviders returns to the provider list, or leaves when there is no list
+// to return to.
 //
 // A run started with `--provider` never scanned, so its provider list is empty:
 // going "back" to it would draw a screen with no choices on it and no way off,
 // and the next enter would index an empty slice. The provider was named on the
 // command line, so backing out of the first screen after it is leaving.
-func (m setupModel) back() (tea.Model, tea.Cmd) {
+func (m setupModel) toProviders() (tea.Model, tea.Cmd) {
 	if len(m.choices) == 0 {
 		m.quitting = true
 		return m, m.exit()
@@ -764,10 +944,142 @@ func (m setupModel) back() (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+func (m setupModel) discover() (tea.Model, tea.Cmd) {
+	m.stage, m.catalog = stageScanning, nil
+	return m, tea.Batch(m.spin.Tick, m.discoverCmd(m.name, m.provider))
+}
+
+func (m setupModel) verify() (tea.Model, tea.Cmd) {
+	m.input.Blur()
+	m.stage = stageVerifying
+	return m, tea.Batch(m.spin.Tick, m.verifyCmd())
+}
+
+func (m setupModel) openField(stage setupStage, value, placeholder string, echo textinput.EchoMode) (tea.Model, tea.Cmd) {
+	m.stage = stage
+	m.input.EchoMode = echo
+	m.input.Placeholder = placeholder
+	m.input.SetValue(value)
+	m.input.CursorEnd()
+	m.input.Focus()
+	return m, textinput.Blink
+}
+
+func (m setupModel) openManualModel(value string) (tea.Model, tea.Cmd) {
+	return m.openField(stageManualModel, value, manualModelPlaceholder(m.provider.Type), textinput.EchoNormal)
+}
+
+// openModelList shows the catalog, open on the model this provider already
+// uses where that is still in it. A re-verification usually means keeping the
+// model and correcting what surrounds it, and making the user find their own
+// model in a fifty-entry list invites picking the wrong one by accident.
+func (m setupModel) openModelList() (tea.Model, tea.Cmd) {
+	current := m.model
+	if current == "" {
+		current = strings.TrimSpace(m.opts.Existing.Models[m.name])
+	}
+	next, cmd := m.openField(stageChooseModel, "", "type to filter, or a model id that is not listed", textinput.EchoNormal)
+	m = next.(setupModel).filterModels()
+	for i, at := range m.shown {
+		if at != typedID && m.catalog[at].ID == current {
+			m.cursor = i
+			break
+		}
+	}
+	return m, cmd
+}
+
+func (m setupModel) openCredential() (tea.Model, tea.Cmd) {
+	placeholder := "API key"
+	for _, hosted := range setup.HostedCandidates() {
+		if hosted.Key == m.name {
+			placeholder = hosted.KeyHint
+		}
+	}
+	return m.openField(stageCredential, m.secret, placeholder, textinput.EchoPassword)
+}
+
+func (m setupModel) openForm() (tea.Model, tea.Cmd) {
+	m.stage = stageForm
+	m.input = m.form.syncInto(m.input)
+	m.input.Focus()
+	return m, textinput.Blink
+}
+
+// keyOptional reports whether this provider may work without a key: most
+// self-hosted endpoints do, and Bedrock can sign with AWS credentials.
+func (m setupModel) keyOptional() bool {
+	if m.intent == intentKey {
+		return false
+	}
+	return m.provider.Type == "openai-compatible" || m.provider.Type == "bedrock" && m.provider.Auth == ""
+}
+
+// credentialPlace says where a key was put.
+func credentialPlace(plan setup.CredentialPlan, envVar string) string {
+	if plan == setup.CredentialStore {
+		return "It is stored in " + credstore.Backend() + "."
+	}
+	return "Export it as $" + envVar + " before the next session."
+}
+
+// typedID marks the row that uses what was typed as the model id.
+const typedID = -1
+
+// filterModels lists the models that match what was typed, and always leaves
+// a way to use a model the endpoint did not list.
+func (m setupModel) filterModels() setupModel {
+	query := strings.TrimSpace(m.input.Value())
+	ids := setup.ModelIDs(m.catalog)
+	m.shown = matchNames(query, ids)
+	if query != "" && !slices.Contains(ids, query) {
+		m.shown = append(m.shown, typedID)
+	}
+	m.cursor = 0
+	return m
+}
+
+func (m setupModel) onModelKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch msg.String() {
+	case "up", "ctrl+p":
+		m.cursor = m.moveCursor(-1)
+	case "down", "ctrl+n":
+		m.cursor = m.moveCursor(1)
+	case "pgup":
+		m.cursor = m.pageCursor(-m.listWindow())
+	case "pgdown":
+		m.cursor = m.pageCursor(m.listWindow())
+	case "enter":
+		if len(m.shown) == 0 {
+			return m, nil
+		}
+		if at := m.shown[m.cursor]; at == typedID {
+			m.model = strings.TrimSpace(m.input.Value())
+		} else {
+			m.model = m.catalog[at].ID
+		}
+		return m.verify()
+	case "esc":
+		if m.input.Value() != "" {
+			m.input.SetValue("")
+			return m.filterModels(), nil
+		}
+		return m.back()
+	default:
+		before := m.input.Value()
+		var cmd tea.Cmd
+		m.input, cmd = m.input.Update(msg)
+		if m.input.Value() != before {
+			m = m.filterModels()
+		}
+		return m, cmd
+	}
+	return m, nil
+}
+
 func (m setupModel) onInputKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "esc":
-		m.input.Blur()
 		return m.back()
 	case "enter":
 		return m.onSubmit()
@@ -784,6 +1096,12 @@ func (m setupModel) onSelect() (tea.Model, tea.Cmd) {
 		if choice.disabled {
 			return m, nil
 		}
+		// Nothing chosen for one provider may reach another. "Switch model"
+		// used to stay in force here, and wrote the next provider without
+		// sending it a single request.
+		m.intent, m.fromMenu, m.failedCatalog = intentReverify, false, false
+		m.awsIdentity, m.catalog, m.verification = nil, nil, setup.Verification{}
+		m.model, m.secret, m.envVar, m.notice, m.opts.Reconfigure = "", "", "", "", ""
 		switch {
 		case choice.configured != "":
 			// Selecting a configured provider from the ordinary list is the same
@@ -796,25 +1114,18 @@ func (m setupModel) onSelect() (tea.Model, tea.Cmd) {
 			}
 			m.name, m.provider = name, p
 			m.credPlan, m.envVar = setup.CredentialKeep, p.APIKeyEnv
-			m.catalog = nil
 			m.form = setupForm{}
 			return m.enterActions(), nil
 		case choice.local != nil:
 			m.name = choice.local.Candidate.Key
 			m.provider = appconfig.Provider{Type: choice.local.Candidate.Type, BaseURL: choice.local.Candidate.BaseURL}
-			m.credPlan, m.envVar, m.secret = setup.CredentialNone, "", ""
+			m.credPlan = setup.CredentialNone
 			m.catalog = choice.local.Models
 			m.form = setupForm{}
 			if len(m.catalog) == 0 {
-				m.stage = stageManualModel
-				m.input.SetValue("")
-				m.input.Placeholder = manualModelPlaceholder(m.provider.Type)
-				m.input.EchoMode = textinput.EchoNormal
-				m.input.Focus()
-				return m, textinput.Blink
+				return m.openManualModel("")
 			}
-			m.stage, m.cursor = stageChooseModel, 0
-			return m, nil
+			return m.openModelList()
 		case choice.hosted != nil:
 			hosted := *choice.hosted
 			m.name = hosted.Key
@@ -828,29 +1139,19 @@ func (m setupModel) onSelect() (tea.Model, tea.Cmd) {
 				// the same quotes and stray newlines a paste does.
 				cleaned := setup.SanitizeSecret(key)
 				m.secret, m.envVar, m.credPlan = cleaned, variable, setup.CredentialEnv
-				m.provider.APIKey = cleaned
-				m.stage = stageScanning
-				return m, tea.Batch(m.spin.Tick, m.discoverCmd(m.name, m.provider))
+				m.provider.APIKey, m.provider.APIKeyEnv = cleaned, variable
+				return m.discover()
 			}
 			m.envVar = hosted.EnvVar
-			m.stage = stageCredential
-			m.input.SetValue("")
-			m.input.Placeholder = hosted.KeyHint
-			m.input.EchoMode = textinput.EchoPassword
-			m.input.Focus()
-			return m, textinput.Blink
+			return m.openCredential()
 		case choice.manual != nil:
-			m.form = newSetupForm(*choice.manual)
-			m.stage = stageForm
+			// Coming back to the same form finds it as it was left.
+			if m.form.spec.Key != choice.manual.Key {
+				m.form = newSetupForm(*choice.manual)
+			}
 			m.input.EchoMode = textinput.EchoNormal
-			m.input = m.form.syncInto(m.input)
-			m.input.Focus()
-			return m, textinput.Blink
+			return m.openForm()
 		}
-	case stageChooseModel:
-		m.model = m.catalog[m.cursor].ID
-		m.stage = stageVerifying
-		return m, tea.Batch(m.spin.Tick, m.verifyCmd())
 	case stageProviderActions:
 		return m.onAction()
 	case stageEffort:
@@ -877,24 +1178,26 @@ func (m setupModel) onSelect() (tea.Model, tea.Cmd) {
 
 func (m setupModel) onSubmit() (tea.Model, tea.Cmd) {
 	value := strings.TrimSpace(m.input.Value())
-	if value == "" {
-		return m, nil
-	}
-	switch m.stage {
-	case stageManualModel:
+	switch {
+	case m.stage == stageManualModel && value != "":
 		m.model = value
-		m.input.Blur()
-		m.stage = stageVerifying
-		return m, tea.Batch(m.spin.Tick, m.verifyCmd())
-	case stageCredential:
+		return m.verify()
+	case m.stage == stageCredential && value != "":
 		// Sanitized once, here, so every downstream consumer — verification,
 		// the credential store, and the environment-variable path — sees the
 		// same value.
 		m.secret = setup.SanitizeSecret(value)
-		m.provider.APIKey = m.secret
+		m.provider.APIKey, m.provider.CredentialSource = m.secret, "the key you entered"
+		if m.envVar == "" {
+			m.envVar = setup.DefaultEnvVar(m.name)
+		}
 		m.input.Blur()
 		m.stage, m.cursor = stageStorage, 0
-		return m, nil
+	case m.stage == stageCredential && m.keyOptional():
+		m.secret, m.provider.APIKey, m.provider.APIKeyEnv, m.provider.CredentialSource = "", "", "", ""
+		m.credPlan, m.envVar = setup.CredentialNone, ""
+		m.input.Blur()
+		return m.afterCredential()
 	}
 	return m, nil
 }
@@ -904,7 +1207,7 @@ func (m setupModel) listLength() int {
 	case stageChooseProvider:
 		return len(m.choices)
 	case stageChooseModel:
-		return len(m.catalog)
+		return len(m.shown)
 	case stageEffort:
 		return len(m.effortChoices)
 	case stageProviderActions:
@@ -941,6 +1244,15 @@ func (m setupModel) moveCursor(step int) int {
 		}
 	}
 	return m.cursor
+}
+
+// pageCursor moves by several rows and stops at the ends.
+func (m setupModel) pageCursor(step int) int {
+	index := min(max(m.cursor+step, 0), m.listLength()-1)
+	if m.disabledAt(index) {
+		return m.cursor
+	}
+	return index
 }
 
 // firstSelectable is where the cursor rests on entering or returning to the

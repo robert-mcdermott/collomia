@@ -42,14 +42,18 @@ func (m Model) toolStatusStyle(status toolStatus) (string, lipgloss.Style) {
 // name, summary, and the elapsed time pushed to the right margin so the
 // durations form a scannable column instead of hiding at the end of summaries
 // of wildly different lengths.
-func (m Model) renderToolHeader(b block) string {
-	name, summary, _ := strings.Cut(b.content, "\x00")
+func (m *Model) renderToolHeader(b block) string {
+	name, full, _ := strings.Cut(b.content, "\x00")
+	summary := m.rowSummary(name, full)
 	glyph, glyphStyle := m.toolStatusStyle(b.status)
 	width := max(20, m.bodyWidth())
 
 	right := ""
 	if b.elapsed >= toolDurationFloor {
 		right = formatToolDuration(b.elapsed)
+	}
+	if b.note != "" {
+		right = strings.TrimSuffix(b.note+" · "+right, " · ")
 	}
 	rightWidth := 0
 	if right != "" {
@@ -64,14 +68,19 @@ func (m Model) renderToolHeader(b block) string {
 	if rest := budget - ansi.StringWidth(name); summary != "" && rest > 2 {
 		line += m.styles.tool.Render(ansi.Truncate("  "+summary, rest, "…"))
 	}
+	// What the row had to leave out is shown with the rest of the detail.
+	detail := ""
+	if whole := strings.TrimPrefix(full, "run: "); m.expandTools && (strings.Contains(whole, "\n") || ansi.StringWidth("  "+summary) > budget-ansi.StringWidth(name)) {
+		detail = "\n" + m.styles.tool.Render(indent(m.wrapOutput(whole, 4), "    "))
+	}
 	if right == "" {
-		return line
+		return line + detail
 	}
 	gap := width - ansi.StringWidth(line) - ansi.StringWidth(right)
 	if gap < 1 {
 		gap = 1
 	}
-	return line + strings.Repeat(" ", gap) + m.styles.tool.Render(right)
+	return line + strings.Repeat(" ", gap) + m.styles.tool.Render(right) + detail
 }
 
 // formatToolDuration keeps every timing to at most five columns so the right
@@ -92,7 +101,7 @@ func formatToolDuration(d time.Duration) string {
 // completeToolBlock stamps the outcome onto the most recent still-running
 // tool header. Results arrive after any streamed output has already appended
 // its own blocks, so the header is not necessarily the last entry.
-func (m *Model) completeToolBlock(name string, failed bool) {
+func (m *Model) completeToolBlock(name string, failed bool) *block {
 	for i := len(m.blocks) - 1; i >= 0; i-- {
 		if m.blocks[i].role != "tool" || m.blocks[i].status != toolRunning {
 			continue
@@ -107,8 +116,9 @@ func (m *Model) completeToolBlock(name string, failed bool) {
 		if !m.blocks[i].started.IsZero() {
 			m.blocks[i].elapsed = time.Since(m.blocks[i].started)
 		}
-		return
+		return &m.blocks[i]
 	}
+	return nil
 }
 
 // settleRunningTools clears the running marker when a turn ends without a

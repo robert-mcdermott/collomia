@@ -76,6 +76,35 @@ func fuzzyScore(query, candidate string) (score int, ok bool) {
 	return score, true
 }
 
+// containsWords reports whether text contains every word of query.
+func containsWords(text, query string) bool {
+	text = strings.ToLower(text)
+	for _, word := range strings.Fields(strings.ToLower(query)) {
+		if !strings.Contains(text, word) {
+			return false
+		}
+	}
+	return true
+}
+
+// matchNames returns the positions of the names that match a query, in their
+// own order. Names that contain it come alone; looser matches are offered only
+// when there are none.
+func matchNames(query string, names []string) []int {
+	var exact, loose []int
+	for i, name := range names {
+		if containsWords(name, query) {
+			exact = append(exact, i)
+		} else if _, ok := fuzzyScore(query, name); ok {
+			loose = append(loose, i)
+		}
+	}
+	if len(exact) > 0 {
+		return exact
+	}
+	return loose
+}
+
 func isWordStart(runes []rune, i int) bool {
 	if i == 0 {
 		return true
@@ -93,9 +122,12 @@ func (p *picker) filter() {
 	var out []scored
 	for i, item := range p.items {
 		best, ok := fuzzyScore(p.query, item.title)
-		if descScore, descOK := fuzzyScore(p.query, item.desc); descOK && (!ok || descScore-2 > best) {
-			// Matching the description counts, slightly discounted.
-			best, ok = descScore-2, true
+		if containsWords(item.title, p.query) {
+			best += 1000
+		} else if !ok && containsWords(item.desc, p.query) {
+			// A description has to contain what was typed. Scattered letters
+			// turn up in almost any sentence.
+			best, ok = -1000, true
 		}
 		if ok {
 			out = append(out, scored{item, best, i})

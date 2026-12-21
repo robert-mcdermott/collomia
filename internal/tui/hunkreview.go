@@ -22,6 +22,22 @@ type hunkReviewState struct {
 	hunks  []diffmodel.Hunk
 	keep   []bool
 	cursor int
+	// offset is how far the hunk on screen is scrolled.
+	offset int
+}
+
+func (hr *hunkReviewState) move(to int) {
+	if to = min(max(to, 0), len(hr.hunks)-1); to != hr.cursor {
+		hr.cursor, hr.offset = to, 0
+	}
+}
+
+// hunkRows is how many lines of a hunk fit in the dialog.
+func (m Model) hunkRows() int { return max(2, m.height-15) }
+
+func (m Model) scrollHunk(lines int) {
+	hr := m.hunkReview
+	hr.offset = min(max(hr.offset+lines, 0), max(0, len(hr.hunks[hr.cursor].Lines)-m.hunkRows()))
 }
 
 // tryEnterHunkReview parses the pending approval's diff preview into hunks
@@ -55,13 +71,13 @@ func (m Model) handleHunkReviewKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	hr := m.hunkReview
 	switch key.String() {
 	case "up", "k":
-		if hr.cursor > 0 {
-			hr.cursor--
-		}
+		hr.move(hr.cursor - 1)
+	case "pgup":
+		m.scrollHunk(1 - m.hunkRows())
+	case "pgdown":
+		m.scrollHunk(m.hunkRows() - 1)
 	case "down", "j":
-		if hr.cursor < len(hr.hunks)-1 {
-			hr.cursor++
-		}
+		hr.move(hr.cursor + 1)
 	case " ":
 		hr.keep[hr.cursor] = !hr.keep[hr.cursor]
 	case "a":
@@ -113,13 +129,9 @@ func (m Model) renderHunkReview() string {
 	b.WriteString("\n" + lipgloss.NewStyle().Foreground(lipgloss.Color(markColor)).Render(ansi.Truncate(status, inner, "…")))
 	b.WriteString("\n" + m.styles.muted.Render(ansi.Truncate(fmt.Sprintf("@@ -%d,%d +%d,%d @@", h.AStart, h.ACount, h.BStart, h.BCount), inner, "…")))
 
-	maxLines := min(14, max(2, m.height-15))
-	lines := h.Lines
-	hidden := 0
-	if len(lines) > maxLines {
-		hidden = len(lines) - maxLines
-		lines = lines[:maxLines]
-	}
+	offset := min(hr.offset, max(0, len(h.Lines)-m.hunkRows()))
+	lines := h.Lines[offset:min(len(h.Lines), offset+m.hunkRows())]
+	hidden := len(h.Lines) - len(lines)
 	b.WriteString("\n\n")
 	for i, line := range lines {
 		line = ansi.Truncate(line, inner, "…")
@@ -137,7 +149,7 @@ func (m Model) renderHunkReview() string {
 		}
 	}
 	if hidden > 0 {
-		b.WriteString(m.styles.muted.Render(fmt.Sprintf("… %d more lines in this hunk", hidden)))
+		b.WriteString(m.styles.muted.Render(fmt.Sprintf("lines %d–%d of %d · pgup/pgdn for the rest", offset+1, offset+len(lines), len(h.Lines))))
 	}
 	b.WriteString("\n\n" + ansi.Wordwrap(
 		badge("↑↓  Move", m.theme.Border)+"  "+badge("Space  Toggle", m.theme.Warning)+"  "+

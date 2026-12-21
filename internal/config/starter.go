@@ -197,7 +197,7 @@ const configReferenceJSONC = `
     "openrouter": {
       "type": "openai",
       "base_url": "https://openrouter.ai/api/v1",
-      "api_key_env": "OR_API_KEY",
+      "api_key_env": "OPENROUTER_API_KEY",
       "model": "z-ai/glm-5.2",
       "max_tokens": 128000,
       "context_window": 500000,

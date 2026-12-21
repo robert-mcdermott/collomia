@@ -15,6 +15,10 @@ type inputError struct{ error }
 
 func (e *inputError) Unwrap() error { return e.error }
 
+// InputError marks a failure as a mistake in what the model sent, found before
+// anything was done.
+func InputError(err error) error { return &inputError{err} }
+
 func IsInputError(err error) bool {
 	var input *inputError
 	return errors.As(err, &input)

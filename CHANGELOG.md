@@ -5,6 +5,153 @@ reconstructing them after the fact would produce a plausible account rather than
 an accurate one; their history is in the Git log and in
 [docs/ROADMAP_HISTORY.md](docs/ROADMAP_HISTORY.md).
 
+## v0.9.0 (unreleased)
+
+The [plan for this release](docs/V0_9_PLAN.md) lists what is done and what is
+not.
+
+### Changed
+
+- **Far fewer prompts for commands that only read.** The check now follows
+  whole scripts: loops, `if`, `cd`, variables, `$(…)`, `find -exec` and
+  `xargs`. It also knows that an absolute path back into the workspace is
+  inside it, and recognizes system facts such as `ps`, `top -l 1`, `lsof` and
+  `sysctl`. Over 569 commands from real sessions, the number that run without
+  asking went from 67 to 122; the rest write, build, use the network, or run
+  a program the check cannot vouch for.
+
+- **Select, copy and paste with the mouse.** Drag over text in the chat, the
+  transcript, a diff or the activity list and it is copied when you let go.
+  Double-click takes a word, triple-click a line, and dragging past the edge
+  scrolls. What is copied is the text as it was written: no frame, no gutter,
+  and no line breaks where the window folded a line. A right or middle click
+  pastes into the prompt. `/copy` copies the last answer. `alt+m` still hands
+  the mouse to the terminal, and shift-drag (option-drag on macOS) still
+  selects with the terminal itself.
+- **Setup is easier.** A refused key, a wrong address or a dead network is
+  reported as that, where it used to say the endpoint "publishes no catalog"
+  and ask for a model name. Going back keeps what you typed. The model list
+  filters as you type and takes a name it does not show. A key can be left
+  blank where none is needed, and changed from the provider's menu. `r` looks
+  for local models again, and `OLLAMA_HOST` is honored.
+- **Choosing a model takes one step.** `/model` lists every configured model
+  with the one in use marked, and changes nothing until you pick one. A
+  mistyped name is pointed out, `/model save` keeps the choice for new
+  sessions, and a provider that fails during a turn tells you what to do.
+- **Long sessions stay quick.** Only the message that changed is laid out
+  again as text arrives: 0.6 ms instead of 30 ms for a session of 500
+  messages.
+- **Cancelling is clearer.** Esc shows "cancelling…" at once, a cancelled turn
+  says so in one line, and ctrl+c works over any dialog. A second ctrl+c quits
+  without waiting for a cancel that is stuck. With an unsent prompt, ctrl+c
+  asks for a second press.
+- **A failed command shows its last lines** after the agent moves on, and the
+  transcript keeps the beginning and the end of long output. It used to keep
+  only the first 1,200 bytes.
+- **A turn survives a bad connection.** When the provider is overloaded, limits
+  the rate, or drops the connection partway through a reply, the turn waits and
+  tries again, up to five times over about two minutes, and says so. It used to
+  end.
+- **Long work does not run out of room.** Old tool results are shortened before
+  anything is summarized, a summary can be made after a large batch of results,
+  and a request the provider refuses as too long is shortened and sent again.
+- **Less is sent with every request.** Tools that have nothing to act on yet are
+  not described to the model. A new Work session offers 16 tools where it
+  offered 25, and Developer 22 where it offered 37, about a third less text.
+- **Reads run together.** Files, searches and web pages that the model asks for
+  in one response are fetched at the same time.
+- **Long output shows its end.** A long build or test log reaches the model with
+  its beginning and its end; it used to get only the beginning. Background
+  processes show their latest output; it used to stop at the first 64 KiB.
+- `search_files` understands `**/*.go` and `*.{ts,tsx}`, reads files up to
+  64 MB, and says what it left out. `edit_file` and `apply_patch` say where the
+  nearest match is and handle Windows line endings.
+- The model is told when a call has returned the same result three times.
+- **You can see what is happening.** The status line says whether the agent is
+  waiting for the model, thinking, preparing a file or running a command, and
+  for how long. The window title shows when a turn is running or needs you.
+- **The chat is easier to read.** A finished call takes one row with a short
+  path. An edit shows its change. Lists and long lines line up, inline code is
+  no longer red, and thinking takes one row once it is over.
+- **An approval shows everything.** The whole command and the whole diff can be
+  scrolled, the buttons fit in an 80x24 window, and the status line lists only
+  the answers this request allows.
+- The up arrow also recalls prompts from earlier sessions in the same folder.
+- `/mode`, `/autonomy` and `/completion` on their own open a menu, `/effort`
+  completes its levels, and `/theme save` keeps a theme.
+- There is a `collomia-light` theme, used without being asked for in a light
+  terminal, and code colors suit terminals without 24-bit color.
+- `home` and `end` move within a draft. A mark says when there is new output
+  below. On exit, Collomia says how to carry on.
+- `/security` shows what the session may read, write, run and reach.
+
+### Security
+
+- On macOS, a sandboxed command could move its workspace, or another folder it
+  may write, out of the way and leave a link in its place. The next command
+  could then write wherever the link pointed. The sandbox now refuses that, and
+  on every platform a command does not start if the workspace has become a
+  link.
+- `search_files` no longer reads through a link that leads out of the workspace
+  when reading is confined to it.
+
+### Fixed
+
+- Asking for more delegated tasks than one call runs is refused with the limit.
+  The extra ones used to be dropped without a word.
+- A failed tool call is marked as failed for Claude, on Anthropic and Bedrock.
+- Typing an argument in full, such as `/model save`, could choose a different
+  one that contained the same letters.
+- Several lines pasted at once scrolled the first of them out of the prompt.
+- The `@` picker did not find files beyond the first 4,000.
+- Tool arguments that were not valid JSON ended the turn. The model now gets
+  the error and corrects them.
+- `search_files` answered "no matches" for a pattern such as `**/*.go`, for
+  files over 1 MiB, and for a folder named `build` that was asked for by name.
+- Cancelling did not stop the rest of a batch of tool calls.
+- A session that ended partway through a batch of tool calls could not be
+  continued.
+- A file could not be written into a folder that did not exist yet outside the
+  workspace, and allowing such a folder for the session had no effect.
+- Sandboxed builds failed on a new account whose cache folders did not exist.
+- Servers that number every parallel tool call the same had their calls joined
+  into one.
+- `/agents verify <id>` quit Collomia.
+- `/compact`, `/orchestrate verify`, `/orchestrate integrate` and the `/mcp`
+  actions stopped the whole interface until they finished. The two
+  `/orchestrate` commands could stop it for good, because they waited for an
+  approval that could not be drawn. They now run in the background and esc
+  cancels them.
+- An approval that opened while you were typing took the next letters as its
+  answer. They now go to your prompt until you pause.
+- A cancelled turn could be reported as complete.
+- An approval could stay on screen after its turn had ended.
+- Typing `/mode` and Enter opened the model picker.
+- The Session tab swallowed every `r` typed in the prompt.
+- A prompt that starts with a path, such as `/var/log/app.log is growing`, was
+  rejected as an unknown command and lost.
+- Sending a prompt while scrolled up left the answer off screen.
+- After "Switch model without re-verifying", the next provider chosen in the
+  same run was written without being tried.
+- Ctrl+V did nothing in setup's fields.
+- Esc while a model was being verified closed setup.
+- The starter configuration read an OpenRouter key from `OR_API_KEY`, and setup
+  read it from `OPENROUTER_API_KEY`. Both now use the second; setup still
+  accepts the first.
+- A paste of more than ten lines into the prompt lost the rest.
+- The full-screen transcript opened further from the chosen message the more
+  messages there were.
+- Control sequences printed by a command or the model reached the terminal.
+  The approval dialog now spells out hidden characters.
+- **Commands that ran without asking and should not have.** Some spellings of
+  a flag that writes or runs something were missed: `sort -ro out in`,
+  `sort --outp=out in`, `sed --in-pl`, `tree -ao`, `git diff --outp`,
+  `fd -Hx rm`, `ag --pager`, `rg --hostname-bin`, `go list -toolexec`. So were
+  wildcards that match a file named like a flag (`sort *`), `uniq *` (its
+  second operand is overwritten), `printf -v PATH`, awk's `ARGV`, a bare `cd`,
+  and `launchctl print`. The command sandbox, on by default, already kept
+  their writes inside the workspace.
+
 ## v0.8.0
 
 This release makes Work a general-purpose agent for the machine it runs on,

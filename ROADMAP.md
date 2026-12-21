@@ -1,6 +1,6 @@
 # Collomia Roadmap
 
-**Status updated:** 2026-12-20
+**Status updated:** 2026-12-21
 
 This document is the current product plan: what remains, why it matters, and
 the dependency order. The detailed dated implementation record has moved to
@@ -366,12 +366,18 @@ are in [docs/AUTONOMY_PLAN.md](docs/AUTONOMY_PLAN.md).
     workspace, so the write fails. [docs/BETA.md](docs/BETA.md) says so.
   - The plan's [as-built section](docs/AUTONOMY_PLAN.md#wave-c-as-built-so-far)
     has the detail.
-- Waves D (speed), E (long tasks) and F (measure, then delete) are not
-  started.
-- **Release: v0.8.0 is prepared on `release-v0.8.0`** and carries Wave C and
-  the worktree removal fix. Merging the release PR, tagging and publishing
-  the draft are the user's steps, per
-  [docs/RELEASING.md](docs/RELEASING.md).
+- **Next release, v0.9.0: built on `wave44-v0.9.0` on 2026-12-21, tried and
+  accepted by the user.** [docs/V0_9_PLAN.md](docs/V0_9_PLAN.md) lists every
+  item: read-only scripts run without a prompt, the mouse selects, copies and
+  pastes, setup and `/model` are simpler, a turn survives a dropped
+  connection or a full context, fewer tools are described on each request,
+  and the chat shows what is happening. It covers most of Wave D and part of
+  Wave E. Neither wave's gate has been run. No orchestration milestone or
+  authority boundary moved.
+- The rest of Wave E (`/goal`, a reviewer after the turn) and Wave F
+  (measure, then delete) are not started.
+- **Release: v0.8.0 was published on 2026-12-21** with Wave C and the worktree
+  removal fix.
 - **Release: v0.7.0 was published on 2026-12-18** with Waves A, G and B. The
   user chose a stable release over a `-beta.1` prerelease. The waves shipped
   without manual acceptance, and Wave A's gate (the Kanban30 rerun and three

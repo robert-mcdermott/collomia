@@ -95,10 +95,10 @@ func TestOutsideReadOnlyCommands(t *testing.T) {
 		t.Skip("nothing is classified read-only on Windows")
 	}
 	home := fakeHome(t)
-	allowed := []string{"cat /etc/hosts", "ls -la " + home + "/Downloads", "grep -rn error /var/log/app", "head -5 /etc/hosts | wc -l", "find " + home + " -name '*.pdf'"}
+	allowed := []string{"cat /etc/hosts", "ls -la " + home + "/Downloads", "grep -rn error /var/log/app", "head -5 /etc/hosts | wc -l", "cat $HOME/notes.txt", "cd /etc && head -3 hosts", "for f in /etc/hosts; do wc -l $f; done", "find " + home + " -name '*.pdf'"}
 	refused := []string{
 		"cat " + home + "/.ssh/id_rsa", "grep -r token " + home, "rg secret " + home + "/.config", "cat " + home + "/.a*/cred*",
-		"cp /etc/hosts .", "cat /etc/hosts > copy.txt", "git -C /srv/repo status", "cat $HOME/notes.txt",
+		"cp /etc/hosts .", "cat /etc/hosts > copy.txt", "git -C /srv/repo status", "cat $HOME/.netrc", "cd ~ && cat .netrc", "cat $SOMEWHERE/notes.txt",
 	}
 	for _, mode := range []string{"ask", "workspace"} {
 		off := New(appconfig.Permissions{Mode: mode}, nil)

@@ -72,8 +72,10 @@ func sseLines(body io.Reader, handle func(event, data string) error) error {
 			data = append(data, strings.TrimSpace(strings.TrimPrefix(line, "data:")))
 		}
 	}
-	if err := scanner.Err(); err != nil {
+	if err := scanner.Err(); errors.Is(err, bufio.ErrTooLong) {
 		return err
+	} else if err != nil {
+		return fmt.Errorf("%w: %w", ErrStreamInterrupted, err)
 	}
 	return flush()
 }
@@ -183,8 +185,9 @@ func parseRetryAfter(value string) time.Duration {
 	if value == "" {
 		return 0
 	}
-	if seconds, err := strconv.Atoi(strings.TrimSpace(value)); err == nil && seconds >= 0 {
-		return time.Duration(seconds) * time.Second
+	// Whole seconds by the standard; several gateways send fractions.
+	if seconds, err := strconv.ParseFloat(strings.TrimSpace(value), 64); err == nil && seconds >= 0 && seconds < 1e6 {
+		return time.Duration(seconds * float64(time.Second))
 	}
 	if at, err := http.ParseTime(value); err == nil {
 		if d := time.Until(at); d > 0 {

@@ -254,6 +254,21 @@ permission error is misread as a Bedrock outage. Authentication modes that have
 nothing to store — Entra, which issues short-lived tokens through
 `DefaultAzureCredential`, and the SigV4 chain — never ask you for a key.
 
+A few things that make it quicker:
+
+- On the provider list, `r` looks for local runtimes again, for when you have
+  just started one or pulled a model. Ollama is looked for where `OLLAMA_HOST`
+  says, if you set it.
+- Type to filter the model list. A model the endpoint does not list can be used
+  by typing its whole name. Models for embeddings are listed last, and Ollama
+  models that run on ollama.com rather than on your machine say so.
+- An endpoint you host yourself may need no key: leave the key blank. The same
+  goes for Bedrock with `auto` authentication, which then signs with your AWS
+  credentials.
+- `esc` goes back one step and keeps what you entered. If a key is refused, `k`
+  asks for another one; if an endpoint will not list its models, `m` lets you
+  type a model id.
+
 ### Adding or changing a provider later
 
 Inside a session, run `/providers`, or `/providers <name>` to go straight to
@@ -267,6 +282,7 @@ Choosing a configured provider opens its menu:
 | Switch model without re-verifying | Make another model it serves the provider's own. Its limits and effort still come from its own entry or from the endpoint; nothing is sent. |
 | Add a model | Verify another model and save its limits and effort as its own entry, for `/model`. The provider's own model and the default do not change. |
 | Edit connection | Change the endpoint, deployment, region, profile, or authentication, then re-verify. Other settings are kept; the confirmation warns that kept headers will now go to the new endpoint. |
+| Change API key | Try a new key with the provider's own model, and save it only if the model answers. The menu shows where the present key comes from. |
 | Edit temperature and headers | Saved without a request. A header whose name suggests a credential (Authorization, key, token, secret) is never shown. Clear a value to remove that header. |
 | Rename | The default selection follows the new name, and a key in the OS credential store moves with it. |
 | Remove | Refused for the default provider and for the one the session is using. A stored key stays; `collo auth rm <name>` removes it. |
@@ -406,8 +422,8 @@ These are the variables setup consults, per provider:
 | AWS Bedrock | `AWS_BEARER_TOKEN_BEDROCK` |
 | Azure OpenAI, Azure AI Foundry (both routes) | `AZURE_OPENAI_API_KEY` |
 
-The custom OpenAI-compatible path has no conventional variable, because the
-endpoint behind it is unknown; its key is stored or named explicitly instead.
+For an endpoint you name yourself, the variable follows the name:
+`MY_GATEWAY_API_KEY` for a provider called `my-gateway`.
 Authentication modes with nothing to store — Azure `entra` and the Bedrock
 SigV4 chain — never prompt for a key at all.
 
@@ -507,8 +523,8 @@ you use OpenRouter, set the key in your shell and copy its provider example
 into `~/.collomia/config.json`:
 
 ```sh
-export OR_API_KEY='your-key'       # macOS/Linux
-$env:OR_API_KEY = 'your-key'       # PowerShell, current window
+export OPENROUTER_API_KEY='your-key'       # macOS/Linux
+$env:OPENROUTER_API_KEY = 'your-key'       # PowerShell, current window
 ```
 
 Set `default_provider` to `openrouter`, then validate:
@@ -694,7 +710,7 @@ Example global configuration:
     "openrouter": {
       "type": "openai",
       "base_url": "https://openrouter.ai/api/v1",
-      "api_key_env": "OR_API_KEY",
+      "api_key_env": "OPENROUTER_API_KEY",
       "model": "z-ai/glm-5.2",
       "max_tokens": 128000,
       "context_window": 500000
@@ -1459,9 +1475,9 @@ with the brackets removed: `http://[2001:db8::1]/x` declares `2001:db8::1`.
 | `orchestration_max_active_wall_seconds` | Active execution seconds one approved Orchestrated Goal may use before it stops and asks you; defaults to `1800`, and `0` keeps that default. Only attached, runnable execution counts — a reached pause, a terminal state, and time between sessions do not. |
 | `disabled_tools` | Tool names hidden from the model. This is separate from permission denial. |
 | `transcript_directory` | Reserved configuration field. The current durable session store does not use it; sessions remain under the global `.collomia/sessions` directory. |
-| `theme` | Persistent TUI theme name; defaults to `collomia`. |
+| `theme` | Persistent TUI theme name. Without one it is `collomia`, or `collomia-light` in a terminal with a light background. |
 | `alternate_screen` | Whether the TUI uses the terminal's clean alternate buffer; defaults to `true`. Set `false` to keep the final frame in native terminal scrollback. |
-| `mouse` | Whether the TUI requests mouse reporting for wheel scrolling and for clicks on tabs, status-bar controls, and menu rows; defaults to `true`. While it is on, the terminal routes drags to Collomia rather than to its own selection, so set it to `false` if you copy text with the mouse more than you scroll. This is only the starting state: `alt+m` releases and reclaims the mouse at any point in a session. Most terminals also offer native selection under shift-drag (option-drag on macOS Terminal.app and iTerm2). |
+| `mouse` | Whether Collomia reads the mouse, for selecting and copying text, pasting, wheel scrolling, and clicks on tabs, status-bar controls and menu rows; defaults to `true`. Set it to `false` to leave the mouse to your terminal. This is only the starting state: `alt+m` releases and reclaims the mouse at any point in a session. |
 | `reduced_motion` | Optional static working indicator. Defaults to `false`, so animations remain enabled; it never changes input, commands, cancellation, or other controls. |
 | `dim_background` | Whether the screen behind an approval, question, or other modal drops its colour so the dialog is plainly the focused element; defaults to `true`. Set `false` to keep the transcript at full saturation — useful for documentation screenshots. The cleared gutter around a dialog is kept either way, so the modal is still separated from what it covers. |
 | `keybindings` | Named global TUI action-to-key overrides. Omitted actions inherit defaults; approval and question decision keys are intentionally fixed. |
@@ -1547,8 +1563,12 @@ collo --provider openrouter --model vendor/model-id --agent builder
 COLLO_PROVIDER=openrouter COLLO_MODEL=vendor/model-id collo
 ```
 
-Inside the TUI, `/model` opens a fuzzy provider/model picker, `/model
-provider/model` switches directly, and `/models` shows configured defaults,
+Inside the TUI, `/model` lists every configured model with the one in use
+marked, and can ask a provider for the rest of its list. `/model
+provider/model` switches directly and says so if the provider does not list
+that model. A switch lasts for the session; `/model save` makes the model in
+use the one new sessions start with. If a provider fails during a turn, the
+transcript says what to do about it, and `/models` shows configured defaults,
 effective capabilities, endpoint constraints, health, and live catalog status
 where discovery is supported.
 
@@ -1620,7 +1640,7 @@ per-model feature metadata; `unknown` is not the same as unsupported.
 An explicit OpenRouter configuration begins by exporting its key:
 
 ```sh
-export OR_API_KEY='your-key'
+export OPENROUTER_API_KEY='your-key'
 ```
 
 ```json
@@ -1631,7 +1651,7 @@ export OR_API_KEY='your-key'
     "openrouter": {
       "type": "openai",
       "base_url": "https://openrouter.ai/api/v1",
-      "api_key_env": "OR_API_KEY",
+      "api_key_env": "OPENROUTER_API_KEY",
       "model": "z-ai/glm-5.2",
       "max_tokens": 128000,
       "context_window": 500000
@@ -2052,9 +2072,17 @@ All built-in HTTP adapters share these behaviors:
   attempts using bounded exponential backoff, jitter, and `Retry-After`.
 - Authentication, permission, not-found, and ordinary invalid-request 4xx
   failures are not retried.
-- A request is retried only while its body can be replayed and before stream
-  data has been accepted. In-stream failures are never replayed, avoiding
-  duplicated output, tool calls, or billing.
+- If that is not enough, or a reply is cut off partway, the turn waits and
+  sends the request again: after 2, 5, 15, 30 and 60 seconds, or as long as the
+  provider asks for, up to five minutes. Each wait is announced with its
+  reason and esc ends it. A reply that was cut off starts over; none of its
+  tool calls has run. This does not apply when nothing has answered since the
+  turn began and nothing is listening at the address, when a quota is used up,
+  or inside an approved Orchestrated Goal, whose own attempt rules apply.
+- Tool arguments that are not valid JSON are returned to the model as an error
+  on that call, and the turn goes on.
+- A request refused as too long for the model is made shorter and sent once
+  more. See [Context estimation and compaction](#context-estimation-and-compaction).
 - Failures are classified as `authentication`, `permission`, `rate_limit`,
   `invalid_request`, `not_found`, `timeout`, `unavailable`, `protocol`,
   `cancelled`, or `unknown`, with request IDs when supplied.
@@ -2603,24 +2631,34 @@ autonomy mode, the way `read_file` and `list_files` do:
     `grep`, `rg`, `find`, `fd`, `sort`, `uniq`, `cut`, `jq`, `sed -n`, `awk`;
   - Git: `status`, `log`, `diff`, `show`, `blame`, `branch` and `tag` as
     listings, `remote -v`, `stash list`, `rev-parse`, `ls-files`;
-  - the machine: `pwd`, `date`, `whoami`, `uname`, `hostname`, `which`, `df`;
+  - the machine: `pwd`, `date`, `whoami`, `uname`, `hostname`, `which`, `df`,
+    `ps`, `top -l 1`, `lsof`, `sysctl`, `system_profiler`, `diskutil list`,
+    `ifconfig`, `pmset -g`;
   - tools: `go version|env|list|doc`, `npm ls`, `pip list|show|freeze`,
     `brew list|info`, `docker ps|images`, `systemctl status`,
     `launchctl list`, `crontab -l`, and `--version` for common programs.
-- **Pipelines and lists count** when every part is on the list:
-  `git log --oneline | head -20`, `cd internal && ls`.
+- **Whole scripts count** when every part is on the list: pipelines, `&&` and
+  `;`, `for`, `while`, `if`, `cd`, your own variables, and `$(…)`.
+  - `cd internal && ls`
+  - `for f in *.csv; do echo "$f: $(wc -l < "$f")"; done`
+  - `find . -name '*.go' | xargs wc -l`
 - **What takes a command off the list.**
-  - A flag that writes or runs something: `find -exec`, `find -delete`,
-    `sort -o`, `sed -i`, `rg --pre`, `git -c`, `git diff --output`.
-  - A path that is or could be outside the workspace: an absolute path, `~`,
-    a `..` component, or a variable such as `$HOME`.
-  - A leading assignment (`PAGER=x git log`) or a program named by path
-    (`./ls`).
+  - A flag that writes or runs something: `find -delete`, `sort -o`,
+    `sed -i`, `rg --pre`, `git -c`, `git diff --output`. So does a wildcard
+    that could turn into one: `sort *` asks and `sort ./*` does not.
+  - A path that is or could be outside the workspace: `/etc/hosts`, `~`, a
+    `..` that leaves it, or an environment variable. An absolute path back
+    into the workspace is fine. Work may read outside; see
+    [work mode](WORK_MODE.md).
+  - Setting a variable that decides what runs (`PATH=x`, `PAGER=x git log`),
+    or a program named by path (`./ls`).
   - A redirection to a file. `2>&1` and `>/dev/null` are fine.
   - The network: `git ls-remote`, `kubectl get`, `curl`.
+  - Shell features the check does not follow: a here-document, a function,
+    `case`, backquotes, `eval`.
 - **What is never on it.** Anything that prints the environment (`env`,
-  `printenv`, `echo $SECRET`, `ps`), `docker inspect` and `docker logs`, and
-  Git configuration other than the repository's own.
+  `printenv`, `echo $SECRET`), `docker inspect` and `docker logs`, and Git
+  configuration other than the repository's own.
 - **What still asks first.** A credential store, so `cat .env` prompts as
   before. A `prompt` or `deny` rule. `"commands": "allowlist"`.
 - **Withheld while a rule guards a path.** If any rule asks or denies by
@@ -3152,8 +3190,25 @@ providers, tools, skills, MCP servers, themes, and keybindings.
 
 Markdown is rendered in the active theme. Fenced source code, expanded
 `read_file` output, Git diffs, and approval previews are syntax-highlighted.
-Tool output is initially compact and can be expanded without leaving the
-conversation.
+Code colors use what the terminal has: 24-bit, 256 or 16.
+
+A finished tool call is one row: what it did, how long its output is, and how
+long it took. A call that changed a file shows the change under its row, up to
+14 lines, with a count such as `+12 −3`. A failed call keeps its last lines,
+and short command output stays. `ctrl+o` shows everything, including the whole
+of a long command. When a saved session is reopened, changes are not shown
+again; `/diff` has them.
+
+While a turn runs, the status line says what it is doing and for how long:
+waiting for the model, thinking, preparing a file, running a command,
+answering, or counting down to the next try after a provider failure. With
+`options.reduced_motion` it is updated once a second and nothing spins. The
+window title carries the folder's name, with `●` while a turn runs and `?`
+while it waits for an answer from you; the earlier title comes back on exit.
+
+An approval shows the whole command and the whole change. When they do not fit,
+`up`/`down`, `page up`/`page down` or the wheel scroll them, and the dialog says
+which lines are on screen.
 
 `/activity` opens the bounded in-memory operator timeline retained for the
 current session: turns, completed tool events, permission decisions, file
@@ -3177,8 +3232,8 @@ The layout adapts to narrow terminals: below 44 columns the header shows only
 the active tab, status content is truncated rather than wrapping into the
 composer, and full-screen transcript/activity/diff views use the available
 rows. The 80x24 layout is a supported baseline. Resizing preserves a manually scrolled
-chat position; new streaming output no longer pulls you to the bottom. Press
-`end` to resume live follow.
+chat position, and new output does not pull you to the bottom: a mark in the
+corner says that there is some. Press `end` to resume live follow.
 
 ### Steering a running turn
 
@@ -3210,7 +3265,8 @@ Delegated agents are steered separately with `/agents steer` and `alt+a`.
 
 When a provider emits readable reasoning, the Chat tab shows it in a separate
 **THINKING SUMMARY** block. The live preview shows the latest six wrapped lines;
-finished summaries collapse when the agent moves on to tools or an answer.
+finished summaries collapse to one row when the agent moves on to tools or an
+answer.
 Press `ctrl+o` to expand or collapse summaries and tool output together. The
 control follows your configured `toggle_tool_output` binding.
 
@@ -3261,7 +3317,7 @@ reasoning is tracked as W2b3 in the [improvement plan](IMPROVEMENT_PLAN.md).
 | `alt+e` | Edit the current draft in `$EDITOR`, then return it to the composer. |
 | `/` | Open/filter the slash-command palette. |
 | `@` | Fuzzy-pick a workspace file or folder and insert its safely quoted path. |
-| `up` / `down` | Move in palettes/pickers; at the first or last composer line, navigate this session's prompt history. Multiline input retains normal cursor movement. |
+| `up` / `down` | Move in palettes/pickers; at the first or last composer line, navigate the prompts of this session and, before them, those of earlier sessions in this folder. Multiline input retains normal cursor movement. |
 | `tab` | Complete the selected command/palette value. |
 | `ctrl+t` | Cycle Chat, Session, and Help. |
 | `alt+s` | Open the saved-session picker without replacing the current draft. |
@@ -3271,19 +3327,21 @@ reasoning is tracked as W2b3 in the [improvement plan](IMPROVEMENT_PLAN.md).
 | `ctrl+d` | Open the interactive session diff viewer. |
 | `alt+r` | Show or hide the context rail. It appears on its own at 146 columns and is unavailable below 116. |
 | Mouse wheel / click | Scroll the transcript; click a tab to select it; click a status-bar badge to change that setting. See [Session controls](#session-controls). Set `options.mouse` to `false` to hand mouse handling back to the terminal. |
-| `alt+m` | Release the mouse so the terminal can drag-select and copy, and press again to take it back. The status bar shows `SELECT` while the mouse is released and `MOUSE` when it is captured against your configured default. |
+| drag | Select text and copy it on release. Double-click selects a word, triple-click a line; dragging past the top or bottom scrolls. |
+| right-click, middle-click | Paste the clipboard into the prompt. It is never sent by itself. |
+| `alt+m` | Give the mouse to the terminal, and press again to take it back. The status bar shows `SELECT` while it is released and `MOUSE` when it is captured against your configured setting. Shift-drag (option-drag in macOS Terminal and iTerm2) uses the terminal's own selection without this. |
 | `shift`-drag / `option`-drag | Select text without releasing the mouse at all. Most terminals bypass mouse reporting while `shift` is held; macOS Terminal.app and iTerm2 use `option`. |
 | `f` in Activity | Cycle the activity categories present in this session. |
 | `/`, then `n` / `N` in Activity | Search activity and move between matches. |
 | `y` in Activity | Copy the selected failure ID, or the activity text when no ID is present. |
 | `r` in Session | Refresh the asynchronous Git workspace summary. |
 | `page up` / `page down` | Scroll the transcript. |
-| `home` / `end` | Jump to the top or bottom; `end` resumes live follow. |
+| `home` / `end` | Jump to the top or bottom; `end` resumes live follow. While there is a draft they move within its line; `ctrl+home` and `ctrl+end` always scroll. |
 | `esc` | Dismiss a palette/picker or cancel the active turn. |
 | `ctrl+c` | Cancel the active turn; press again to quit. |
 
 Typing `/` filters commands by prefix and substring. Known first arguments for
-`/theme`, `/autonomy`, `/mode`, `/plan`, `/orchestrate`, `/model`, and `/agent` are
+`/theme`, `/autonomy`, `/mode`, `/effort`, `/plan`, `/orchestrate`, `/model`, and `/agent` are
 completed fuzzily. These menus remain beside the composer; approvals and
 questions open as centered, theme-aware transient dialogs.
 
@@ -3333,12 +3391,13 @@ it, turn the wheel to move, and click anywhere outside to close it.
 
 | Command | Purpose |
 | --- | --- |
-| `/help` | Show slash commands and keybindings. |
+| `/help` | Open the Help tab: slash commands and keybindings. |
 | `/status` | Show workspace, provider/model, capabilities, health, context, plan, autonomy, and configuration/trust state. |
-| `/model [provider[/model]]` | Pick or switch the provider/model. A bare provider selects its configured model. |
+| `/model [provider[/model]]` | Pick or switch the model for this session. A bare provider selects its configured model. |
+| `/model save` | Start new sessions with the model in use. |
 | `/agent [name]` | Pick or switch a primary profile. `default` restores the ordinary primary; context and cumulative accounting are preserved. |
-| `/mode [developer\|work]` | Show or switch the task profile. The choice is persisted with the session and changes neither provider nor permissions. |
-| `/completion [trust\|nudge\|strict\|auto]` | Show or set who decides that a turn is finished, for this session. See [Who decides a turn is finished](COMPLETION.md#who-decides-a-turn-is-finished). |
+| `/mode [developer\|work]` | Pick or switch the task profile. The choice is persisted with the session and changes neither provider nor permissions. |
+| `/completion [trust\|nudge\|strict\|auto]` | Pick or set who decides that a turn is finished, for this session. See [Who decides a turn is finished](COMPLETION.md#who-decides-a-turn-is-finished). |
 | `/controls` | Open the [session controls](#session-controls) menu: model, task mode, autonomy, reasoning effort, plan mode, completion, and mouse. |
 | `/providers [name\|save-ceiling]` (alias `/setup`) | Run provider setup inside the session. Add a provider, or open a configured one's menu to re-verify, make it the default, switch or add a model, edit its connection, temperature, or headers, rename it, or remove it. Changes are saved to your user configuration and applied to this session from the next turn, without a restart. `save-ceiling` saves an output ceiling a provider stated when it rejected `max_tokens`. Unavailable while a turn is running. |
 | `/effort [level\|default\|reset]` | Show the reasoning effort the next request carries, which setting decided it, and the levels the model accepts; or change it for the rest of this session. `default` sends no effort, `reset` returns to configuration. A level the model is known not to accept is refused. Never written to configuration. See [Reasoning effort](#reasoning-effort). |
@@ -3348,8 +3407,9 @@ it, turn the wheel to move, and click anywhere outside to close it.
 | `/plan [on\|off]` | Toggle the read-only plan tool surface. |
 | `/orchestrate [goal\|approve\|status [node]\|pause\|resume\|retry node\|extend\|integrate node\|verify\|waive reason\|reconcile\|discard node [confirm]\|done\|cancel]` | Propose, approve, inspect, cooperatively pause/resume, safely retry an eligible blocked node, grant an exhausted graph another bounded envelope, publish a verified candidate into your workspace, verify the combined result or waive it, observe what is left in each retained worktree, discard one you no longer want, release a graph that has finished (`done`, also spelled `release`), or cancel Orchestrated Goal. |
 | `/tasks` | Show the structured plan. |
-| `/autonomy [mode]` | Show or set `ask`, `workspace`, or `autopilot`. |
+| `/autonomy [mode]` | Pick or set `ask`, `workspace`, or `autopilot`. |
 | `/theme [name]` | Pick or switch themes for this process. |
+| `/theme save` | Start new sessions with the theme in use. |
 | `/skills` | Pick a skill and prefill a prompt that asks the agent to use it. |
 | `/skills list` | List active and disabled skills. |
 | `/agents` | Search and inspect current or persisted delegated tasks. |
@@ -3367,6 +3427,7 @@ it, turn the wheel to move, and click anywhere outside to close it.
 | `/review [ref] [instructions...]` | Review uncommitted changes or changes relative to a ref, with an optional focus. |
 | `/verify [focus]` | Detect and run project verification commands, recording plan results. |
 | `/diff` | Open the interactive session diff viewer. |
+| `/copy` | Copy the last answer, as Markdown, to the clipboard. |
 | `/transcript` | Open the complete raw transcript for search, navigation, and copy. |
 | `/activity` | Search and category-filter the bounded event-derived session timeline; `y` copies a selected failure ID when present. |
 | `/undo` | Revert the most recent tracked agent file change when the file has not diverged externally. |
@@ -4300,6 +4361,14 @@ of inventing an answer.
 
 ### Transcript search and copy
 
+Drag over any text in the chat to copy it. What reaches the clipboard is the
+text as it was written: the frame around a panel, the bar beside tool output
+and the line breaks the window added are left out. On your own machine the
+system clipboard is used. Over SSH the terminal is asked to copy instead (OSC
+52, up to 100 KiB), which some terminals ignore or need switched on; there,
+paste with your terminal's own key, because Collomia cannot read the clipboard
+of the machine in front of you.
+
 Press `ctrl+y` (or run `/transcript`) to open a full-screen,
 selection-friendly view of every user message, assistant response, tool
 call/result, error, and informational panel in the current TUI transcript. It
@@ -4530,10 +4599,12 @@ cyberpunk-2077-violet    catppuccin-mocha        gruvbox-dark
 rose-pine-moon           kanagawa-wave           matrix
 monokai                  dracula                 nord
 tokyo-night              fredhutch-dark          fredhutch-light
-plain
+collomia-light           plain
 ```
 
-Persist one:
+With no theme configured, Collomia starts with `collomia`, or with
+`collomia-light` when the terminal reports a light background. `/theme save`
+keeps the one in use, which writes this:
 
 ```json
 {
@@ -4877,13 +4948,29 @@ question broker can make the model-visible subset smaller.
 
 ### Built-in tools
 
+Every tool's description is sent with every request, so a tool that has nothing
+to act on yet is left out until it does: the process tools until a process has
+been started, the session-history and note tools until the conversation is long
+or has been summarized, and the Git tools outside a repository. Under `trust`
+and `nudge`, `inspect_environment` and the Git tools that only read are offered
+in planning mode, where commands are not; elsewhere the model uses commands for
+the same thing. A tool that is left out still runs if the model calls it.
+
+Reads, searches and web fetches that the model asks for together run at the
+same time, up to six, when none of them needs approval and no `tool_start` hook
+is configured. Their results are still given in order, and nothing that writes
+or runs a command is started early.
+
+A result over `max_tool_output_bytes` shows its beginning and its end, with a
+note between them that says how to read the rest.
+
 | Tool | Purpose and important bounds |
 | --- | --- |
 | `read_file` | Text with line numbers; defaults to 400 lines, maximum 5,000; the 1 MiB content cap applies per page, with additional EOF/next-offset metadata. Offsets can reach beyond the first MiB. A returned line must fit within the page; oversized lines have explicit skip guidance. |
-| `list_files` | Directory tree including hidden source files; skips VCS metadata, dependency trees, build output, caches, virtual environments, and session data; depth 1-8; maximum 5,000 entries. |
-| `search_files` | Go-regular-expression search with path/glob and result limits. |
+| `list_files` | Directory tree including hidden source files; skips VCS metadata, dependency trees, build output, caches, virtual environments, and session data; depth 1-8; maximum 5,000 entries, with a note when there are more. |
+| `search_files` | Go-regular-expression search with a path and a `file_glob` such as `*.go`, `src/**/*.ts` or `*.{ts,tsx}`; default 200 matches, maximum 1,000. The result says when it stopped early, and when it left out large files (over 64 MB), generated folders, credential files or links that lead out of the workspace. |
 | `write_file` | Create/replace text with rooted, same-directory atomic publication, diff preview, change tracking, hunk review, and undo support. |
-| `edit_file` | Replace one exact unique fragment with rooted atomic publication; refuses missing or ambiguous matches. |
+| `edit_file` | Replace one exact unique fragment with rooted atomic publication; refuses missing or ambiguous matches and says where the nearest one is. Windows line endings are matched and kept. |
 | `apply_patch` | Validate related create/update/delete operations before applying them through rooted atomic replacement and safe deletion, with rollback on a later publish failure. |
 | `validate_artifact` | Validate a non-empty completed file after its final write, record its SHA-256 digest, and parse bounded text/Markdown/JSON/CSV/XLSX/DOCX/PPTX/PDF structure. HTML and common source extensions use UTF-8 text checks, not parsing or execution. Exact required text is supported where content is inspectable. The receipt does not prove factual or visual quality. |
 | `run_command` | Shell command in workspace; default timeout 120 seconds, maximum 1,800; bounded/live output; optional PTY on Unix or pseudoconsole on Windows 10 1809 and later. |
@@ -4898,7 +4985,7 @@ question broker can make the model-visible subset smaller.
 | `run_in_user_terminal` | Hand one command to you to run in your own terminal, outside the sandbox; always asks. Interactive sessions on macOS and Linux only. See [Steps that need your password](#steps-that-need-your-password). |
 | `start_process` | Start a session-lifetime background command under command safety/sandbox policy. |
 | `list_processes` | List background process IDs, command, status, and uptime. |
-| `process_output` | Read the retained last 64 KiB, optionally the last N lines. |
+| `process_output` | Read how the process started and its most recent output, 64 KiB in all, optionally the last N lines. |
 | `read_tool_result` | Page a bounded range from an oversized result retained by the active durable session; never reruns the source tool. |
 | `stop_process` | Stop one background process and its process group. |
 | `send_input` | Send a line to the standard input of a background process started with `stdin: true`, to answer a question it asked. |
@@ -4941,7 +5028,7 @@ Before accepting an answer or executing its proposed tool calls, Collomia checks
 the provider's machine-reported terminal state. Output/context-limit truncation
 receives at most two automatic continuation requests per turn, asking for a
 smaller next step. Each request consumes ordinary iteration/token/cost budgets;
-the allowance does not reset after usable responses. Partial text and reported
+five usable responses in a row restore the allowance. Partial text and reported
 usage are retained; rejected tool calls are neither executed nor saved as pending
 calls. Prior tool effects remain in the workspace. No model setting is raised.
 Persistent truncation displays **Paused at model response limit**, with a
@@ -6197,7 +6284,7 @@ primary even when `default_agent` is configured:
     "openrouter": {
       "type": "openai",
       "base_url": "https://openrouter.ai/api/v1",
-      "api_key_env": "OR_API_KEY",
+      "api_key_env": "OPENROUTER_API_KEY",
       "model": "vendor/default-model",
       "max_tokens": 32000,
       "context_window": 200000,
@@ -6796,8 +6883,14 @@ message history, compaction cannot remove it. In Standard and planning modes,
 Orchestrated Goal graph, `/tasks` instead shows the runtime graph and its live
 node states so a completed proposal cannot be mistaken for execution truth.
 
-When estimated active context exceeds 80% of a known window and enough messages
-exist, Collomia asks the active provider to summarize older history. An
+Room is made in two steps. At 60% of a known window, tool results older than
+the last four rounds of calls are cut to their beginning and end, if that frees
+at least a tenth of the window. This costs no request, and a result that was
+kept as an artifact says how to read it again. When estimated active context
+exceeds 80% of the window, or sooner if a large `max_tokens` would no longer
+fit beside it, Collomia asks the active provider to summarize older history. If
+a provider refuses a request as too long, both steps are taken at once and the
+request is sent once more. An
 approved Orchestrated Goal additionally compacts at its proposal/execution
 boundary and when one current prompt reaches one-eighth of its remaining
 cumulative token allowance. It keeps

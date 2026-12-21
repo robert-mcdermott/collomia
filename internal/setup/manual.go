@@ -153,10 +153,25 @@ func ManualEnvVar(spec Manual) string {
 		return "AZURE_OPENAI_API_KEY"
 	case "openai-compatible":
 		// The custom path has no conventional variable, because the endpoint
-		// behind it is unknown. Its key is stored or named explicitly instead.
+		// behind it is unknown. Its own name supplies one; see DefaultEnvVar.
 		return ""
 	}
-	return strings.ToUpper(strings.ReplaceAll(spec.Key, "-", "_")) + "_API_KEY"
+	return DefaultEnvVar(spec.Key)
+}
+
+// DefaultEnvVar is the variable a key goes in when the provider has none of
+// its own: MY_GATEWAY_API_KEY for a provider named my-gateway.
+func DefaultEnvVar(provider string) string {
+	name := strings.Map(func(r rune) rune {
+		if r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' {
+			return r
+		}
+		return '_'
+	}, strings.ToUpper(strings.TrimSpace(provider)))
+	if name == "" || name[0] >= '0' && name[0] <= '9' {
+		name = "_" + name
+	}
+	return name + "_API_KEY"
 }
 
 // NeedsCredential reports whether a completed form still requires a key.

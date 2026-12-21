@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -41,15 +42,7 @@ func (m *Model) slash(line string) (bool, tea.Cmd) {
 		}
 		return false, m.startTurn(app.VerifyPrompt(strings.Join(args, " ")))
 	case "/help":
-		var lines []string
-		for _, cmd := range slashCommands {
-			label := cmd.name
-			if cmd.args != "" {
-				label += " " + cmd.args
-			}
-			lines = append(lines, fmt.Sprintf("%-26s %s", label, cmd.desc))
-		}
-		m.addPanel("Slash commands", strings.Join(lines, "\n")+"\n\nPress ctrl+t for the Session and Help tabs.")
+		m.switchTab(tabHelp)
 	case "/status":
 		m.addPanel("Status", m.runtime.Summary())
 	case "/models":
@@ -63,25 +56,7 @@ func (m *Model) slash(line string) (bool, tea.Cmd) {
 			m.openModelPicker()
 			break
 		}
-		selection := strings.Join(args, " ")
-		providerName, currentModel := m.runtime.Agent.Selection()
-		model := selection
-		if candidate, rest, ok := strings.Cut(selection, "/"); ok {
-			if _, exists := m.runtime.Config.Providers[candidate]; exists {
-				providerName = candidate
-				model = rest
-			}
-		}
-		if _, exists := m.runtime.Config.Providers[selection]; exists {
-			providerName = selection
-			model = ""
-		}
-		if err := m.runtime.Select(providerName, model); err != nil {
-			m.addError(err)
-			break
-		}
-		providerName, currentModel = m.runtime.Agent.Selection()
-		m.addSystem(fmt.Sprintf("Switched to %s/%s", providerName, currentModel))
+		return false, m.modelCommand(args)
 	case "/agent":
 		if len(args) == 0 {
 			m.openPrimaryAgentPicker()
@@ -124,8 +99,7 @@ func (m *Model) slash(line string) (bool, tea.Cmd) {
 		m.addSystem(effortChangeMessage(status))
 	case "/mode":
 		if len(args) == 0 {
-			m.addPanel("Task mode", fmt.Sprintf("Current: %s\n\nDeveloper — software and repository work; prefers code-aware tools and runs the project's build or tests after changes.\n\nWork — general-purpose tasks in any folder: analysis, research, documents, system administration. Git is optional.\n\n/completion shows who decides a turn is finished in each mode.", m.runtime.TaskMode))
-			break
+			return false, m.openControl(controlMode)
 		}
 		if len(args) != 1 {
 			m.addError(fmt.Errorf("usage: /mode <developer|work>"))
@@ -150,9 +124,7 @@ func (m *Model) slash(line string) (bool, tea.Cmd) {
 		return false, m.openControl(controlMenu)
 	case "/completion":
 		if len(args) == 0 {
-			setting, effective := m.runtime.Completion()
-			m.addPanel("Completion", fmt.Sprintf("Setting: %s · next turn uses: %s\n\ntrust — the turn ends when the model stops calling tools. A one-line summary under the answer says what changed and whether anything checked it.\n\nnudge — the same, with one reminder per turn when source files changed and nothing ran afterwards.\n\nstrict — the answer is held until plan steps, file receipts, and failed tool calls are all accounted for.\n\nauto — nudge in Developer mode, trust in Work mode.\n\nAn Orchestrated Goal always runs strict. /completion <value> changes this session; options.completion sets the default.", setting, effective))
-			break
+			return false, m.openControl(controlCompletion)
 		}
 		if len(args) != 1 {
 			m.addError(fmt.Errorf("usage: /completion <trust|nudge|strict|auto>"))
@@ -365,14 +337,17 @@ func (m *Model) slash(line string) (bool, tea.Cmd) {
 			break
 		}
 		if len(args) == 1 && strings.EqualFold(args[0], "verify") {
-			status, err := m.runtime.VerifyOrchestratedIntegration(context.Background(), nil)
-			if err != nil {
-				m.addError(err)
-				break
-			}
-			m.reloadActivities()
-			m.addPanel("Orchestrated Goal combined verification · experimental", status)
-			break
+			runtime := m.runtime
+			return false, m.startJob("Verifying", func(ctx context.Context) func(*Model) {
+				status, err := runtime.VerifyOrchestratedIntegration(ctx, nil)
+				if err != nil {
+					return showError(err)
+				}
+				return func(m *Model) {
+					m.reloadActivities()
+					m.addPanel("Orchestrated Goal combined verification · experimental", status)
+				}
+			})
 		}
 		if len(args) >= 2 && strings.EqualFold(args[0], "waive") {
 			status, err := m.runtime.WaiveOrchestratedVerification(context.Background(), strings.Join(args[1:], " "))
@@ -390,14 +365,17 @@ func (m *Model) slash(line string) (bool, tea.Cmd) {
 				m.addError(fmt.Errorf("usage: /orchestrate integrate <node-id>"))
 				break
 			}
-			status, err := m.runtime.IntegrateOrchestratedCandidate(context.Background(), nodeID)
-			if err != nil {
-				m.addError(err)
-				break
-			}
-			m.reloadActivities()
-			m.addPanel("Orchestrated Goal candidate integrated · combined result unverified · experimental", status)
-			break
+			runtime := m.runtime
+			return false, m.startJob("Integrating", func(ctx context.Context) func(*Model) {
+				status, err := runtime.IntegrateOrchestratedCandidate(ctx, nodeID)
+				if err != nil {
+					return showError(err)
+				}
+				return func(m *Model) {
+					m.reloadActivities()
+					m.addPanel("Orchestrated Goal candidate integrated · combined result unverified · experimental", status)
+				}
+			})
 		}
 		if len(args) == 1 && strings.EqualFold(args[0], "reconcile") {
 			status, err := m.runtime.ReconcileOrchestratedWorktrees(context.Background())
@@ -476,8 +454,7 @@ func (m *Model) slash(line string) (bool, tea.Cmd) {
 		return false, m.startTurn(prompt)
 	case "/autonomy":
 		if len(args) == 0 {
-			m.addSystem("Autonomy mode: " + m.runtime.Permissions.Mode() + " (ask, workspace, autopilot)")
-			break
+			return false, m.openControl(controlAutonomy)
 		}
 		if err := m.runtime.Permissions.SetMode(strings.ToLower(args[0])); err != nil {
 			m.addError(err)
@@ -555,7 +532,7 @@ func (m *Model) slash(line string) (bool, tea.Cmd) {
 				if err != nil {
 					m.addError(err)
 				} else {
-					return true, cmd
+					return false, cmd
 				}
 			case "compare":
 				if len(args) < 3 {
@@ -608,8 +585,7 @@ func (m *Model) slash(line string) (bool, tea.Cmd) {
 		}
 	case "/mcp":
 		if len(args) > 0 {
-			m.mcpCommand(args)
-			break
+			return false, m.mcpCommand(args)
 		}
 		m.openMCPPicker()
 	case "/tools":
@@ -619,13 +595,16 @@ func (m *Model) slash(line string) (bool, tea.Cmd) {
 			m.openThemePicker()
 			break
 		}
+		if args[0] == "save" {
+			return false, m.saveTheme()
+		}
 		t, ok := themeByName(args[0])
 		if !ok {
 			m.addError(fmt.Errorf("unknown theme %q; use /theme to list themes", args[0]))
 			break
 		}
 		m.applyTheme(t)
-		m.addSystem("Theme switched to " + t.Name + ".")
+		m.addSystem("Theme switched to " + t.Name + ". /theme save keeps it for new sessions.")
 	case "/diff":
 		m.openDiffView()
 	case "/transcript":
@@ -772,13 +751,17 @@ func (m *Model) slash(line string) (bool, tea.Cmd) {
 		m.rebuildTranscript()
 		m.addSystem("Started a fresh session (" + m.runtime.Session.Meta.ID + "). The previous conversation is saved — /sessions to return to it.")
 	case "/compact":
-		count, err := m.runtime.Agent.CompactWithEmit(context.Background(), strings.Join(args, " "), m.runtime.LogEvent)
-		if err != nil {
-			m.addError(err)
-			break
-		}
-		estimate, window := m.runtime.Agent.ContextEstimate()
-		m.addSystem(fmt.Sprintf("Compacted %d messages into a summary. Estimated context is now ~%d tokens (window %d). The full transcript remains in the session log.", count, estimate, window))
+		runtime, focus := m.runtime, strings.Join(args, " ")
+		return false, m.startJob("Compacting", func(ctx context.Context) func(*Model) {
+			count, err := runtime.Agent.CompactWithEmit(ctx, focus, runtime.LogEvent)
+			if err != nil {
+				return showError(err)
+			}
+			return func(m *Model) {
+				estimate, window := runtime.Agent.ContextEstimate()
+				m.addSystem(fmt.Sprintf("Compacted %d messages into a summary. Estimated context is now ~%d tokens (window %d). The full transcript remains in the session log.", count, estimate, window))
+			}
+		})
 	case "/limits":
 		if len(args) != 0 && len(args) != 1 && len(args) != 2 {
 			m.addError(fmt.Errorf("usage: /limits [total [no-progress]]"))
@@ -812,10 +795,36 @@ func (m *Model) slash(line string) (bool, tea.Cmd) {
 		m.runtime.Agent.Clear()
 		m.blocks = nil
 		m.addSystem("Conversation context cleared.")
+	case "/copy":
+		return false, m.copyLastAnswer()
+	case "/security":
+		m.addPanel("Security", m.securityContent(min(panelMaxWidth, m.bodyWidth())-10))
 	default:
-		m.addError(fmt.Errorf("unknown command %s; use /help", command))
+		// The line goes back where it came from. It may be a long prompt with
+		// one wrong character at the front.
+		m.setComposerValue(line)
+		m.addError(fmt.Errorf("unknown command %s; your text is back in the prompt. /help lists the commands", command))
 	}
 	return false, nil
+}
+
+// isCommandLine tells a slash command from a prompt that starts with a path:
+// "/var/log/app.log is growing, why?".
+func isCommandLine(value string) bool {
+	if !strings.HasPrefix(value, "/") {
+		return false
+	}
+	first := strings.Fields(value)[0]
+	for _, command := range slashCommands {
+		if strings.EqualFold(command.name, first) {
+			return true
+		}
+	}
+	if strings.Contains(first[1:], "/") {
+		return false
+	}
+	_, err := os.Stat(first)
+	return err != nil
 }
 
 // busySlashAllowed defines the deliberately small local-control lane that is
@@ -832,7 +841,7 @@ func busySlashAllowed(line string) bool {
 		return len(fields) == 1 || (len(fields) == 2 && fields[1] == "task")
 	case "/limits":
 		return len(fields) <= 3
-	case "/recovery", "/help", "/status", "/tasks", "/tools", "/attachments", "/transcript", "/activity", "/diff":
+	case "/recovery", "/help", "/status", "/security", "/copy", "/tasks", "/tools", "/attachments", "/transcript", "/activity", "/diff":
 		return len(fields) == 1
 	case "/orchestrate":
 		return len(fields) == 1 || (len(fields) == 2 && (strings.EqualFold(fields[1], "status") || strings.EqualFold(fields[1], "pause") || strings.EqualFold(fields[1], "cancel"))) || (len(fields) == 3 && strings.EqualFold(fields[1], "status"))
