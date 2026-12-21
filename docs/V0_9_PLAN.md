@@ -109,29 +109,35 @@ here and prove nothing about Collomia.
 
 ## 5. A loop that keeps going
 
-- [ ] Read-only tool calls in one response run at the same time (autonomy
+- [x] Read-only tool calls in one response run at the same time (autonomy
   wave D).
-- [ ] A dropped connection or an overloaded provider is retried with a visible
+- [x] A dropped connection or an overloaded provider is retried with a visible
   countdown instead of ending the turn (wave D).
-- [ ] Malformed tool arguments go back to the model as an error instead of
+- [x] Malformed tool arguments go back to the model as an error instead of
   ending the turn.
-- [ ] A context-length error trims or compacts and tries again, once (wave E).
-- [ ] Compaction works after a large batch of tool results. Old, large tool
+- [x] A context-length error trims or compacts and tries again, once (wave E).
+- [x] Compaction works after a large batch of tool results. Old, large tool
   results are trimmed before anything is summarized.
-- [ ] Long output shows its beginning and its end; the failure is usually at
+- [x] Long output shows its beginning and its end; the failure is usually at
   the end.
-- [ ] The same call with the same result three times draws a notice; more ends
-  the turn (wave E). The output-limit counter counts in a row (wave E).
-- [ ] Cancelling stops the rest of a batch of calls.
-- [ ] A crash in the middle of a batch leaves a session that can be resumed.
-- [ ] `search_files` understands `**/*.go` and `*.{ts,tsx}`, and says when it
+- [x] The same call with the same result three times draws a notice (wave E).
+  It does not end the turn: a command that polls looks the same, and the limit
+  on iterations without progress already stops a real loop. The output-limit
+  counter starts again after five good responses (wave E).
+- [x] Cancelling stops the rest of a batch of calls.
+- [x] A crash in the middle of a batch leaves a session that can be resumed.
+- [x] `search_files` understands `**/*.go` and `*.{ts,tsx}`, and says when it
   skipped or cut something. `edit_file` says where the near miss is and
   handles Windows line endings.
-- [ ] Work can write into a folder that does not exist yet once it is approved,
+- [x] Work can write into a folder that does not exist yet once it is approved,
   and sandboxed builds work on a new account with no cache folder.
-- [ ] Background process output shows the most recent output, not the first.
-- [ ] Stopping background processes allows enough time on Windows.
-- [ ] Fewer tool definitions on every request (wave D).
+- [x] Background process output shows the most recent output, not the first.
+- [x] Stopping background processes allows enough time on Windows.
+- [x] Fewer tool definitions on every request (wave D). Work: 25 tools and
+  19.5 KB before, 16 and 13.1 KB after. Developer: 37 and 26.8 KB before, 22
+  and 17.3 KB after.
+- [x] Found on the way: a sandboxed command on macOS could swap its folder for
+  a link and so choose what the next command may write. Closed.
 
 ## 6. Appearance
 

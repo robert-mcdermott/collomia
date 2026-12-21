@@ -21,6 +21,14 @@ import (
 // procOutputCap bounds how much output each background process retains.
 const procOutputCap = 64 * 1024
 
+// stopWait and stopAllWait bound how long stopping processes may take. Ending
+// a process tree takes a moment on Windows, where each step starts a program
+// of its own, and giving up early leaves servers holding their ports.
+const (
+	stopWait    = 10 * time.Second
+	stopAllWait = 15 * time.Second
+)
+
 // Process is one agent-started background job: a dev server, a watcher, a
 // long test run. It runs in its own process group, its output is retained
 // in a bounded buffer, and it never outlives the session.
@@ -30,7 +38,7 @@ type Process struct {
 	Started time.Time
 
 	mu       sync.Mutex
-	output   *limitedBuffer
+	output   *outputBuffer
 	cancel   context.CancelFunc
 	doneCh   chan struct{}
 	done     bool
@@ -153,7 +161,7 @@ func (m *ProcessManager) StopAll() {
 			cancel()
 		}
 	}
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(stopAllWait)
 	for _, process := range processes {
 		process.mu.Lock()
 		done := process.done
@@ -235,7 +243,7 @@ func (m *ProcessManager) start(runner *RunCommandTool, command string, keepStdin
 	cmd.Dir = runner.Workspace
 	cmd.Env = runner.commandEnv(broker)
 	setProcessGroup(cmd)
-	p := &Process{Command: command, Started: time.Now(), output: &limitedBuffer{limit: procOutputCap}, cancel: cancel, doneCh: make(chan struct{}), sandboxWarning: sandboxWarning, broker: broker}
+	p := &Process{Command: command, Started: time.Now(), output: newRecentBuffer(procOutputCap), cancel: cancel, doneCh: make(chan struct{}), sandboxWarning: sandboxWarning, broker: broker}
 	cmd.Stdout = syncWriter{p}
 	cmd.Stderr = syncWriter{p}
 	if keepStdin {
@@ -367,7 +375,7 @@ func (t ListProcessesTool) Execute(context.Context, json.RawMessage) (string, er
 type ProcessOutputTool struct{ Manager *ProcessManager }
 
 func (t ProcessOutputTool) Definition() provider.ToolDefinition {
-	return provider.ToolDefinition{Name: "process_output", Description: "Read the retained output of a background process (most recent 64 KiB). Optionally limit to the last N lines with tail_lines.", InputSchema: schema(`{"type":"object","properties":{"id":{"type":"integer","minimum":1},"tail_lines":{"type":"integer","minimum":1,"maximum":2000}},"required":["id"],"additionalProperties":false}`)}
+	return provider.ToolDefinition{Name: "process_output", Description: "Read the output of a background process: how it started and the most recent part, 64 KiB in all. Optionally limit to the last N lines with tail_lines.", InputSchema: schema(`{"type":"object","properties":{"id":{"type":"integer","minimum":1},"tail_lines":{"type":"integer","minimum":1,"maximum":2000}},"required":["id"],"additionalProperties":false}`)}
 }
 func (t ProcessOutputTool) Assess(raw json.RawMessage) (Action, error) {
 	return Action{Risk: RiskRead, Summary: "read background process output"}, nil
@@ -438,7 +446,7 @@ func (t StopProcessTool) Execute(_ context.Context, raw json.RawMessage) (string
 	doneCh := p.doneCh
 	p.mu.Unlock()
 	if doneCh != nil {
-		timer := time.NewTimer(3 * time.Second)
+		timer := time.NewTimer(stopWait)
 		select {
 		case <-doneCh:
 			timer.Stop()
@@ -515,7 +523,7 @@ func (t SendInputTool) Execute(ctx context.Context, raw json.RawMessage) (string
 		text += "\n"
 	}
 	p.mu.Lock()
-	stdin, done, before := p.stdin, p.done, p.output.Len()
+	stdin, done, before := p.stdin, p.done, p.output.Written()
 	p.mu.Unlock()
 	if done {
 		return "", fmt.Errorf("process %d has exited (%s); there is nothing to send input to", a.ID, p.status())
@@ -543,11 +551,8 @@ func (t SendInputTool) Execute(ctx context.Context, raw json.RawMessage) (string
 		return "", ctx.Err()
 	}
 	p.mu.Lock()
-	out := p.output.String()
+	out := p.output.since(before)
 	p.mu.Unlock()
-	if before <= len(out) {
-		out = out[before:]
-	}
 	status := p.status()
 	if strings.TrimSpace(out) == "" {
 		return fmt.Sprintf("[%d] %s — input sent; no new output yet (process_output shows more)", a.ID, status), nil

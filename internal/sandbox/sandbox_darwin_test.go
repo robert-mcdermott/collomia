@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -110,5 +111,57 @@ func TestSeatbeltDeniesRemoteNetworkAndKeepsLoopback(t *testing.T) {
 	}
 	if got := strings.TrimSpace(string(out)); got != "loopback=ok bind=ok remote=blocked" {
 		t.Fatalf("Seatbelt network enforcement=%q", got)
+	}
+}
+
+// A folder a command may write is named by its path, and the next command's
+// profile resolves that path again. A command that could put a link where the
+// folder was would choose what the next one may write.
+func TestSeatbeltFolderCannotBeSwappedForALink(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	workspace, other, private := filepath.Join(base, "ws"), filepath.Join(base, "other"), filepath.Join(base, "private")
+	for _, dir := range []string{workspace, other, private} {
+		if err := os.Mkdir(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	missing, inner := filepath.Join(base, "missing"), filepath.Join(other, "parent", "inner")
+	if err := os.MkdirAll(inner, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	profile, err := Profile(Policy{WorkspaceRoot: workspace, ExtraWritableRoots: []string{other, missing, inner}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Every profile allows the temporary folder, which this test is in.
+	if resolved, ok := normalizedRoot(os.TempDir()); ok {
+		profile = strings.ReplaceAll(profile, sbplPathFilter(resolved)+"\n", "\n")
+	}
+	run := func(script string) error {
+		return exec.Command("/usr/bin/sandbox-exec", "-p", profile, "/bin/sh", "-c", script).Run()
+	}
+	if err := run("echo x > " + workspace + "/file"); err != nil {
+		t.Fatalf("the workspace is not writable: %v", err)
+	}
+	if err := run("echo x > " + private + "/file"); err == nil {
+		t.Fatal("the fixture does not confine writes")
+	}
+	_ = run("mv " + workspace + " " + other + "/moved && ln -s " + private + " " + workspace)
+	_ = run("ln -s " + private + " " + missing)
+	_ = run("ln -s " + private + " " + workspace + "/link && mv " + workspace + "/link " + missing)
+	_ = run("mv " + other + "/parent " + other + "/elsewhere")
+	for _, dir := range []string{workspace, inner} {
+		if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
+			t.Errorf("a command put something else at %s: %v %v", dir, info, err)
+		}
+	}
+	if info, err := os.Lstat(missing); err == nil {
+		t.Errorf("a command made a link of a folder it may create: %v", info.Mode())
+	}
+	if err := run("mkdir " + missing + " && echo x > " + missing + "/file && mv " + missing + "/file " + workspace + "/file"); err != nil {
+		t.Errorf("ordinary work in the writable folders failed: %v", err)
 	}
 }

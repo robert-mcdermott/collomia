@@ -1,12 +1,10 @@
 package tools
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -291,7 +289,8 @@ func (t RunCommandTool) run(ctx context.Context, raw json.RawMessage, onOutput f
 	if streamLimit <= 0 {
 		streamLimit = t.MaxOutputBytes
 	}
-	buffer := &limitedBuffer{limit: t.MaxOutputBytes, streamLimit: streamLimit, onChunk: onOutput}
+	buffer := newOutputBuffer(t.MaxOutputBytes)
+	buffer.streamLimit, buffer.onChunk = streamLimit, onOutput
 	if sandboxWarning != "" {
 		_, _ = buffer.Write([]byte("sandbox warning: " + sandboxWarning + "\n"))
 	}
@@ -388,7 +387,7 @@ func (t RunCommandTool) run(ctx context.Context, raw json.RawMessage, onOutput f
 // The command is not started under the tool call's context, because that
 // ends when the call returns. Until the hand-off, cancelling the call still
 // kills it.
-func (t RunCommandTool) runKeeping(ctx context.Context, argv []string, command string, timeout time.Duration, buffer *limitedBuffer, broker *egress.Broker, sandboxWarning string) (*Process, error) {
+func (t RunCommandTool) runKeeping(ctx context.Context, argv []string, command string, timeout time.Duration, buffer *outputBuffer, broker *egress.Broker, sandboxWarning string) (*Process, error) {
 	procCtx, cancel := context.WithCancel(context.Background())
 	cmd := exec.CommandContext(procCtx, argv[0], argv[1:]...)
 	cmd.Dir = t.Workspace
@@ -478,6 +477,9 @@ func uvSandboxCacheHint(command, workspace string) string {
 // execution. Authorization and execution are deliberately separate; this
 // closes any future call path that might execute a command without Assess.
 func (t RunCommandTool) checkCommandSafety(command string) error {
+	if t.Guard.workspaceReplaced() {
+		return fmt.Errorf("the workspace folder %s has been replaced by a link since this session began, so commands would run somewhere else; put the folder back or start again in the right one", t.Workspace)
+	}
 	analysis := shell.AnalyzeInWorkspace(command, t.Workspace)
 	if len(analysis.HardDenyReasons) > 0 {
 		return fmt.Errorf("command denied by built-in catastrophic-command protection: %s", strings.Join(analysis.HardDenyReasons, "; "))
@@ -596,6 +598,12 @@ func sandboxRequired(ctx context.Context) bool {
 // a backend that denies remote traffic while leaving loopback reachable leaves
 // the broker as the only way out.
 func (t RunCommandTool) sandboxPolicy(brokered bool) sandbox.Policy {
+	if t.ToolCaches && t.confinesWrites() {
+		// A sandbox can grant only what exists. On a new account the caches do
+		// not, and the first build would fail for want of a folder that the
+		// tool makes for itself everywhere else.
+		sandbox.CreateToolCaches()
+	}
 	allowNetwork := t.AllowNetwork
 	if brokered {
 		allowNetwork = false
@@ -695,72 +703,4 @@ func shellArgv(command string) []string {
 	// A login shell can rewrite PATH and reload credentials that minimalEnv
 	// deliberately removed. Commands inherit the environment Collo launched in.
 	return []string{"/bin/sh", "-c", command}
-}
-
-type limitedBuffer struct {
-	bytes.Buffer
-	limit       int
-	truncated   bool
-	streamLimit int
-	streamed    int
-	// onChunk, when set, observes every accepted chunk for live streaming.
-	onChunk func(string)
-}
-
-// ReadFrom overrides the embedded bytes.Buffer promotion: io.Copy (which
-// os/exec uses to drain pipes) prefers ReadFrom, and the embedded version
-// would bypass Write — defeating both the output cap and live streaming.
-func (b *limitedBuffer) ReadFrom(r io.Reader) (int64, error) {
-	buf := make([]byte, 32*1024)
-	var total int64
-	for {
-		n, err := r.Read(buf)
-		if n > 0 {
-			total += int64(n)
-			_, _ = b.Write(buf[:n])
-		}
-		if err == io.EOF {
-			return total, nil
-		}
-		if err != nil {
-			return total, err
-		}
-	}
-}
-
-func (b *limitedBuffer) Write(p []byte) (int, error) {
-	original := len(p)
-	if b.onChunk != nil {
-		streamLimit := b.streamLimit
-		if streamLimit <= 0 {
-			streamLimit = b.limit
-		}
-		remaining := streamLimit - b.streamed
-		if remaining > 0 {
-			chunk := p
-			if len(chunk) > remaining {
-				chunk = chunk[:remaining]
-			}
-			b.onChunk(string(chunk))
-			b.streamed += len(chunk)
-		}
-	}
-	remaining := b.limit - b.Len()
-	if remaining > 0 {
-		if len(p) > remaining {
-			p = p[:remaining]
-		}
-		_, _ = b.Buffer.Write(p)
-	}
-	if original > remaining {
-		b.truncated = true
-	}
-	return original, nil
-}
-func (b *limitedBuffer) String() string {
-	s := b.Buffer.String()
-	if b.truncated {
-		s += "\n… output truncated …"
-	}
-	return s
 }

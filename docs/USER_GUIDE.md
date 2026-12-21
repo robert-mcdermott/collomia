@@ -422,8 +422,8 @@ These are the variables setup consults, per provider:
 | AWS Bedrock | `AWS_BEARER_TOKEN_BEDROCK` |
 | Azure OpenAI, Azure AI Foundry (both routes) | `AZURE_OPENAI_API_KEY` |
 
-The custom OpenAI-compatible path has no conventional variable, because the
-endpoint behind it is unknown; its key is stored or named explicitly instead.
+For an endpoint you name yourself, the variable follows the name:
+`MY_GATEWAY_API_KEY` for a provider called `my-gateway`.
 Authentication modes with nothing to store — Azure `entra` and the Bedrock
 SigV4 chain — never prompt for a key at all.
 
@@ -2072,9 +2072,17 @@ All built-in HTTP adapters share these behaviors:
   attempts using bounded exponential backoff, jitter, and `Retry-After`.
 - Authentication, permission, not-found, and ordinary invalid-request 4xx
   failures are not retried.
-- A request is retried only while its body can be replayed and before stream
-  data has been accepted. In-stream failures are never replayed, avoiding
-  duplicated output, tool calls, or billing.
+- If that is not enough, or a reply is cut off partway, the turn waits and
+  sends the request again: after 2, 5, 15, 30 and 60 seconds, or as long as the
+  provider asks for, up to five minutes. Each wait is announced with its
+  reason and esc ends it. A reply that was cut off starts over; none of its
+  tool calls has run. This does not apply when nothing has answered since the
+  turn began and nothing is listening at the address, when a quota is used up,
+  or inside an approved Orchestrated Goal, whose own attempt rules apply.
+- Tool arguments that are not valid JSON are returned to the model as an error
+  on that call, and the turn goes on.
+- A request refused as too long for the model is made shorter and sent once
+  more. See [Context estimation and compaction](#context-estimation-and-compaction).
 - Failures are classified as `authentication`, `permission`, `rate_limit`,
   `invalid_request`, `not_found`, `timeout`, `unavailable`, `protocol`,
   `cancelled`, or `unknown`, with request IDs when supplied.
@@ -4919,13 +4927,29 @@ question broker can make the model-visible subset smaller.
 
 ### Built-in tools
 
+Every tool's description is sent with every request, so a tool that has nothing
+to act on yet is left out until it does: the process tools until a process has
+been started, the session-history and note tools until the conversation is long
+or has been summarized, and the Git tools outside a repository. Under `trust`
+and `nudge`, `inspect_environment` and the Git tools that only read are offered
+in planning mode, where commands are not; elsewhere the model uses commands for
+the same thing. A tool that is left out still runs if the model calls it.
+
+Reads, searches and web fetches that the model asks for together run at the
+same time, up to six, when none of them needs approval and no `tool_start` hook
+is configured. Their results are still given in order, and nothing that writes
+or runs a command is started early.
+
+A result over `max_tool_output_bytes` shows its beginning and its end, with a
+note between them that says how to read the rest.
+
 | Tool | Purpose and important bounds |
 | --- | --- |
 | `read_file` | Text with line numbers; defaults to 400 lines, maximum 5,000; the 1 MiB content cap applies per page, with additional EOF/next-offset metadata. Offsets can reach beyond the first MiB. A returned line must fit within the page; oversized lines have explicit skip guidance. |
-| `list_files` | Directory tree including hidden source files; skips VCS metadata, dependency trees, build output, caches, virtual environments, and session data; depth 1-8; maximum 5,000 entries. |
-| `search_files` | Go-regular-expression search with path/glob and result limits. |
+| `list_files` | Directory tree including hidden source files; skips VCS metadata, dependency trees, build output, caches, virtual environments, and session data; depth 1-8; maximum 5,000 entries, with a note when there are more. |
+| `search_files` | Go-regular-expression search with a path and a `file_glob` such as `*.go`, `src/**/*.ts` or `*.{ts,tsx}`; default 200 matches, maximum 1,000. The result says when it stopped early, and when it left out large files (over 64 MB), generated folders, credential files or links that lead out of the workspace. |
 | `write_file` | Create/replace text with rooted, same-directory atomic publication, diff preview, change tracking, hunk review, and undo support. |
-| `edit_file` | Replace one exact unique fragment with rooted atomic publication; refuses missing or ambiguous matches. |
+| `edit_file` | Replace one exact unique fragment with rooted atomic publication; refuses missing or ambiguous matches and says where the nearest one is. Windows line endings are matched and kept. |
 | `apply_patch` | Validate related create/update/delete operations before applying them through rooted atomic replacement and safe deletion, with rollback on a later publish failure. |
 | `validate_artifact` | Validate a non-empty completed file after its final write, record its SHA-256 digest, and parse bounded text/Markdown/JSON/CSV/XLSX/DOCX/PPTX/PDF structure. HTML and common source extensions use UTF-8 text checks, not parsing or execution. Exact required text is supported where content is inspectable. The receipt does not prove factual or visual quality. |
 | `run_command` | Shell command in workspace; default timeout 120 seconds, maximum 1,800; bounded/live output; optional PTY on Unix or pseudoconsole on Windows 10 1809 and later. |
@@ -4940,7 +4964,7 @@ question broker can make the model-visible subset smaller.
 | `run_in_user_terminal` | Hand one command to you to run in your own terminal, outside the sandbox; always asks. Interactive sessions on macOS and Linux only. See [Steps that need your password](#steps-that-need-your-password). |
 | `start_process` | Start a session-lifetime background command under command safety/sandbox policy. |
 | `list_processes` | List background process IDs, command, status, and uptime. |
-| `process_output` | Read the retained last 64 KiB, optionally the last N lines. |
+| `process_output` | Read how the process started and its most recent output, 64 KiB in all, optionally the last N lines. |
 | `read_tool_result` | Page a bounded range from an oversized result retained by the active durable session; never reruns the source tool. |
 | `stop_process` | Stop one background process and its process group. |
 | `send_input` | Send a line to the standard input of a background process started with `stdin: true`, to answer a question it asked. |
@@ -4983,7 +5007,7 @@ Before accepting an answer or executing its proposed tool calls, Collomia checks
 the provider's machine-reported terminal state. Output/context-limit truncation
 receives at most two automatic continuation requests per turn, asking for a
 smaller next step. Each request consumes ordinary iteration/token/cost budgets;
-the allowance does not reset after usable responses. Partial text and reported
+five usable responses in a row restore the allowance. Partial text and reported
 usage are retained; rejected tool calls are neither executed nor saved as pending
 calls. Prior tool effects remain in the workspace. No model setting is raised.
 Persistent truncation displays **Paused at model response limit**, with a
@@ -6838,8 +6862,14 @@ message history, compaction cannot remove it. In Standard and planning modes,
 Orchestrated Goal graph, `/tasks` instead shows the runtime graph and its live
 node states so a completed proposal cannot be mistaken for execution truth.
 
-When estimated active context exceeds 80% of a known window and enough messages
-exist, Collomia asks the active provider to summarize older history. An
+Room is made in two steps. At 60% of a known window, tool results older than
+the last four rounds of calls are cut to their beginning and end, if that frees
+at least a tenth of the window. This costs no request, and a result that was
+kept as an artifact says how to read it again. When estimated active context
+exceeds 80% of the window, or sooner if a large `max_tokens` would no longer
+fit beside it, Collomia asks the active provider to summarize older history. If
+a provider refuses a request as too long, both steps are taken at once and the
+request is sent once more. An
 approved Orchestrated Goal additionally compacts at its proposal/execution
 boundary and when one current prompt reaches one-eighth of its remaining
 cumulative token allowance. It keeps

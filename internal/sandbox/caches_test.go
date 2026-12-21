@@ -1,6 +1,7 @@
 package sandbox
 
 import (
+	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -82,6 +83,32 @@ func TestToolCacheRootsRefuseAVariableThatIsNotACache(t *testing.T) {
 			if !filepath.IsAbs(root) || root == home || root == string(filepath.Separator) || strings.HasPrefix(home+string(filepath.Separator), root+string(filepath.Separator)) {
 				t.Errorf("with a cache variable set to %q, %q became writable", value, root)
 			}
+		}
+	}
+}
+
+func TestCreateToolCachesMakesWhatIsNeededAndNoMore(t *testing.T) {
+	home := cacheHome(t)
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "go"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	explicit := filepath.Join(t.TempDir(), "go-build")
+	t.Setenv("GOCACHE", explicit)
+	CreateToolCaches()
+	cache := filepath.Join(home, ".cache")
+	if runtime.GOOS == "darwin" {
+		cache = filepath.Join(home, "Library", "Caches")
+	}
+	for _, want := range []string{cache, filepath.Join(home, "go", "pkg", "mod"), explicit} {
+		if info, err := os.Stat(want); err != nil || !info.IsDir() || info.Mode().Perm() != 0o700 {
+			t.Errorf("%s: %v %v", want, info, err)
+		}
+	}
+	for _, unwanted := range []string{".npm", ".cargo"} {
+		if _, err := os.Stat(filepath.Join(home, unwanted)); err == nil {
+			t.Errorf("%s was made although its tool is not installed", unwanted)
 		}
 	}
 }

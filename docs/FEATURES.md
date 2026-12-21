@@ -81,7 +81,7 @@ as experimental or unsupported; the generated
   - Supports Azure OpenAI and Azure AI Foundry, including API-key, bearer-token, and Azure credential-chain authentication.
   - Provides model discovery and a capability registry covering tools, streaming, reasoning, images, structured output, usage reporting, caching, parallel tools, context limits, and endpoint compatibility.
   - Contradictory or unsupported model configurations fail before a provider request is sent.
-  - Provider failures are classified, with bounded retries, backoff, jitter, `Retry-After` handling, configurable timeouts, and circuit-health reporting.
+  - Provider failures are classified, with bounded retries, backoff, jitter, `Retry-After` handling, configurable timeouts, and circuit-health reporting. A turn outlasts a dropped connection or an overloaded provider: it waits, says why and for how long, and sends the request again up to five times.
   - Streaming output normalizes text, reasoning, tool-call arguments, usage, warnings, and errors across providers.
   - Readable thinking is kept with the answer it preceded, so reopened sessions show it; synchronous fallbacks extract it too. On the Anthropic, Azure Foundry-Claude, and Bedrock-Claude routes, signed thinking is replayed verbatim to the endpoint that issued it so the model keeps its reasoning across tool calls, and Claude models that think by default are asked for summarized display. A refused replay falls back to not replaying rather than failing the turn.
   - Prompt caching is requested automatically on Anthropic-compatible routes, where the stable prefix of tool schemas and system prompt is otherwise resent in full on every call of a turn. OpenAI-family endpoints cache implicitly; Bedrock is declared without support rather than sending a cache point that varies by model and region.
@@ -175,7 +175,7 @@ as experimental or unsupported; the generated
   - Session storage is append-only and fails safely if a required durable write cannot be completed.
   - Rewinding creates a new branch of the conversation; it does not silently replay tool actions.
   - Restoring branches the conversation and reverses the file changes recorded after that turn as one operation, refusing the whole operation and naming every affected file if anything changed outside Collomia. Commands, network calls, and other external effects are never reversed.
-  - Automatic and manual context compaction preserve important evidence, including failed verification results.
+  - Automatic and manual context compaction preserve important evidence, including failed verification results. Old tool results are shortened first, and a request that is too long for the model is shortened and sent again.
   - Token and cost accounting is available per turn and per session, with configurable budget limits.
   - Images and other attachments are retained as governed session context.
 

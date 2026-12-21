@@ -10,7 +10,7 @@ import (
 func TestResponsesStreamRejectsTruncatedResponse(t *testing.T) {
 	stream := "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"partial\"}\n\n"
 	_, err := parseResponsesStream(strings.NewReader(stream), "responses-test", nil)
-	if err == nil || !strings.Contains(err.Error(), "without a terminal event") {
+	if !errors.Is(err, ErrStreamInterrupted) || !Transient(err) {
 		t.Fatalf("error=%v", err)
 	}
 }
@@ -77,7 +77,7 @@ func TestResponsesStreamEmitsReasoningWarningToolAndUsage(t *testing.T) {
 func TestBedrockStreamRejectsMissingMessageStop(t *testing.T) {
 	stream := bedrockEventStream(t, bedrockEvent{"contentBlockDelta", `{"contentBlockIndex":0,"delta":{"text":"partial"}}`})
 	_, err := parseBedrockStream(bytes.NewReader(stream), "bedrock-test", "req-1", nil)
-	if err == nil || !strings.Contains(err.Error(), "without messageStop") {
+	if !errors.Is(err, ErrStreamInterrupted) || !Transient(err) {
 		t.Fatalf("error=%v", err)
 	}
 }

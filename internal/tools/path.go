@@ -108,7 +108,59 @@ func (g *PathGuard) WriteRoots() []string {
 	if g == nil || g.writeRoots == nil {
 		return nil
 	}
-	return g.writeRoots.list()
+	roots := g.writeRoots.list()
+	kept := roots[:0]
+	for _, root := range roots {
+		// The folder was allowed, not whatever a link in its place points to.
+		if real, err := filepath.EvalSymlinks(root); err == nil && filepath.Clean(real) == root {
+			kept = append(kept, root)
+		}
+	}
+	return kept
+}
+
+// CreateWriteRoot is AddWriteRoot for a folder the user allowed that may not
+// exist yet, which it creates.
+func (g *PathGuard) CreateWriteRoot(dir string) string {
+	if root := g.AddWriteRoot(dir); root != "" {
+		return root
+	}
+	abs, err := filepath.Abs(dir)
+	if err != nil || resolveMissing(filepath.Clean(abs)) != filepath.Clean(abs) {
+		// What was approved was the real folder, and this leads elsewhere.
+		return ""
+	}
+	if err := os.MkdirAll(abs, 0o755); err != nil {
+		return ""
+	}
+	return g.AddWriteRoot(abs)
+}
+
+// workspaceReplaced reports that the workspace is no longer the folder this
+// session was started in but a link to some other one.
+func (g *PathGuard) workspaceReplaced() bool {
+	if g == nil || g.Workspace == "" {
+		return false
+	}
+	info, err := os.Lstat(g.Workspace)
+	return err == nil && info.Mode()&os.ModeSymlink != 0
+}
+
+// resolveMissing resolves the links in the part of a path that exists, for a
+// file or folder that does not. Without it a link followed by a folder still
+// to be made would look like a path inside the folder that holds the link.
+func resolveMissing(path string) string {
+	missing := filepath.Base(path)
+	for parent := filepath.Dir(path); ; parent = filepath.Dir(parent) {
+		real, err := filepath.EvalSymlinks(parent)
+		if err == nil {
+			return filepath.Join(real, missing)
+		}
+		if !os.IsNotExist(err) || filepath.Dir(parent) == parent {
+			return path
+		}
+		missing = filepath.Join(filepath.Base(parent), missing)
+	}
 }
 
 // ResolveWrite resolves the target of a file write. It is Resolve, except
@@ -150,10 +202,13 @@ func (g *PathGuard) MutationTarget(requested string) (*safefile.Target, bool, er
 		return nil, outside, err
 	}
 	root := g.Workspace
+	open := func() (*safefile.Target, error) { return safefile.Open(root, resolved) }
 	if outside {
-		root = filepath.Dir(resolved)
+		// The folder may not exist yet. Approving a file in it approved
+		// making it, so anchor to the nearest one that does.
+		open = func() (*safefile.Target, error) { return safefile.OpenParent(resolved) }
 	}
-	target, err := safefile.Open(root, resolved)
+	target, err := open()
 	if err != nil {
 		return nil, outside, err
 	}
@@ -263,10 +318,7 @@ func (g *PathGuard) resolveKind(requested string, read, write bool) (resolved st
 	if real, evalErr := filepath.EvalSymlinks(resolved); evalErr == nil {
 		resolved = real
 	} else if os.IsNotExist(evalErr) {
-		parent := filepath.Dir(resolved)
-		if realParent, parentErr := filepath.EvalSymlinks(parent); parentErr == nil {
-			resolved = filepath.Join(realParent, filepath.Base(resolved))
-		}
+		resolved = resolveMissing(resolved)
 	}
 	rel, relErr := filepath.Rel(g.Workspace, resolved)
 	if relErr != nil {

@@ -48,10 +48,51 @@ not.
 - **A failed command shows its last lines** after the agent moves on, and the
   transcript keeps the beginning and the end of long output. It used to keep
   only the first 1,200 bytes.
+- **A turn survives a bad connection.** When the provider is overloaded, limits
+  the rate, or drops the connection partway through a reply, the turn waits and
+  tries again, up to five times over about two minutes, and says so. It used to
+  end.
+- **Long work does not run out of room.** Old tool results are shortened before
+  anything is summarized, a summary can be made after a large batch of results,
+  and a request the provider refuses as too long is shortened and sent again.
+- **Less is sent with every request.** Tools that have nothing to act on yet are
+  not described to the model. A new Work session offers 16 tools where it
+  offered 25, and Developer 22 where it offered 37, about a third less text.
+- **Reads run together.** Files, searches and web pages that the model asks for
+  in one response are fetched at the same time.
+- **Long output shows its end.** A long build or test log reaches the model with
+  its beginning and its end; it used to get only the beginning. Background
+  processes show their latest output; it used to stop at the first 64 KiB.
+- `search_files` understands `**/*.go` and `*.{ts,tsx}`, reads files up to
+  64 MB, and says what it left out. `edit_file` and `apply_patch` say where the
+  nearest match is and handle Windows line endings.
+- The model is told when a call has returned the same result three times.
 - `/security` shows what the session may read, write, run and reach.
+
+### Security
+
+- On macOS, a sandboxed command could move its workspace, or another folder it
+  may write, out of the way and leave a link in its place. The next command
+  could then write wherever the link pointed. The sandbox now refuses that, and
+  on every platform a command does not start if the workspace has become a
+  link.
+- `search_files` no longer reads through a link that leads out of the workspace
+  when reading is confined to it.
 
 ### Fixed
 
+- Tool arguments that were not valid JSON ended the turn. The model now gets
+  the error and corrects them.
+- `search_files` answered "no matches" for a pattern such as `**/*.go`, for
+  files over 1 MiB, and for a folder named `build` that was asked for by name.
+- Cancelling did not stop the rest of a batch of tool calls.
+- A session that ended partway through a batch of tool calls could not be
+  continued.
+- A file could not be written into a folder that did not exist yet outside the
+  workspace, and allowing such a folder for the session had no effect.
+- Sandboxed builds failed on a new account whose cache folders did not exist.
+- Servers that number every parallel tool call the same had their calls joined
+  into one.
 - `/agents verify <id>` quit Collomia.
 - `/compact`, `/orchestrate verify`, `/orchestrate integrate` and the `/mcp`
   actions stopped the whole interface until they finished. The two

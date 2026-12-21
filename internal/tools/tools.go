@@ -235,10 +235,15 @@ func (r *Registry) Get(name string) (Tool, bool) {
 }
 
 func (r *Registry) Definitions(allow func(Tool) bool) []provider.ToolDefinition {
+	// Not under the lock: allow may ask the registry about another tool.
 	r.mu.RLock()
-	defer r.mu.RUnlock()
-	defs := make([]provider.ToolDefinition, 0, len(r.tools))
+	registered := make([]Tool, 0, len(r.tools))
 	for _, tool := range r.tools {
+		registered = append(registered, tool)
+	}
+	r.mu.RUnlock()
+	defs := make([]provider.ToolDefinition, 0, len(registered))
+	for _, tool := range registered {
 		if allow == nil || allow(tool) {
 			defs = append(defs, tool.Definition())
 		}

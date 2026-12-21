@@ -559,6 +559,7 @@ type openAIToolDelta struct {
 }
 
 type toolAccumulator struct {
+	index    int
 	id, name string
 	args     strings.Builder
 }
@@ -566,7 +567,7 @@ type toolAccumulator struct {
 func parseOpenAIStream(r io.Reader, onDelta func(Delta)) (Response, error) {
 	var out Response
 	terminal := false
-	tools := map[int]*toolAccumulator{}
+	var tools toolStream
 	err := sseLines(r, func(_ string, data string) error {
 		if data == "[DONE]" {
 			terminal = true
@@ -638,21 +639,11 @@ func parseOpenAIStream(r io.Reader, onDelta func(Delta)) (Response, error) {
 				terminal = true
 			}
 			for _, td := range choice.Delta.ToolCalls {
-				acc := tools[td.Index]
-				if acc == nil {
-					acc = &toolAccumulator{}
-					tools[td.Index] = acc
-				}
-				if td.ID != "" {
-					acc.id = td.ID
-				}
-				if td.Function.Name != "" {
-					acc.name += td.Function.Name
-				}
+				acc := tools.at(td.Index, td.ID, td.Function.Name)
 				fragment := openAIArgumentFragment(td.Function.Arguments)
 				acc.args.WriteString(fragment)
 				if onDelta != nil {
-					onDelta(Delta{ToolCall: &ToolCallDelta{Index: td.Index, ID: acc.id, Name: acc.name, Arguments: fragment}})
+					onDelta(Delta{ToolCall: &ToolCallDelta{Index: acc.index, ID: acc.id, Name: acc.name, Arguments: fragment}})
 				}
 			}
 		}
@@ -668,27 +659,11 @@ func parseOpenAIStream(r io.Reader, onDelta func(Delta)) (Response, error) {
 	if !out.acceptsToolCalls() {
 		return out, nil
 	}
-	indexes := make([]int, 0, len(tools))
-	for index := range tools {
-		indexes = append(indexes, index)
-	}
-	sort.Ints(indexes)
-	for _, index := range indexes {
-		acc := tools[index]
-		args := strings.TrimSpace(acc.args.String())
-		if args == "" {
-			args = "{}"
-		}
-		if !json.Valid([]byte(args)) {
-			return Response{}, fmt.Errorf("tool %s returned invalid JSON arguments: %s", acc.name, args)
-		}
-		id := acc.id
-		if id == "" {
-			id = "call_" + strconv.Itoa(index)
-		}
-		out.ToolCalls = append(out.ToolCalls, ToolCall{ID: id, Name: acc.name, Arguments: json.RawMessage(args)})
+	for _, acc := range tools.finished() {
+		call := finishedCall(acc.id, acc.name, acc.args.String())
+		out.ToolCalls = append(out.ToolCalls, call)
 		if onDelta != nil {
-			onDelta(Delta{ToolCall: &ToolCallDelta{Index: index, ID: id, Name: acc.name, Done: true}})
+			onDelta(Delta{ToolCall: &ToolCallDelta{Index: acc.index, ID: call.ID, Name: acc.name, Done: true}})
 		}
 	}
 	return out, nil
@@ -729,12 +704,19 @@ func parseOpenAINonStream(r io.Reader, onDelta func(Delta)) (Response, error) {
 		Usage struct {
 			PromptTokens     int `json:"prompt_tokens"`
 			CompletionTokens int `json:"completion_tokens"`
+			PromptDetails    struct {
+				CachedTokens int `json:"cached_tokens"`
+			} `json:"prompt_tokens_details"`
+			CompletionDetails struct {
+				ReasoningTokens int `json:"reasoning_tokens"`
+			} `json:"completion_tokens_details"`
 		} `json:"usage"`
 	}
 	if err := json.NewDecoder(r).Decode(&payload); err != nil {
 		return Response{}, err
 	}
-	out := Response{Usage: Usage{InputTokens: payload.Usage.PromptTokens, OutputTokens: payload.Usage.CompletionTokens}}
+	out := Response{Usage: Usage{InputTokens: payload.Usage.PromptTokens, OutputTokens: payload.Usage.CompletionTokens,
+		CachedTokens: payload.Usage.PromptDetails.CachedTokens, ReasoningTokens: payload.Usage.CompletionDetails.ReasoningTokens}}
 	if len(payload.Choices) == 0 {
 		return out, nil
 	}
@@ -750,16 +732,8 @@ func parseOpenAINonStream(r io.Reader, onDelta func(Delta)) (Response, error) {
 	if out.Content != "" && onDelta != nil {
 		onDelta(Delta{Text: out.Content})
 	}
-	for i, tc := range choice.Message.ToolCalls {
-		id := tc.ID
-		if id == "" {
-			id = "call_" + strconv.Itoa(i)
-		}
-		args := openAIArgumentFragment(tc.Function.Arguments)
-		if args == "" {
-			args = "{}"
-		}
-		out.ToolCalls = append(out.ToolCalls, ToolCall{ID: id, Name: tc.Function.Name, Arguments: json.RawMessage(args)})
+	for _, tc := range choice.Message.ToolCalls {
+		out.ToolCalls = append(out.ToolCalls, finishedCall(tc.ID, tc.Function.Name, openAIArgumentFragment(tc.Function.Arguments)))
 	}
 	return out, nil
 }

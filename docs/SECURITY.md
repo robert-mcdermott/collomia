@@ -1603,11 +1603,15 @@ Windows versions fail clearly because the pseudoconsole API is unavailable.
 
 ## Provider streams
 
-Provider requests can be retried only before a response begins, using a
+An adapter retries a provider request only before a response begins, using a
 replayable request body and the bounded retry policy. Once any text,
-reasoning, or tool-call fragment may have reached the runtime, an in-stream
-exception is returned without replaying the request. This avoids duplicate
-visible output and repeat billing. Streamed tool arguments are never trusted
+reasoning, or tool-call fragment may have reached the runtime, it returns an
+in-stream failure without replaying the request. The agent loop may then send
+the request again, at most five times in a row, for a dropped connection or an
+overloaded provider. It says so each time. Nothing from the failed reply is
+kept, and none of its tool calls has run, so no action can happen twice. The
+provider may bill for the part it had sent. An approved Orchestrated Goal and
+its workers do not do this; the graph's own attempt rules apply. Streamed tool arguments are never trusted
 as executable input: the adapter must receive, assemble, and validate the
 complete JSON document before the normal permission pipeline can see the tool
 call. Truncated Responses and Bedrock streams fail closed instead of accepting

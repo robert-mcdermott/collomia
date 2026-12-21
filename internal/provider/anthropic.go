@@ -787,14 +787,7 @@ func parseAnthropicStreamRecording(r interface{ Read([]byte) (int, error) }, onD
 	sort.Ints(indexes)
 	for _, i := range indexes {
 		acc := tools[i]
-		args := acc.args.String()
-		if args == "" {
-			args = "{}"
-		}
-		if !json.Valid([]byte(args)) {
-			return Response{}, fmt.Errorf("tool %s returned invalid JSON arguments", acc.name)
-		}
-		out.ToolCalls = append(out.ToolCalls, ToolCall{ID: acc.id, Name: acc.name, Arguments: json.RawMessage(args)})
+		out.ToolCalls = append(out.ToolCalls, finishedCall(acc.id, acc.name, acc.args.String()))
 		if onDelta != nil {
 			onDelta(Delta{ToolCall: &ToolCallDelta{Index: i, ID: acc.id, Name: acc.name, Done: true}})
 		}

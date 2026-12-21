@@ -248,14 +248,7 @@ func responseFromPayload(payload responsesPayload, label, operation string, onDe
 			if id == "" {
 				id = item.ID
 			}
-			args := openAIArgumentFragment(item.Arguments)
-			if args == "" {
-				args = "{}"
-			}
-			if !json.Valid([]byte(args)) {
-				return Response{}, fmt.Errorf("tool %s returned invalid JSON arguments", item.Name)
-			}
-			out.ToolCalls = append(out.ToolCalls, ToolCall{ID: id, Name: item.Name, Arguments: json.RawMessage(args)})
+			out.ToolCalls = append(out.ToolCalls, finishedCall(id, item.Name, openAIArgumentFragment(item.Arguments)))
 		}
 	}
 	if out.Content != "" && onDelta != nil {
@@ -396,7 +389,7 @@ func parseResponsesStream(r io.Reader, label string, onDelta func(Delta)) (Respo
 		return Response{}, err
 	}
 	if !terminal {
-		return Response{}, fmt.Errorf("Responses stream ended without a terminal event")
+		return Response{}, fmt.Errorf("%w: the stream had no terminal event", ErrStreamInterrupted)
 	}
 	if !out.acceptsToolCalls() {
 		out.ToolCalls = nil
@@ -414,14 +407,7 @@ func parseResponsesStream(r io.Reader, label string, onDelta func(Delta)) (Respo
 		sort.Ints(indexes)
 		for _, index := range indexes {
 			acc := tools[index]
-			args := strings.TrimSpace(acc.args.String())
-			if args == "" {
-				args = "{}"
-			}
-			if !json.Valid([]byte(args)) {
-				return Response{}, fmt.Errorf("tool %s returned invalid JSON arguments", acc.name)
-			}
-			out.ToolCalls = append(out.ToolCalls, ToolCall{ID: acc.id, Name: acc.name, Arguments: json.RawMessage(args)})
+			out.ToolCalls = append(out.ToolCalls, finishedCall(acc.id, acc.name, acc.args.String()))
 		}
 	}
 	if onDelta != nil {

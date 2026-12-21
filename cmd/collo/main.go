@@ -408,6 +408,11 @@ func (o *runObservation) Observe(e event.Event) {
 	case event.KindTextDelta:
 		o.streamedAnswer.WriteString(e.Text)
 		o.progressed = true
+	case event.KindWarning:
+		if e.Provider != nil && e.Provider.Retryable {
+			// The reply is about to start over, so what came is not the answer.
+			o.streamedAnswer.Reset()
+		}
 	case event.KindReasoningDelta, event.KindToolCallDelta, event.KindToolStart, event.KindToolOutput, event.KindToolResult, event.KindGoalGraphUpdate:
 		o.progressed = true
 	case event.KindPermissionDecision:
@@ -489,6 +494,10 @@ func runNonInteractive(ctx context.Context, opts options) (runErr error) {
 		switch e.Kind {
 		case event.KindTextDelta:
 			fmt.Print(e.Text)
+		case event.KindWarning:
+			if e.Provider != nil && e.Provider.Retryable {
+				fmt.Fprintf(os.Stderr, "\n· %s\n", e.Text)
+			}
 		case event.KindToolStart:
 			if e.Tool != nil {
 				fmt.Fprintf(os.Stderr, "\n◆ %s  %s\n", e.Tool.Name, e.Tool.Summary)

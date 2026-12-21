@@ -85,18 +85,28 @@ type Agent struct {
 	// lastCompactionEstimate is the context size compaction last achieved. It
 	// bounds how often paying for another summary can be worthwhile.
 	lastCompactionEstimate int
-	usageWatermark         int
-	maxIterations          int
-	maxTurnIterations      int
-	maxToolOutput          int
-	tokenBudget            int
-	costBudgetUSD          float64
-	disabled               map[string]bool
-	allowedTools           map[string]bool
-	allowedSkills          map[string]bool
-	profileName            string
-	profileInstructions    string
-	taskMode               taskmode.Mode
+	// compactionRetryAt holds off another automatic compaction after one
+	// failed, until the context has grown to this size.
+	compactionRetryAt int
+	// definitionChars is the size of the tool definitions last sent.
+	definitionChars int
+	// notesOffered is set once the session is long enough for the tools that
+	// keep notes and look back. See toolOffered.
+	notesOffered bool
+	// pause waits between provider retries. Tests replace it.
+	pause               func(context.Context, time.Duration) error
+	usageWatermark      int
+	maxIterations       int
+	maxTurnIterations   int
+	maxToolOutput       int
+	tokenBudget         int
+	costBudgetUSD       float64
+	disabled            map[string]bool
+	allowedTools        map[string]bool
+	allowedSkills       map[string]bool
+	profileName         string
+	profileInstructions string
+	taskMode            taskmode.Mode
 	// scratchDir is a directory outside the workspace for throwaway files,
 	// or empty to use the workspace's .collomia-tmp/.
 	scratchDir      string
@@ -453,7 +463,12 @@ func (a *Agent) RunWithParts(ctx context.Context, prompt string, parts []provide
 	emptyResponseRetries := 0
 	// Per-turn, not consecutive: intermittent successes must not make a model
 	// that repeatedly hits its output limit consume unbounded continuations.
+	// Enough good responses in between do earn it back: a long turn is not
+	// the same as one that is stuck.
 	responseLimitContinuations := 0
+	responsesSinceLimit := 0
+	var recovery turnRecovery
+	repeats := repeatWatch{}
 	pendingFinal := ""
 	pendingFinalReusable := false
 	// Ordinary turns use max_iterations as a consecutive no-progress lease and
@@ -485,14 +500,9 @@ func (a *Agent) RunWithParts(ctx context.Context, prompt string, parts []provide
 		if err := a.checkPersistence(); err != nil {
 			return "", reportError(send, err)
 		}
-		if a.shouldCompact() {
-			a.clearGoalBoundaryCompaction()
-			if _, err := a.compact(ctx, "", send); err != nil {
-				reportError(send, fmt.Errorf("automatic compaction failed: %w", err))
-			}
-			if err := a.checkPersistence(); err != nil {
-				return "", reportError(send, err)
-			}
+		a.makeRoom(ctx, send)
+		if err := a.checkPersistence(); err != nil {
+			return "", reportError(send, err)
 		}
 		select {
 		case <-ctx.Done():
@@ -567,6 +577,7 @@ func (a *Agent) RunWithParts(ctx context.Context, prompt string, parts []provide
 			onAction("calling " + providerName + "/" + model)
 		}
 		defs := a.toolDefinitions(plan)
+		a.noteDefinitions(defs)
 		requestMaxTokens, budgetErr := a.nextRequestMaxTokens()
 		if budgetErr != nil {
 			a.exhaustGoalGraph(budgetErr.Error(), send)
@@ -589,7 +600,7 @@ func (a *Agent) RunWithParts(ctx context.Context, prompt string, parts []provide
 		// whether a cached prefix survived is when the request arrives, not
 		// how long the model then took to answer it.
 		a.cacheGapStatsOrInit().observeRequest()
-		var streamedUsage, streamedToolCall atomic.Bool
+		var streamedUsage, streamedToolCall, streamedText atomic.Bool
 		// Standard final prose is a candidate until completion accepts it.
 		// Reasoning and tool progress still stream; graph rendering is unchanged.
 		holdText := completion.enabled && !a.graphEnabled()
@@ -610,6 +621,7 @@ func (a *Agent) RunWithParts(ctx context.Context, prompt string, parts []provide
 		var reasoning boundedText
 		response, err := client.Chat(ctx, req, func(delta provider.Delta) {
 			if delta.Text != "" && !holdText {
+				streamedText.Store(true)
 				e := event.New(event.KindTextDelta)
 				e.Text = delta.Text
 				send(e)
@@ -662,6 +674,17 @@ func (a *Agent) RunWithParts(ctx context.Context, prompt string, parts []provide
 				cancelErr = reportError(send, cancelErr)
 				return "", cancelErr
 			}
+			// An Orchestrated Goal has its own rules for a failed attempt, and
+			// they stay in charge of its workers too.
+			if !a.graphEnabled() && !a.graphWorker {
+				if a.recoverFromLength(ctx, &recovery, err, send) || a.retryProvider(ctx, &recovery, err, streamedText.Load(), send) {
+					iteration--
+					continue
+				}
+				if ctx.Err() != nil {
+					return "", reportError(send, ctx.Err())
+				}
+			}
 			if a.graphEnabled() {
 				decision, graphErr := a.recordProviderFailure(ctx, err, send)
 				if graphErr != nil {
@@ -682,7 +705,7 @@ func (a *Agent) RunWithParts(ctx context.Context, prompt string, parts []provide
 					return "", reportError(send, blocked)
 				}
 			}
-			err = reportError(send, err)
+			err = reportError(send, recovery.spent(err))
 			return "", err
 		}
 		a.mu.Lock()
@@ -706,10 +729,25 @@ func (a *Agent) RunWithParts(ctx context.Context, prompt string, parts []provide
 		if onUsage != nil {
 			onUsage(usage)
 		}
+		if response.Interrupted() && !a.graphEnabled() && !a.graphWorker {
+			dropped := &provider.Error{Provider: providerName, Operation: "completion", Kind: provider.ErrorProtocol, Err: provider.ErrStreamInterrupted}
+			if a.retryProvider(ctx, &recovery, dropped, streamedText.Load(), send) {
+				iteration--
+				continue
+			}
+			if ctx.Err() != nil {
+				return "", reportError(send, ctx.Err())
+			}
+		} else {
+			recovery.succeeded()
+		}
 		if holdText && len(response.ToolCalls) > 0 {
 			publishText(response.Content)
 		}
 		terminationErr := response.CompletionError(a.providerName)
+		if terminationErr != nil {
+			terminationErr = recovery.spent(terminationErr)
+		}
 		assistant := provider.Message{Role: "assistant", Content: response.Content, ToolCalls: response.ToolCalls,
 			Reasoning: reasoning.String(), ReasoningState: response.ReasoningState}
 		if terminationErr != nil {
@@ -761,10 +799,16 @@ func (a *Agent) RunWithParts(ctx context.Context, prompt string, parts []provide
 		} else {
 			emptyResponseRetries = 0
 		}
+		if terminationErr == nil {
+			if responsesSinceLimit++; responsesSinceLimit >= responsesToEarnContinuation {
+				responseLimitContinuations = 0
+			}
+		}
 		if terminationErr != nil {
 			if errors.Is(terminationErr, provider.ErrResponseTruncated) {
 				if responseLimitContinuations < 2 {
 					responseLimitContinuations++
+					responsesSinceLimit = 0
 					notice := fmt.Sprintf("[Runtime response continuation %d of 2] The provider reached a response limit (stop=%q, input=%d, output=%d). This response's tool calls were discarded and none were executed. Prior completed tools and their results remain valid. Continue from the recorded state with one small next step: keep reasoning brief, issue a small complete tool call when needed, and split large file writes into smaller edits. Do not restart the task, repeat completed actions, or treat partial prose as evidence of completed work. If only an answer remains, give a concise complete answer.", responseLimitContinuations, response.Stop, response.Usage.InputTokens, response.Usage.OutputTokens)
 					a.appendMessage(provider.Message{Role: "user", Content: notice})
 					if err := a.checkPersistence(); err != nil {
@@ -934,15 +978,23 @@ func (a *Agent) RunWithParts(ctx context.Context, prompt string, parts []provide
 				continue
 			}
 		}
-		for _, call := range response.ToolCalls {
+		early := &readAhead{}
+		callCtx := context.WithValue(ctx, readAheadKey{}, early)
+		for index, call := range response.ToolCalls {
+			if ctx.Err() != nil {
+				a.answerUnrun(response.ToolCalls[index:])
+				break
+			}
 			if pendingFinal != "" && !completionMetaTool(call.Name) {
 				pendingFinalReusable = false
 			}
 			if err := a.checkPersistence(); err != nil {
 				return response.Content, reportError(send, err)
 			}
-			result, observation, fatalErr := a.executeTool(ctx, call, plan, completion, send)
+			early.startReads(ctx, a, response.ToolCalls[index:], plan)
+			result, observation, fatalErr := a.executeTool(callCtx, call, plan, completion, send)
 			if fatalErr != nil {
+				a.answerUnrun(response.ToolCalls[index:])
 				if errors.Is(fatalErr, context.Canceled) || ctx.Err() != nil {
 					if budgetErr := a.aggregateBudgetError(send); budgetErr != nil {
 						return response.Content, reportError(send, budgetErr)
@@ -955,6 +1007,9 @@ func (a *Agent) RunWithParts(ctx context.Context, prompt string, parts []provide
 					fatalErr = cancelErr
 				}
 				return response.Content, reportError(send, fatalErr)
+			}
+			if !a.graphEnabled() && !a.graphWorker {
+				result.Content += repeats.note(call, result.Content)
 			}
 			a.appendMessage(provider.Message{Role: "tool", ToolCallID: call.ID, Content: result.Content, Parts: result.Parts})
 			if a.graphEnabled() {
@@ -970,6 +1025,10 @@ func (a *Agent) RunWithParts(ctx context.Context, prompt string, parts []provide
 					return response.Content, reportError(send, err)
 				}
 			}
+		}
+		if ctx.Err() != nil {
+			// The top of the loop reports this, whatever else is pending.
+			continue
 		}
 		if !a.graphEnabled() && pendingFinal != "" && pendingFinalReusable {
 			decision := completion.assess()
@@ -1230,6 +1289,17 @@ func (a *Agent) executeTool(ctx context.Context, call provider.ToolCall, plan bo
 		}
 	}
 	action, err := a.registry.Assess(call.Name, call.Arguments)
+	if call.ArgumentError != "" {
+		err = tools.InputError(errors.New(call.ArgumentError + ". The call was not run. Send it again with complete, valid JSON; if the content is long, send it in smaller parts"))
+	}
+	if !hasItem {
+		// Naming the tools that exist is what lets the next call be right.
+		names := make([]string, 0, 32)
+		for _, definition := range a.toolDefinitions(plan) {
+			names = append(names, definition.Name)
+		}
+		err = fmt.Errorf("there is no tool called %q; the tools are: %s", call.Name, strings.Join(names, ", "))
+	}
 	if err != nil {
 		observation.Failed = true
 		observation.FailureKind = goalgraph.FailureTool
@@ -1417,7 +1487,7 @@ func (a *Agent) executeTool(ctx context.Context, call provider.ToolCall, plan bo
 		// always reasoned about.
 		ctx = tools.KeepRunningOnTimeout(ctx)
 	}
-	result, err := a.registry.ExecuteResultStream(ctx, call.Name, args, onOutput)
+	result, err := a.execute(ctx, call, args, onOutput)
 	stillRunning := false
 	if running, ok := tools.StillRunning(err); ok {
 		// Not a failure and not a result: the command has not ended.
@@ -1435,7 +1505,6 @@ func (a *Agent) executeTool(ctx context.Context, call provider.ToolCall, plan bo
 	a.permissions.RecordOutcome(permissionTool, action, err)
 	if len(result.Content) > a.maxToolOutput {
 		original := result.Content
-		result.Content = clipUTF8(original, a.maxToolOutput)
 		if a.artifacts != nil && call.Name != "read_tool_result" {
 			ref, artifactErr := a.artifacts.SaveArtifact(call.Name, original)
 			if artifactErr == nil {
@@ -1443,15 +1512,21 @@ func (a *Agent) executeTool(ctx context.Context, call provider.ToolCall, plan bo
 				if !ref.Complete {
 					completeness = "retained prefix"
 				}
-				result.Content += fmt.Sprintf("\n… output omitted from active context; %s saved as session artifact %s (%d of %d returned bytes). Use read_tool_result with this id and byte ranges to inspect it without rerunning %s. …", completeness, ref.ID, ref.StoredBytes, ref.ReturnedBytes, call.Name)
+				result.Content = clipMiddle(original, a.maxToolOutput, func(omitted int) string {
+					return fmt.Sprintf("%d bytes of output omitted here from active context; %s saved as session artifact %s (%d of %d returned bytes). Use read_tool_result with this id and byte ranges to inspect it without rerunning %s.", omitted, completeness, ref.ID, ref.StoredBytes, ref.ReturnedBytes, call.Name)
+				})
 			} else {
-				result.Content += "\n… tool output truncated; retaining the omitted output failed …"
+				result.Content = clipMiddle(original, a.maxToolOutput, func(omitted int) string {
+					return fmt.Sprintf("tool output truncated: %d bytes omitted here; retaining the omitted output failed", omitted)
+				})
 				warning := event.New(event.KindWarning)
 				warning.Text = "could not retain oversized output from " + call.Name + ": " + artifactErr.Error()
 				send(warning)
 			}
 		} else {
-			result.Content += "\n… tool output truncated …"
+			result.Content = clipMiddle(original, a.maxToolOutput, func(omitted int) string {
+				return fmt.Sprintf("tool output truncated: %d bytes omitted here", omitted)
+			})
 		}
 	}
 	returnedParts := len(result.Parts)
@@ -1670,7 +1745,7 @@ func (a *Agent) retainToolParts(toolName string, parts []provider.ContentPart, s
 }
 
 func (a *Agent) toolDefinitions(plan bool) []provider.ToolDefinition {
-	defs := a.registry.Definitions(func(tool tools.Tool) bool { return a.toolAvailable(tool, plan) })
+	defs := a.registry.Definitions(func(tool tools.Tool) bool { return a.toolAvailable(tool, plan) && a.toolOffered(tool, plan) })
 	if a.lean() {
 		return leanToolDefinitions(defs)
 	}
@@ -3214,7 +3289,7 @@ func (a *Agent) ContextEstimate() (estimated int, window int) {
 	chars := 0
 	if base == 0 {
 		start = 0
-		chars += len(a.systemPrompt(a.planMode))
+		chars += len(a.systemPrompt(a.planMode)) + a.definitionChars
 		// Counted only here. Once a request has reported usage, the trailing
 		// state is already inside base: it is resent every iteration, so
 		// adding it again would double-count it on every estimate.
@@ -3331,12 +3406,15 @@ func (a *Agent) shouldCompact() bool {
 	// the remaining allowance in summaries. Require real growth since the last
 	// compaction before paying for another.
 	a.mu.RLock()
-	floor := a.lastCompactionEstimate
+	floor, retryAt, maxTokens := a.lastCompactionEstimate, a.compactionRetryAt, a.providerConfig.MaxTokens
 	a.mu.RUnlock()
+	if estimated < retryAt {
+		return false
+	}
 	if floor > 0 && estimated < floor+floor/2 {
 		return false
 	}
-	if window > 0 && estimated > window*80/100 {
+	if window > 0 && estimated > compactionThreshold(window, maxTokens) {
 		return true
 	}
 	if graph == nil || estimated <= 0 {
@@ -3432,29 +3510,12 @@ func (a *Agent) compact(ctx context.Context, focus string, send Emit) (int, erro
 	if client == nil {
 		return 0, errors.New("no provider client configured")
 	}
-	cut := len(messages) - compactKeepRecent
-	if cut < 2 {
+	cut := compactionCut(messages)
+	if cut == 0 {
 		return 0, errors.New("nothing to compact yet")
 	}
-	// Never split between an assistant tool call and its tool results.
-	for cut < len(messages) && messages[cut].Role == "tool" {
-		cut++
-	}
-	if cut >= len(messages) {
-		return 0, errors.New("nothing to compact yet")
-	}
-	var serialized strings.Builder
-	for _, m := range messages[:cut] {
-		fmt.Fprintf(&serialized, "[%s] %s\n", m.Role, m.Content)
-		for _, part := range m.Parts {
-			if part.Type == provider.ContentImage {
-				fmt.Fprintf(&serialized, "[attached image] %s (%s, %d bytes; binary remains in the durable transcript)\n", part.Name, part.MediaType, part.Size)
-			}
-		}
-		for _, call := range m.ToolCalls {
-			fmt.Fprintf(&serialized, "[tool-call] %s %s\n", call.Name, call.Arguments)
-		}
-	}
+	_, window := a.ContextEstimate()
+	serialized := transcriptForSummary(messages[:cut], window)
 	instructions := prompts.Text(prompts.CompactInstructions)
 	if focus != "" {
 		instructions += " " + prompts.Render(prompts.CompactFocus, focus)
@@ -3467,7 +3528,7 @@ func (a *Agent) compact(ctx context.Context, focus string, send Emit) (int, erro
 	if a.providerConfig.Reasoning != nil {
 		reasoningEffort = a.providerConfig.Reasoning.Effort
 	}
-	req := provider.Request{Model: model, System: prompts.Text(prompts.CompactSystem), Messages: []provider.Message{{Role: "user", Content: instructions + "\n\n---\n" + serialized.String()}}, MaxTokens: requestMaxTokens, ReasoningEffort: reasoningEffort}
+	req := provider.Request{Model: model, System: prompts.Text(prompts.CompactSystem), Messages: []provider.Message{{Role: "user", Content: instructions + "\n\n---\n" + serialized}}, MaxTokens: requestMaxTokens, ReasoningEffort: reasoningEffort}
 	if err := a.beginProviderIteration(); err != nil {
 		return 0, err
 	}
@@ -3519,6 +3580,7 @@ func (a *Agent) compact(ctx context.Context, focus string, send Emit) (int, erro
 	if failures != "" {
 		summaryContent += "\n\n[Recent failure evidence retained verbatim]\n" + failures
 	}
+	summaryContent += "\n\n[The conversation goes on from here. Carry on with the current request from the state described above; do not start over.]"
 	summary := provider.Message{Role: "user", Content: summaryContent}
 	a.mu.Lock()
 	// The conversation only grows during a run, so the prefix we summarized
@@ -3542,6 +3604,7 @@ func (a *Agent) compact(ctx context.Context, focus string, send Emit) (int, erro
 	compacted, _ := a.ContextEstimate()
 	a.mu.Lock()
 	a.lastCompactionEstimate = compacted
+	a.compactionRetryAt = 0
 	a.mu.Unlock()
 	if notify != nil {
 		notify(summary, cut)

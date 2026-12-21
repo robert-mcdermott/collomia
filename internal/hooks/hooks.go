@@ -115,6 +115,9 @@ func (r *Runner) Gate(ctx context.Context, payload Payload) error {
 	return nil
 }
 
+// Watches reports whether any hook is configured for an event.
+func (r *Runner) Watches(event string) bool { return r != nil && len(r.hooks[event]) > 0 }
+
 func (r *Runner) matching(payload Payload) []appconfig.Hook {
 	var out []appconfig.Hook
 	for _, hook := range r.hooks[payload.Event] {

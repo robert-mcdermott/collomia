@@ -15,6 +15,11 @@ type ToolCall struct {
 	ID        string          `json:"id"`
 	Name      string          `json:"name"`
 	Arguments json.RawMessage `json:"arguments"`
+	// ArgumentError says why the arguments the model sent could not be read.
+	// Arguments is then an empty object, so the conversation stays one a
+	// provider accepts, and the call must be answered with this error and not
+	// run. It is not saved: a call that was answered needs no second reading.
+	ArgumentError string `json:"-"`
 }
 
 // ContentPart is an optional typed part attached to a message. Text-only
