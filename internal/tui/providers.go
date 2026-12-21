@@ -61,8 +61,27 @@ func (m *Model) openProviderSetup(args []string) tea.Cmd {
 // Keys are routed separately, after approvals and questions from a running
 // turn, which keep priority over everything.
 func (m Model) routeToProviderSetup(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
+	original := msg
+	if mouse, ok := msg.(tea.MouseMsg); ok && mouse.Action == tea.MouseActionPress &&
+		(mouse.Button == tea.MouseButtonRight || mouse.Button == tea.MouseButtonMiddle) {
+		return m, pasteFromClipboard, true
+	}
+	if paste, ok := msg.(pasteMsg); ok {
+		if paste.err != nil || paste.text == "" {
+			return m, nil, true
+		}
+		msg = pasteKey(paste.text)
+	}
 	switch msg.(type) {
-	case probesDoneMsg, catalogMsg, verifiedMsg, effortVerifiedMsg, wroteMsg, awsIdentityMsg, directEditMsg:
+	case tea.KeyMsg:
+		if _, typed := original.(tea.KeyMsg); typed {
+			return m, nil, false
+		}
+		next, cmd := m.providerSetup.Update(msg)
+		updated := next.(setupModel)
+		m.providerSetup = &updated
+		return m, cmd, true
+	case probesDoneMsg, catalogMsg, verifiedMsg, effortVerifiedMsg, wroteMsg, awsIdentityMsg, directEditMsg, tea.MouseMsg:
 		next, cmd := m.providerSetup.Update(msg)
 		updated := next.(setupModel)
 		m.providerSetup = &updated
@@ -75,8 +94,16 @@ func (m Model) routeToProviderSetup(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		m.providerSetup = &updated
 		model, cmd := m.updateWithoutSetup(msg)
 		return model, tea.Batch(setupCmd, cmd), true
-	case tea.MouseMsg:
-		return m, nil, true
+	}
+	// The clipboard's answer to ctrl+v and the cursor's blinking are private
+	// messages of the text field that asked for them, which may be either
+	// one's. Each ignores what is not its own.
+	if name := fmt.Sprintf("%T", msg); strings.HasPrefix(name, "textinput.") || strings.HasPrefix(name, "cursor.") {
+		next, setupCmd := m.providerSetup.Update(msg)
+		updated := next.(setupModel)
+		m.providerSetup = &updated
+		model, cmd := m.updateWithoutSetup(msg)
+		return model, tea.Batch(setupCmd, cmd), true
 	}
 	return m, nil, false
 }
@@ -112,8 +139,12 @@ func (m Model) closeProviderSetup() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	result := hosted.outcome.Result
-	reload, err := m.runtime.ReloadProviders(app.ProviderChange{Name: result.Name, Model: result.Model,
-		RenamedFrom: hosted.outcome.RenamedFrom, Removed: hosted.outcome.Removed})
+	change := app.ProviderChange{Name: result.Name, Model: result.Model,
+		RenamedFrom: hosted.outcome.RenamedFrom, Removed: hosted.outcome.Removed}
+	if result.Credential == setup.CredentialManual {
+		change.Credential = result.Secret
+	}
+	reload, err := m.runtime.ReloadProviders(change)
 	if err != nil {
 		m.addError(fmt.Errorf("saved %s/%s to %s, but applying it to this session failed: %w", result.Name, result.Model, hosted.outcome.ConfigPath, err))
 		m.refresh()

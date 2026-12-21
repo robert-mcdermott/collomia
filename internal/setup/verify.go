@@ -333,6 +333,8 @@ type Diagnosis struct {
 	Detail string
 	// Fixes are concrete next steps, most likely first.
 	Fixes []string
+	// Credential means another key could fix it.
+	Credential bool
 }
 
 // Empty reports whether there is nothing to show.
@@ -348,7 +350,6 @@ func Diagnose(p appconfig.Provider, model string, catalog []provider.ModelInfo, 
 	if errors.Is(err, context.DeadlineExceeded) {
 		return Diagnosis{
 			Summary: "The endpoint did not answer in time.",
-			Detail:  fmt.Sprintf("No response within %s.", verifyTimeout),
 			Fixes: []string{
 				"A local model loading for the first time can exceed this; try again once it is warm.",
 				"Check that " + orPlaceholder(p.BaseURL, "the endpoint") + " is reachable from this machine.",
@@ -382,9 +383,10 @@ func Diagnose(p appconfig.Provider, model string, catalog []provider.ModelInfo, 
 			}
 		}
 		return Diagnosis{
-			Summary: "The endpoint rejected the credential.",
-			Detail:  detail,
-			Fixes:   credentialFixes(p),
+			Summary:    "The endpoint rejected the credential.",
+			Detail:     detail,
+			Fixes:      credentialFixes(p),
+			Credential: true,
 		}
 	case provider.ErrorPermission:
 		// A 403 has two quite different causes, and guessing the wrong one
@@ -397,16 +399,19 @@ func Diagnose(p appconfig.Provider, model string, catalog []provider.ModelInfo, 
 				Summary: "The endpoint rejected the credential itself, not your access to the model.",
 				Detail:  detail,
 				Fixes:   append(credentialShapeFixes(p), credentialFixes(p)...),
+
+				Credential: true,
 			}
 		}
-		return Diagnosis{
-			Summary: "The credential is valid, but not allowed to use this model.",
-			Detail:  detail,
-			Fixes: append([]string{
-				"For Bedrock, request model access for " + orPlaceholder(model, "this model") + " in the console for region " + orPlaceholder(p.Region, "your region") + ".",
-				"For a hosted API, check the project or organization the key belongs to.",
-			}, credentialFixes(p)...),
+		summary, fix := "The credential is valid, but not allowed to use this model.", "Check the project or organization the key belongs to."
+		if p.Type == "bedrock" {
+			fix = "Request model access for " + orPlaceholder(model, "this model") + " in the Bedrock console for region " + orPlaceholder(p.Region, "your region") + "."
 		}
+		if model == "" {
+			summary = "The endpoint would not list its models for this credential."
+			fix = "Some keys may use models but not list them. If you know the model's id, type it instead."
+		}
+		return Diagnosis{Summary: summary, Detail: detail, Fixes: append([]string{fix}, credentialFixes(p)...), Credential: !usesAWSChain(p)}
 	case provider.ErrorNotFound:
 		return Diagnosis{
 			Summary: "The endpoint is reachable, but does not have that model.",
@@ -524,7 +529,11 @@ func blamesModel(detail, model string) bool {
 
 // looksLikeEmbeddingModel guesses from the id, because no catalog this wizard
 // reads reliably declares it.
-func looksLikeEmbeddingModel(model string) bool {
+func looksLikeEmbeddingModel(model string) bool { return LooksLikeEmbeddingModel(model) }
+
+// LooksLikeEmbeddingModel reports whether a model id reads like one that
+// cannot hold a conversation.
+func LooksLikeEmbeddingModel(model string) bool {
 	lowered := strings.ToLower(model)
 	return strings.Contains(lowered, "embed") || strings.Contains(lowered, "-rerank")
 }

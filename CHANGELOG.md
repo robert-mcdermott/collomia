@@ -28,6 +28,16 @@ not.
   pastes into the prompt. `/copy` copies the last answer. `alt+m` still hands
   the mouse to the terminal, and shift-drag (option-drag on macOS) still
   selects with the terminal itself.
+- **Setup is easier.** A refused key, a wrong address or a dead network is
+  reported as that, where it used to say the endpoint "publishes no catalog"
+  and ask for a model name. Going back keeps what you typed. The model list
+  filters as you type and takes a name it does not show. A key can be left
+  blank where none is needed, and changed from the provider's menu. `r` looks
+  for local models again, and `OLLAMA_HOST` is honored.
+- **Choosing a model takes one step.** `/model` lists every configured model
+  with the one in use marked, and changes nothing until you pick one. A
+  mistyped name is pointed out, `/model save` keeps the choice for new
+  sessions, and a provider that fails during a turn tells you what to do.
 - **Long sessions stay quick.** Only the message that changed is laid out
   again as text arrives: 0.6 ms instead of 30 ms for a session of 500
   messages.
@@ -57,6 +67,13 @@ not.
 - A prompt that starts with a path, such as `/var/log/app.log is growing`, was
   rejected as an unknown command and lost.
 - Sending a prompt while scrolled up left the answer off screen.
+- After "Switch model without re-verifying", the next provider chosen in the
+  same run was written without being tried.
+- Ctrl+V did nothing in setup's fields.
+- Esc while a model was being verified closed setup.
+- The starter configuration read an OpenRouter key from `OR_API_KEY`, and setup
+  read it from `OPENROUTER_API_KEY`. Both now use the second; setup still
+  accepts the first.
 - A paste of more than ten lines into the prompt lost the rest.
 - The full-screen transcript opened further from the chosen message the more
   messages there were.

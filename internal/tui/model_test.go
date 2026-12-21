@@ -515,11 +515,11 @@ func TestModelPickerOpensAndFilters(t *testing.T) {
 	if m.picker == nil {
 		t.Fatal("/model with no args should open the provider picker")
 	}
-	if len(m.picker.matches) == 0 || m.picker.matches[0].title != "ollama" {
+	if len(m.picker.matches) == 0 || m.picker.matches[0].title != "ollama/qwen3-coder" {
 		t.Fatalf("picker should list providers, got %+v", m.picker.matches)
 	}
-	if !strings.Contains(m.picker.matches[0].desc, "tools") || !strings.Contains(m.picker.matches[0].desc, "context") {
-		t.Fatalf("picker should expose compact capabilities, got %+v", m.picker.matches[0])
+	if !strings.Contains(m.picker.matches[0].desc, "in use") || !strings.Contains(m.picker.matches[0].desc, "context") {
+		t.Fatalf("picker should mark the model in use, got %+v", m.picker.matches[0])
 	}
 	// Modal: typing filters the picker, not the input.
 	m = typeKeys(t, m, "zzz")

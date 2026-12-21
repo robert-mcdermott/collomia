@@ -20,7 +20,7 @@ var slashCommands = []commandInfo{
 	{name: "/help", args: "", desc: "show slash commands and keybindings"},
 	{name: "/status", args: "", desc: "workspace, provider, model, and autonomy"},
 	{name: "/controls", args: "", desc: "pick model, mode, autonomy, effort, plan, and completion from a menu"},
-	{name: "/model", args: "[provider[/model]]", desc: "show or switch the active provider/model"},
+	{name: "/model", args: "[provider/model|save]", desc: "choose the model; save makes it the default"},
 	{name: "/agent", args: "[name]", desc: "show or switch the named primary agent profile"},
 	{name: "/mode", args: "[developer|work]", desc: "show or switch the task profile"},
 	{name: "/completion", args: "[trust|nudge|strict|auto]", desc: "show or set who decides a turn is finished"},
@@ -134,13 +134,11 @@ func (m *Model) argumentMatches(command, partial string) []commandInfo {
 		}
 	case "/model":
 		for _, name := range m.runtime.Config.ProviderNames() {
-			p := m.runtime.Config.Providers[name]
-			desc := p.Type
-			if p.Model != "" {
-				desc += " · " + p.Model
+			for _, model := range savedModels(m.runtime.Config.Providers[name]) {
+				candidates = append(candidates, candidate{name + "/" + model, m.runtime.Config.Providers[name].Type})
 			}
-			candidates = append(candidates, candidate{name, desc})
 		}
+		candidates = append(candidates, candidate{"save", "start new sessions with the model in use"})
 	case "/agent":
 		for _, name := range m.runtime.PrimaryAgentNames() {
 			desc := "ordinary primary agent"

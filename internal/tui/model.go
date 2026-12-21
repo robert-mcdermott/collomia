@@ -286,9 +286,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.layout()
 		m.refresh()
 	case modelListMsg:
-		// Only interrupt with the model catalog if the user isn't mid-task.
-		if !m.busy && m.pending == nil && m.question == nil && m.picker == nil && strings.TrimSpace(m.input.Value()) == "" {
-			m.openDiscoveredModels(msg)
+		// A turn that started meanwhile keeps the model it has.
+		if !m.busy {
+			m.showModels(msg)
 		}
 	case effortStatusMsg:
 		m.addPanel("Reasoning effort", renderEffortStatus(msg.status))
@@ -428,6 +428,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.addSystem(fmt.Sprintf("Cancelled after %s. What was already done stays done; your next prompt carries on from here.", elapsed))
 				} else {
 					m.blocks = append(m.blocks, block{role: role, content: label + ": " + failureid.Display(msg.err)})
+					if advice := m.providerAdvice(msg.err); advice != "" && role == "error" {
+						m.blocks = append(m.blocks, block{role: "system", content: advice})
+					}
 				}
 			} else if strings.TrimSpace(msg.final) == "" {
 				m.blocks = append(m.blocks, block{role: "system", content: fmt.Sprintf("✓ turn complete in %s", elapsed)})

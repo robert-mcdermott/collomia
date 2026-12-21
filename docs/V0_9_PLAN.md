@@ -89,23 +89,23 @@ here and prove nothing about Collomia.
 
 ## 4. Easier setup and model choice
 
-- [ ] A wrong key, wrong address or dead network is reported as that, not as
+- [x] A wrong key, wrong address or dead network is reported as that, not as
   "publishes no catalog".
-- [ ] A blank API key is accepted where none is needed.
-- [ ] Choosing another provider after "switch model" no longer skips
+- [x] A blank API key is accepted where none is needed.
+- [x] Choosing another provider after "switch model" no longer skips
   verification.
-- [ ] Going back keeps what was typed; esc during verification goes back
+- [x] Going back keeps what was typed; esc during verification goes back
   instead of quitting; late results from an abandoned attempt are ignored.
-- [ ] Type to filter the model list; page keys and the wheel work.
-- [ ] Change an API key from the provider menu.
-- [ ] Rescan for local runtimes, with the command to pull a model when Ollama
+- [x] Type to filter the model list; page keys and the wheel work.
+- [x] Change an API key from the provider menu.
+- [x] Rescan for local runtimes, with the command to pull a model when Ollama
   has none; `OLLAMA_HOST` is honored; embedding models sort last; cloud models
   are labelled.
-- [ ] `/model` offers every configured provider's saved models directly, marks
+- [x] `/model` offers every configured provider's saved models directly, marks
   the current one, changes nothing until a model is chosen, and reports a
   failed lookup.
-- [ ] `/model save` keeps the choice for the next session.
-- [ ] A provider failure in a session says what to do next.
+- [x] `/model save` keeps the choice for the next session.
+- [x] A provider failure in a session says what to do next.
 
 ## 5. A loop that keeps going
 

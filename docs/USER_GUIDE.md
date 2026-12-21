@@ -254,6 +254,21 @@ permission error is misread as a Bedrock outage. Authentication modes that have
 nothing to store — Entra, which issues short-lived tokens through
 `DefaultAzureCredential`, and the SigV4 chain — never ask you for a key.
 
+A few things that make it quicker:
+
+- On the provider list, `r` looks for local runtimes again, for when you have
+  just started one or pulled a model. Ollama is looked for where `OLLAMA_HOST`
+  says, if you set it.
+- Type to filter the model list. A model the endpoint does not list can be used
+  by typing its whole name. Models for embeddings are listed last, and Ollama
+  models that run on ollama.com rather than on your machine say so.
+- An endpoint you host yourself may need no key: leave the key blank. The same
+  goes for Bedrock with `auto` authentication, which then signs with your AWS
+  credentials.
+- `esc` goes back one step and keeps what you entered. If a key is refused, `k`
+  asks for another one; if an endpoint will not list its models, `m` lets you
+  type a model id.
+
 ### Adding or changing a provider later
 
 Inside a session, run `/providers`, or `/providers <name>` to go straight to
@@ -267,6 +282,7 @@ Choosing a configured provider opens its menu:
 | Switch model without re-verifying | Make another model it serves the provider's own. Its limits and effort still come from its own entry or from the endpoint; nothing is sent. |
 | Add a model | Verify another model and save its limits and effort as its own entry, for `/model`. The provider's own model and the default do not change. |
 | Edit connection | Change the endpoint, deployment, region, profile, or authentication, then re-verify. Other settings are kept; the confirmation warns that kept headers will now go to the new endpoint. |
+| Change API key | Try a new key with the provider's own model, and save it only if the model answers. The menu shows where the present key comes from. |
 | Edit temperature and headers | Saved without a request. A header whose name suggests a credential (Authorization, key, token, secret) is never shown. Clear a value to remove that header. |
 | Rename | The default selection follows the new name, and a key in the OS credential store moves with it. |
 | Remove | Refused for the default provider and for the one the session is using. A stored key stays; `collo auth rm <name>` removes it. |
@@ -507,8 +523,8 @@ you use OpenRouter, set the key in your shell and copy its provider example
 into `~/.collomia/config.json`:
 
 ```sh
-export OR_API_KEY='your-key'       # macOS/Linux
-$env:OR_API_KEY = 'your-key'       # PowerShell, current window
+export OPENROUTER_API_KEY='your-key'       # macOS/Linux
+$env:OPENROUTER_API_KEY = 'your-key'       # PowerShell, current window
 ```
 
 Set `default_provider` to `openrouter`, then validate:
@@ -694,7 +710,7 @@ Example global configuration:
     "openrouter": {
       "type": "openai",
       "base_url": "https://openrouter.ai/api/v1",
-      "api_key_env": "OR_API_KEY",
+      "api_key_env": "OPENROUTER_API_KEY",
       "model": "z-ai/glm-5.2",
       "max_tokens": 128000,
       "context_window": 500000
@@ -1547,8 +1563,12 @@ collo --provider openrouter --model vendor/model-id --agent builder
 COLLO_PROVIDER=openrouter COLLO_MODEL=vendor/model-id collo
 ```
 
-Inside the TUI, `/model` opens a fuzzy provider/model picker, `/model
-provider/model` switches directly, and `/models` shows configured defaults,
+Inside the TUI, `/model` lists every configured model with the one in use
+marked, and can ask a provider for the rest of its list. `/model
+provider/model` switches directly and says so if the provider does not list
+that model. A switch lasts for the session; `/model save` makes the model in
+use the one new sessions start with. If a provider fails during a turn, the
+transcript says what to do about it, and `/models` shows configured defaults,
 effective capabilities, endpoint constraints, health, and live catalog status
 where discovery is supported.
 
@@ -1620,7 +1640,7 @@ per-model feature metadata; `unknown` is not the same as unsupported.
 An explicit OpenRouter configuration begins by exporting its key:
 
 ```sh
-export OR_API_KEY='your-key'
+export OPENROUTER_API_KEY='your-key'
 ```
 
 ```json
@@ -1631,7 +1651,7 @@ export OR_API_KEY='your-key'
     "openrouter": {
       "type": "openai",
       "base_url": "https://openrouter.ai/api/v1",
-      "api_key_env": "OR_API_KEY",
+      "api_key_env": "OPENROUTER_API_KEY",
       "model": "z-ai/glm-5.2",
       "max_tokens": 128000,
       "context_window": 500000
@@ -3347,7 +3367,8 @@ it, turn the wheel to move, and click anywhere outside to close it.
 | --- | --- |
 | `/help` | Show slash commands and keybindings. |
 | `/status` | Show workspace, provider/model, capabilities, health, context, plan, autonomy, and configuration/trust state. |
-| `/model [provider[/model]]` | Pick or switch the provider/model. A bare provider selects its configured model. |
+| `/model [provider[/model]]` | Pick or switch the model for this session. A bare provider selects its configured model. |
+| `/model save` | Start new sessions with the model in use. |
 | `/agent [name]` | Pick or switch a primary profile. `default` restores the ordinary primary; context and cumulative accounting are preserved. |
 | `/mode [developer\|work]` | Show or switch the task profile. The choice is persisted with the session and changes neither provider nor permissions. |
 | `/completion [trust\|nudge\|strict\|auto]` | Show or set who decides that a turn is finished, for this session. See [Who decides a turn is finished](COMPLETION.md#who-decides-a-turn-is-finished). |
@@ -6218,7 +6239,7 @@ primary even when `default_agent` is configured:
     "openrouter": {
       "type": "openai",
       "base_url": "https://openrouter.ai/api/v1",
-      "api_key_env": "OR_API_KEY",
+      "api_key_env": "OPENROUTER_API_KEY",
       "model": "vendor/default-model",
       "max_tokens": 32000,
       "context_window": 200000,

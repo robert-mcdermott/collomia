@@ -606,7 +606,7 @@ jobs:
               "openrouter": {
                 "type": "openai",
                 "base_url": "https://openrouter.ai/api/v1",
-                "api_key_env": "OR_API_KEY",
+                "api_key_env": "OPENROUTER_API_KEY",
                 "model": "z-ai/glm-5.2",
                 "max_tokens": 128000,
                 "context_window": 500000
@@ -617,11 +617,11 @@ jobs:
 
       - name: Run Collomia review
         env:
-          OR_API_KEY: ${{ secrets.OR_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
         run: bash scripts/collomia-ci.sh
 ```
 
-This example uses a provider named `openrouter` and `OR_API_KEY`; the workflow
+This example uses a provider named `openrouter` and `OPENROUTER_API_KEY`; the workflow
 creates that non-secret provider definition on the ephemeral runner. Change the
 definition and secret name to match the selected provider. GitHub-hosted Ubuntu
 runners include `jq`; a self-hosted runner must provide it separately. The
@@ -738,7 +738,7 @@ ${EDITOR:-vi} "$HOME/.collomia/cron.env"
 For the OpenRouter example, its content is:
 
 ```sh
-export OR_API_KEY='replace-with-the-real-key'
+export OPENROUTER_API_KEY='replace-with-the-real-key'
 ```
 
 Make the report script executable and schedule it for 07:00 every Monday:

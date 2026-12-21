@@ -45,7 +45,7 @@ func TestStatusBadgesOpenTheirControls(t *testing.T) {
 	bottom := m.height - 1
 	cases := []struct{ badge, picker string }{
 		{"✿ ▾", "Session controls"},
-		{"ollama/qwen3-coder", "Switch provider"},
+		{"ollama/qwen3-coder", "Choose a model"},
 		{"ASK", "Autonomy"},
 	}
 	for _, tc := range cases {
@@ -94,7 +94,7 @@ func TestEverySessionControlIsReachableByMouse(t *testing.T) {
 	if got := m.runtime.EffortStatus(); got.Effective != "high" || !got.Override {
 		t.Fatalf("effort=%+v", got)
 	}
-	if opened := clickRow(t, menu(m), "Model"); opened.picker == nil || opened.picker.title != "Switch provider" {
+	if opened := clickRow(t, menu(m), "Model"); opened.picker == nil || opened.picker.title != "Choose a model" {
 		t.Fatalf("model row opened %+v", opened.picker)
 	}
 

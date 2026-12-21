@@ -64,25 +64,7 @@ func (m *Model) slash(line string) (bool, tea.Cmd) {
 			m.openModelPicker()
 			break
 		}
-		selection := strings.Join(args, " ")
-		providerName, currentModel := m.runtime.Agent.Selection()
-		model := selection
-		if candidate, rest, ok := strings.Cut(selection, "/"); ok {
-			if _, exists := m.runtime.Config.Providers[candidate]; exists {
-				providerName = candidate
-				model = rest
-			}
-		}
-		if _, exists := m.runtime.Config.Providers[selection]; exists {
-			providerName = selection
-			model = ""
-		}
-		if err := m.runtime.Select(providerName, model); err != nil {
-			m.addError(err)
-			break
-		}
-		providerName, currentModel = m.runtime.Agent.Selection()
-		m.addSystem(fmt.Sprintf("Switched to %s/%s", providerName, currentModel))
+		return false, m.modelCommand(args)
 	case "/agent":
 		if len(args) == 0 {
 			m.openPrimaryAgentPicker()
