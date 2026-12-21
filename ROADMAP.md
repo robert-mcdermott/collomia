@@ -1,6 +1,6 @@
 # Collomia Roadmap
 
-**Status updated:** 2026-12-17
+**Status updated:** 2026-12-20
 
 This document is the current product plan: what remains, why it matters, and
 the dependency order. The detailed dated implementation record has moved to
@@ -334,24 +334,28 @@ are in [docs/AUTONOMY_PLAN.md](docs/AUTONOMY_PLAN.md).
   run an edited command, and sandboxed commands get the parent environment
   without what looks like a secret (`command_env: "filtered"`, the new
   default under a sandbox; `minimal` restores the allowlist).
-- **Wave C (Work as a general-purpose agent) is in progress on
-  `wave43-work-agent`.** The user decided on 2026-12-20 that Work reads
-  anywhere but credential stores, and that `workspace` mode keeps asking
-  about commands.
+- **Wave C (Work as a general-purpose agent) is built on
+  `wave43-work-agent`, not yet merged, and awaiting user testing.** The user
+  decided on 2026-12-20 that Work reads anywhere but credential stores, and
+  that `workspace` mode keeps asking about commands.
   - Built: `permissions.work_reach` (Work's file tools and print-only shell
     commands read outside the workspace without a prompt); a session grant
     for writing an outside folder; a per-session scratch directory under
     `~/.collomia/scratch/`; `collo work`; a Work tool set without the
     repository and language-server tools; a per-message context block (date,
-    folder, autonomy, sandbox); commands that outlive their timeout keep
-    running as background processes; `run_in_user_terminal`, which hands a
-    password step to the user's own terminal.
+    folder, autonomy, sandbox, and the host for a session over SSH);
+    commands that outlive their timeout keep running as background
+    processes; `run_in_user_terminal`, which hands a password step to the
+    user's own terminal; `send_input` for a process started with
+    `stdin: true`; and read-only delegates that run commands the shell
+    analysis marks read-only.
+  - The delegate change is Standard-mode only. An Orchestrated Goal read
+    worker still has no commands, so no orchestration milestone or authority
+    boundary moved; the
+    [strategy](docs/ORCHESTRATION_STRATEGY.md#current-handoff) records it.
   - Gate: the `autopilot` half passed on 2026-12-20 (five live tasks with no
     Git repository, no prompts). The `workspace` half needs a person at the
     dialog and has not been run.
-    Also `send_input` for a process started with `stdin: true`, and a
-    `host:` line in the context block for a session running over SSH.
-  - Not built: read-only delegates that can run commands.
   - Not driven by hand: the dialog's folder answer and the terminal
     hand-off.
   - The plan's [as-built section](docs/AUTONOMY_PLAN.md#wave-c-as-built-so-far)

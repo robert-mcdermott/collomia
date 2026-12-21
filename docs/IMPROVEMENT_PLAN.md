@@ -59,10 +59,11 @@ boundaries, and non-goals. These waves do not reopen completed milestones.
   - Sixth slice: `send_input` for processes started with `stdin: true`; a
     `host:` line in the context block for sessions over SSH. `ssh` targets
     were already scoped per host.
-  - Last item in the wave: read-only delegates that run commands. It touches
-    delegation, so read the orchestration strategy first. Read-only delegates
-    that run commands touch delegation, so read the orchestration strategy
-    first.
+  - Seventh slice, the last in the wave: read-only delegates run commands
+    the shell analysis marks read-only, refused otherwise at execution; a
+    delegate of a Work session inherits its reach. Graph workers and `/plan`
+    are unchanged. One live run: two delegates, twelve read-only commands,
+    no prompts.
 - **Release (2026-12-18): v0.7.0 published.** The tag workflow passed, the
   draft's checksums and attestations were verified, and the release is marked
   Latest. Its notes were written from the changelog. The PowerShell installer

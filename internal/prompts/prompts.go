@@ -41,6 +41,7 @@ const (
 	TaskWorkLean          = "task.work.lean"
 	TaskWorkReach         = "task.work.reach"
 	ModePlanning          = "mode.planning"
+	ModeInvestigation     = "mode.investigation"
 	TaskDeveloper         = "task.developer"
 	TaskWork              = "task.work"
 	SubagentResearch      = "subagent.research"

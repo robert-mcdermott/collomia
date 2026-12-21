@@ -1,5 +1,31 @@
 # Collomia Roadmap History
 
+### 2026-12-20 — Read-only delegates run read-only commands
+
+The last item of autonomy-plan Wave C, on `wave43-work-agent`.
+
+- A read-only delegate the model starts in Standard execution is offered
+  `run_command` and may run what the shell analysis marks read-only.
+  Anything else is refused at execution, before any prompt, with the reason.
+  An allowed command still passes the delegate's own permissions.
+- A command edited in the approval dialog is checked again. A command that
+  outlives its timeout is stopped.
+- A delegate of a Work session that reads outside its folder inherits that
+  reach.
+- Orchestrated Goal workers and planning mode are excluded, so no
+  orchestration milestone, schema or authority boundary changed. The
+  strategy's handoff and decision log record why.
+- Why: a research fan-out with no `ls` or `grep` could not look around, and
+  the plan the user accepted on 2026-12-17 named this.
+- Checked by focused agent tests (allowed and refused commands in Developer
+  and Work, the permission settings, an edited command, reach inheritance,
+  and that graph workers and planning mode get nothing), four deliberate
+  breakages the tests caught, the full suite, and one live run with
+  `deepseek-v4.1-flash:cloud`: two delegates, twelve read-only commands, no
+  prompts, correct answers.
+- Not checked: the TUI's approval dialog for a delegate's command under
+  `read_only_commands: "prompt"`, and Windows beyond the build.
+
 ### 2026-09-07 — v0.5.0 preparation and Work acceptance
 
 The user committed the v0.5.0 version bump (`fe0164d`) and reported successful

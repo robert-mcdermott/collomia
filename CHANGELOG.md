@@ -26,6 +26,21 @@ an accurate one; their history is in the Git log and in
     Work stays in its folder.
   - `"permissions": {"work_reach": "workspace"}` turns it off; the `hardened`
     preset does.
+- **Read-only delegates can run commands that only read.** A delegated
+  investigation used to have the file tools and nothing else. It can now
+  call `run_command` for what the shell analysis marks read-only: `ls`,
+  `cat`, `grep`, `find`, `wc`, `git log` and the like.
+  - Anything else is refused without a prompt, with the reason.
+  - Your settings apply as they do to the primary agent:
+    `read_only_commands: "prompt"` asks, and `deny` rules, the `allowlist`
+    posture and credential protection all hold.
+  - A delegate started from a Work session that reads outside its folder
+    does too.
+  - An Orchestrated Goal worker and `/plan` are unchanged: neither runs
+    commands.
+  - Not on Windows, where no command is classified read-only.
+  - An agent profile with a `tools` list gets `run_command` only if the list
+    names it.
 - **Work can write outside its folder, asking once per folder.** A file tool
   given a path outside the workspace used to fail. In Work it now asks, in
   every autonomy mode, and the dialog's `G` answer allows that folder for the

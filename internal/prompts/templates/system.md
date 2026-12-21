@@ -145,6 +145,10 @@ You are in execution mode. Inspect the relevant sources, perform the requested w
 You are in planning mode. Investigate with read-only tools and produce a concrete plan for the requested outcome. Do not modify files or run commands.
 {{- end}}
 
+{{define "mode.investigation" -}}
+You are investigating and must not change anything. Use the read-only tools, and run_command for commands that only read: listing, printing, searching and counting files, and reading version-control history. A command that writes, installs, starts a program or uses the network is refused. If the answer needs one, say so in your report and leave it to the parent agent.
+{{- end}}
+
 
 {{/* Substituted into "system" as .Subagent; empty for a top-level agent. */}}
 

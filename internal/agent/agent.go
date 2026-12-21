@@ -27,6 +27,7 @@ import (
 	"github.com/robert-mcdermott/collomia/internal/prompts"
 	"github.com/robert-mcdermott/collomia/internal/provider"
 	"github.com/robert-mcdermott/collomia/internal/session"
+	"github.com/robert-mcdermott/collomia/internal/shell"
 	"github.com/robert-mcdermott/collomia/internal/skills"
 	"github.com/robert-mcdermott/collomia/internal/taskmode"
 	"github.com/robert-mcdermott/collomia/internal/tools"
@@ -113,6 +114,9 @@ type Agent struct {
 	completionSetting completionpolicy.Policy
 	goalGraph         *goalgraph.Graph
 	graphWorker       bool
+	// readCommands lets this agent, in planning mode, run shell commands
+	// the analysis shows only read. See Options.ReadOnlyCommands.
+	readCommands bool
 	// goalSteering retains the user's mid-graph guidance so a node-boundary
 	// handoff cannot silently discard an instruction they were told applies to
 	// the remaining task.
@@ -187,6 +191,13 @@ type Options struct {
 	// Goal node. It withholds the tools an automatic worker must never reach,
 	// independently of which registry the child was built from.
 	GraphWorker bool
+	// ReadOnlyCommands lets an agent in planning mode call run_command for a
+	// command the shell analysis classifies as read-only, and nothing else.
+	// It is set for a read-only delegate the model asked for, so a research
+	// fan-out can list, search and count. It is never set for the primary
+	// agent's own planning mode, an Orchestrated Goal proposal, or a worker
+	// the graph dispatched: those stay without commands.
+	ReadOnlyCommands bool
 	// GoalStateToken returns the current combined-workspace token. A nil
 	// function makes write-bearing graph nodes fail closed while allowing
 	// read-only graph evaluation.
@@ -238,7 +249,7 @@ func New(opts Options) *Agent {
 	if opts.TaskMode == "" {
 		opts.TaskMode = taskmode.Developer
 	}
-	return &Agent{client: opts.Client, providerName: opts.ProviderName, model: opts.Model, providerConfig: opts.ProviderConfig, registry: opts.Registry, permissions: opts.Permissions, workspace: opts.Workspace, catalog: opts.Catalog, projectInstructions: opts.ProjectInstructions, maxIterations: opts.MaxIterations, maxTurnIterations: opts.MaxTurnIterations, maxToolOutput: opts.MaxToolOutput, tokenBudget: opts.TokenBudget, costBudgetUSD: opts.CostBudgetUSD, disabled: disabled, taskMode: opts.TaskMode, planMode: opts.PlanMode, subagent: opts.Subagent, graphWorker: opts.GraphWorker, onMessage: opts.OnMessage, onUserPrompt: opts.OnUserPrompt, completionStore: opts.CompletionStore, onCompaction: opts.OnCompaction, pinnedContext: opts.PinnedContext, completionPlan: opts.CompletionPlan, completionSetting: opts.Completion, goalGraph: opts.GoalGraph, goalStateToken: opts.GoalStateToken, artifacts: opts.Artifacts, attachments: opts.Attachments, lifecycle: opts.Hooks, auditRedact: opts.AuditRedact, onUsage: opts.OnUsage, onAction: opts.OnAction, takeSteering: opts.TakeSteering, persistenceError: opts.PersistenceError, auditFailure: opts.AuditFailure, sessionID: opts.SessionID}
+	return &Agent{client: opts.Client, providerName: opts.ProviderName, model: opts.Model, providerConfig: opts.ProviderConfig, registry: opts.Registry, permissions: opts.Permissions, workspace: opts.Workspace, catalog: opts.Catalog, projectInstructions: opts.ProjectInstructions, maxIterations: opts.MaxIterations, maxTurnIterations: opts.MaxTurnIterations, maxToolOutput: opts.MaxToolOutput, tokenBudget: opts.TokenBudget, costBudgetUSD: opts.CostBudgetUSD, disabled: disabled, taskMode: opts.TaskMode, planMode: opts.PlanMode, subagent: opts.Subagent, graphWorker: opts.GraphWorker, readCommands: opts.ReadOnlyCommands && opts.Subagent && !opts.GraphWorker && shell.ClassifiesReadOnly(), onMessage: opts.OnMessage, onUserPrompt: opts.OnUserPrompt, completionStore: opts.CompletionStore, onCompaction: opts.OnCompaction, pinnedContext: opts.PinnedContext, completionPlan: opts.CompletionPlan, completionSetting: opts.Completion, goalGraph: opts.GoalGraph, goalStateToken: opts.GoalStateToken, artifacts: opts.Artifacts, attachments: opts.Attachments, lifecycle: opts.Hooks, auditRedact: opts.AuditRedact, onUsage: opts.OnUsage, onAction: opts.OnAction, takeSteering: opts.TakeSteering, persistenceError: opts.PersistenceError, auditFailure: opts.AuditFailure, sessionID: opts.SessionID}
 }
 
 func standardHardIterationLimit(noProgressLimit int) int {
@@ -1205,10 +1216,16 @@ func (a *Agent) executeTool(ctx context.Context, call provider.ToolCall, plan bo
 	// A lean turn keeps no evidence ledger, so it neither captures project
 	// scopes automatically nor honors a verification scope the model sends.
 	lean := a.lean()
-	if _, native := item.(*tools.RunCommandTool); native && !a.graphEnabled() && !a.graphWorker && !plan {
-		if lean {
+	if _, native := item.(*tools.RunCommandTool); native && !a.graphEnabled() && !a.graphWorker {
+		switch {
+		case plan:
+			// Reached only by a read-only delegate, which verifies nothing:
+			// a verification claim names files to read and evidence to keep,
+			// and neither belongs to an investigator.
 			call.Arguments = stripVerification(call.Arguments)
-		} else {
+		case lean:
+			call.Arguments = stripVerification(call.Arguments)
+		default:
 			call.Arguments = automaticProjectVerification(call.Arguments, a.workspace)
 		}
 	}
@@ -1231,11 +1248,11 @@ func (a *Agent) executeTool(ctx context.Context, call provider.ToolCall, plan bo
 		observation.Retryable = true
 		return tools.Result{Content: "Tool blocked: Work mode currently uses Standard execution and cannot delegate write-capable work because delegate isolation requires a Git repository. Continue in the primary workspace, delegate only read-only investigation, or switch to Developer mode."}, observation, nil
 	}
-	if plan && action.Risk != tools.RiskRead {
+	if content, detail := a.planningRefusal(item, action, plan); content != "" {
 		observation.Failed = true
 		observation.FailureKind = goalgraph.FailureTool
-		observation.FailureDetail = "planning mode is read-only"
-		return tools.Result{Content: "Tool blocked: planning mode is read-only. Switch planning mode off before making changes."}, observation, nil
+		observation.FailureDetail = detail
+		return tools.Result{Content: content}, observation, nil
 	}
 	permissionTool := call.Name
 	hookTool := call.Name
@@ -1265,6 +1282,13 @@ func (a *Agent) executeTool(ctx context.Context, call provider.ToolCall, plan bo
 		editedFrom = action.Command
 		args, action, grant, err = a.editedCommand(item, permissionTool, args, action, *grant.CommandOverride)
 		observation.Action = action
+		if err == nil {
+			// The person approving may rewrite the command, but not into
+			// one this agent could not have proposed.
+			if content, detail := a.planningRefusal(item, action, plan); content != "" {
+				err = fmt.Errorf("%w: %s", permission.ErrDenied, detail)
+			}
+		}
 	}
 	if err == nil && grant.Source == permission.SandboxGrant {
 		// The approval rests on the sandbox, so the run must too.
@@ -1386,7 +1410,7 @@ func (a *Agent) executeTool(ctx context.Context, call provider.ToolCall, plan bo
 	observation.Started = time.Now().UTC()
 	observation.ExecutionPrevented = false
 	observation.Effects = executionEffects(call.Name, action)
-	if lean && call.Name == "run_command" {
+	if lean && call.Name == "run_command" && !plan {
 		// Under the lean prompt the model is told plainly what happened and
 		// decides what to do, so a command that outlives its timeout can be
 		// left running. The strict controller keeps the termination it has
@@ -1668,6 +1692,7 @@ func (a *Agent) toolAvailable(tool tools.Tool, plan bool) bool {
 		disabled = disabled || a.disabled[identity.PermissionToolName()]
 	}
 	subagent, graphWorker := a.subagent, a.graphWorker
+	readCommands := a.readCommands
 	work := a.taskMode == taskmode.Work
 	named := a.allowedTools[name]
 	a.mu.RUnlock()
@@ -1700,7 +1725,51 @@ func (a *Agent) toolAvailable(tool tools.Tool, plan bool) bool {
 	if graphWorker && graphWorkerDeniedTool(name) {
 		return false
 	}
-	return !plan || planTool(name)
+	if !plan || planTool(name) {
+		return true
+	}
+	// A read-only delegate may be offered run_command. Being offered it is
+	// not being allowed to run anything: executeTool admits only a command
+	// the analysis shows to be read-only.
+	return readCommands && !graphEnabled && !graphWorker && name == "run_command"
+}
+
+// readOnlyCommandAction reports whether a command action is one a read-only
+// investigator may run: the shell analysis read the whole command and found
+// that it only prints, inside the workspace or, where the permission layer
+// allows that, outside it.
+//
+// The analysis is the one place that decides this. It marks a command
+// read-only only when it could read all of it and found no network use, no
+// publication, nothing needing confirmation and nothing catastrophic, so
+// none of that is decided a second time here.
+func readOnlyCommandAction(action tools.Action) bool {
+	return action.Risk == tools.RiskExecute && (action.ReadOnly || action.ReadOnlyOutside)
+}
+
+// planningRefusal says why an action may not run in planning mode, or
+// returns "" when it may. It is the enforcement behind the tool list: a
+// model can call a tool it was never shown, and a person can rewrite a
+// command in the approval dialog.
+func (a *Agent) planningRefusal(item tools.Tool, action tools.Action, plan bool) (content, detail string) {
+	if !plan || action.Risk == tools.RiskRead {
+		return "", ""
+	}
+	a.mu.RLock()
+	readCommands := a.readCommands && a.goalGraph == nil && !a.graphWorker
+	a.mu.RUnlock()
+	if _, native := item.(*tools.RunCommandTool); !native || !readCommands {
+		return "Tool blocked: planning mode is read-only. Switch planning mode off before making changes.", "planning mode is read-only"
+	}
+	if readOnlyCommandAction(action) {
+		return "", ""
+	}
+	why := "it may write, install, start a program or use the network"
+	if action.Uninspectable {
+		why = "it could not be fully read (" + strings.Join(action.AnalysisReasons, "; ") + ")"
+	}
+	return "Tool blocked: this agent is a read-only investigator and may run only commands that just read, such as listing, printing, searching and counting files or reading Git history. This command was refused because " + why + ". Do not retry it in another form: use the file tools, or say in your report that the step is needed and leave it to the parent agent.",
+		"read-only delegate: command is not read-only"
 }
 
 // graphWorkerDeniedTool names what an automatically dispatched Orchestrated
@@ -1776,6 +1845,10 @@ func (a *Agent) systemPrompt(plan bool) string {
 	mode := prompts.ModeExecution
 	if plan {
 		mode = prompts.ModePlanning
+		if a.readCommands {
+			// Set only for a delegate, which never owns a graph.
+			mode = prompts.ModeInvestigation
+		}
 	}
 	sub := ""
 	if a.subagent {
@@ -1975,7 +2048,7 @@ func (a *Agent) AddDelegationTool(cfg appconfig.Config, approver permission.Appr
 	a.mu.Lock()
 	a.delegateConfig, a.delegateApprover, a.delegateTeam, a.delegateBoard, a.delegateScheduler = cfg, approver, team, board, scheduler
 	a.mu.Unlock()
-	desc := fmt.Sprintf("Delegate up to %d bounded tasks to sub-agents. A session-wide scheduler runs up to %d at once, with optional tighter per-provider limits. Use it to parallelize independent investigations or independent file changes. Each task is read-only in the shared workspace unless write is true, in which case it runs in its own isolated git worktree (no other agent's files are affected, and nothing is merged or committed automatically). Write tasks should declare write_paths as repository-relative files or directory prefixes ending in /; overlapping scopes are serialized, omitted scopes are workspace-wide, and out-of-scope results are reported as violations. Sub-agents cannot recursively delegate.", maxDelegateTasks, scheduler.max)
+	desc := fmt.Sprintf("Delegate up to %d bounded tasks to sub-agents. A session-wide scheduler runs up to %d at once, with optional tighter per-provider limits. Use it to parallelize independent investigations or independent file changes. Each task is read-only in the shared workspace unless write is true (a read-only task can read, search and run commands that only read), in which case it runs in its own isolated git worktree (no other agent's files are affected, and nothing is merged or committed automatically). Write tasks should declare write_paths as repository-relative files or directory prefixes ending in /; overlapping scopes are serialized, omitted scopes are workspace-wide, and out-of-scope results are reported as violations. Sub-agents cannot recursively delegate.", maxDelegateTasks, scheduler.max)
 	if cfg.Options.AgentIntegration == "reviewed" {
 		desc += " Reviewed integration is enabled: after a successful write task, inspect its exact evidence and hunks with inspect_delegate_changes, run proportionate detected child-worktree verification with verify_delegate_changes, compare candidates when useful, and only then decide whether to publish selected changes with apply_delegate_changes."
 	}
@@ -1991,7 +2064,7 @@ func (a *Agent) AddDelegationTool(cfg appconfig.Config, approver permission.Appr
 			desc += " Named agent profiles available via \"agent\": " + strings.Join(names, ", ") + "."
 		}
 	}
-	schema := json.RawMessage(fmt.Sprintf(`{"type":"object","properties":{"tasks":{"type":"array","minItems":1,"maxItems":%d,"items":{"type":"object","properties":{"name":{"type":"string","description":"short label, e.g. \"auth-refactor\""},"task":{"type":"string","description":"the bounded task or question"},"write":{"type":"boolean","description":"true to allow file edits and shell commands in an isolated git worktree; false (default) for a fast read-only investigation"},"write_paths":{"type":"array","maxItems":64,"items":{"type":"string"},"description":"expected repository-relative files or directory prefixes ending in /; requires write=true; omitted means workspace-wide"},"agent":{"type":"string","description":"optional named agent profile from configuration"},"plan_step":{"type":"integer","minimum":1,"description":"optional existing structured plan step ID associated with this task"}},"required":["task"],"additionalProperties":false}}},"required":["tasks"],"additionalProperties":false}`, maxDelegateTasks))
+	schema := json.RawMessage(fmt.Sprintf(`{"type":"object","properties":{"tasks":{"type":"array","minItems":1,"maxItems":%d,"items":{"type":"object","properties":{"name":{"type":"string","description":"short label, e.g. \"auth-refactor\""},"task":{"type":"string","description":"the bounded task or question"},"write":{"type":"boolean","description":"true to allow file edits and shell commands in an isolated git worktree; false (default) for a fast read-only investigation, which may run commands that only read"},"write_paths":{"type":"array","maxItems":64,"items":{"type":"string"},"description":"expected repository-relative files or directory prefixes ending in /; requires write=true; omitted means workspace-wide"},"agent":{"type":"string","description":"optional named agent profile from configuration"},"plan_step":{"type":"integer","minimum":1,"description":"optional existing structured plan step ID associated with this task"}},"required":["task"],"additionalProperties":false}}},"required":["tasks"],"additionalProperties":false}`, maxDelegateTasks))
 	assess := func(raw json.RawMessage) (tools.Action, error) {
 		var input struct {
 			Tasks []DelegateTask `json:"tasks"`
@@ -2538,6 +2611,16 @@ func (a *Agent) runDelegateTask(ctx context.Context, id string, task DelegateTas
 	childRegistry.Remove("load_skill")
 	childRegistry.Add(skills.Tool(childCatalog))
 	childPlan := true
+	// A read-only delegate the model asked for may run commands that only
+	// read. A worker the graph dispatched may not: its evidence contract is
+	// successful read-tool results, and no command authority is added to it.
+	childReadCommands := !task.Write && !task.GraphNode
+	if childReadCommands && a.permissions != nil {
+		// Where the parent reads outside its workspace without asking, an
+		// investigator working for it does too. Nothing is widened: the
+		// child's own rules still apply on top, as a profile's always do.
+		childManager.SetOutsideReads(a.permissions.OutsideReads())
+	}
 	var wt *worktree
 	if task.Write {
 		childPlan = false
@@ -2623,6 +2706,7 @@ func (a *Agent) runDelegateTask(ctx context.Context, id string, task DelegateTas
 		Catalog: childCatalog, ProjectInstructions: instructions,
 		MaxIterations: childNoProgress, MaxTurnIterations: childTotal, MaxToolOutput: maxOut, TokenBudget: tokenBudget, CostBudgetUSD: costBudget,
 		DisabledTools: disabled, PlanMode: childPlan, Subagent: true, GraphWorker: task.GraphNode,
+		ReadOnlyCommands: childReadCommands,
 		TaskMode:         activeTaskMode,
 		PersistenceError: persistenceError,
 		// A child that delegates further must keep the same reporting route

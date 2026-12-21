@@ -1155,7 +1155,8 @@ remains in the serial primary lane, as does every parent-workspace write. The
 workers reuse the governed delegated-agent path in planning mode: inherited-
 or-tighter permissions, distinct audit/task identity, no write worktree, no
 commands, no shared-plan mutation, no recursive delegation, and no graph-
-control tools. Both graph meta-tools are removed from the cloned registry and
+control tools. The read-only commands an ordinary read-only delegate may run
+are withheld from these workers by a separate check. Both graph meta-tools are removed from the cloned registry and
 blocked again at call execution, so fabricating a hidden call grants nothing.
 A fixed persisted envelope limits automatic reads to eight starts, 64,000
 tokens, fifteen minutes total wall time, five minutes per attempt, two attempts
@@ -1335,6 +1336,32 @@ an agent-level `allow` rule. Parent and built-in denials remain additive, and a
 child cannot enable outside-workspace access, network access, user-data reads,
 or a weaker sandbox policy that the parent did not have. Disabled tools are
 checked again at execution time, not merely hidden from the model's tool list.
+
+A read-only delegate cannot change the workspace. It has the read-only file
+tools, and since the release after v0.7.0 it may call `run_command` for a
+command the shell analysis marks read-only. The terms:
+
+- **The analysis decides, and it is the same one that lets a read-only
+  command run without a prompt.** It marks a command read-only only when it
+  read all of it and found a closed set of printing programs, no output
+  redirection, no network use, no publication and nothing needing
+  confirmation. A command it cannot fully read is not read-only.
+- **Refusal is enforced where the call runs**, not by hiding the tool. A
+  command outside the set is refused before the permission layer is asked,
+  so it cannot be approved by a prompt, a rule or autopilot.
+- **Allowed commands still pass the delegate's permissions**:
+  `read_only_commands: "prompt"`, `deny` rules, the `allowlist` posture,
+  credential protection and the profile's own restrictions.
+- **An edited command is checked again.** The approval dialog can rewrite a
+  command; a rewrite that is not read-only is refused.
+- **It inherits the parent's outside reads and nothing more.** In a Work
+  session with `work_reach: "anywhere"`, a read-only delegate reads outside
+  the workspace as the parent does, credential stores excepted.
+- **Its limit is the analysis.** This is a reading of the command's text. A
+  printing program with a behaviour the analysis does not know about would
+  be let through, as it would for the primary agent. The OS sandbox still
+  confines the command's writes when it is on.
+- **Not Orchestrated Goal workers, and not `/plan`.** Neither runs commands.
 
 Every child gets a distinct permission manager and its own ledger handle,
 writing to the workspace ledger under its own actor and task identity — so

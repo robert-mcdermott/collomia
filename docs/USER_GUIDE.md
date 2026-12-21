@@ -3564,7 +3564,9 @@ the UI labels it model-authored rather than runtime proof. See the complete
 
 The initial Work profile uses Standard execution. `/orchestrate` is refused in
 Work, and Work does not start write-capable delegates, because those mechanisms
-currently depend on Git state tokens and isolated Git worktrees. Switch to
+currently depend on Git state tokens and isolated Git worktrees. Read-only
+delegates work in any folder and can run
+[commands that only read](#sub-agents). Switch to
 Developer or use a separate session for those workflows.
 
 ### Orchestrated Goal
@@ -3761,7 +3763,9 @@ model—claims them in stable proposal order and runs them through the existing
 read-only delegated-agent boundary. These workers share the workspace for
 inspection, inherit equal-or-tighter permissions, and appear in the Session
 agent tree, but cannot write files, run commands, update the plan, delegate
-again, or control the graph. Their bounded summary becomes node evidence only
+again, or control the graph. (A read-only delegate the model starts itself in
+Standard execution can run commands that only read; a worker the graph
+dispatches cannot.) Their bounded summary becomes node evidence only
 when a successful tool result was recorded and the Git workspace token still
 matches the durable claim. Both workers finish before the primary lane moves
 on. Primary-only graphs create no child; dependency-serial `read_only` work
@@ -6295,7 +6299,27 @@ Conceptual tool request:
 }
 ```
 
-Read-only tasks share the workspace and run in planning mode. Write tasks
+Read-only tasks share the workspace and cannot change it. They have the
+read-only file and search tools, and `run_command` for commands that only
+read: listing, printing, searching and counting files, and reading Git
+history. This is the same set that runs without a prompt for the primary
+agent (see [commands that only read](#commands-that-only-read)).
+
+- A command that is not in that set is refused before any prompt, and the
+  delegate is told to report that the step is needed.
+- A command that is in it goes through the delegate's permissions as usual.
+  `read_only_commands: "prompt"` asks about each one, naming the delegate;
+  `deny` rules, the `allowlist` posture and credential protection apply.
+- Editing the command in the approval dialog cannot make it a write.
+- A command that outlives its timeout is stopped.
+- In a Work session that reads outside its folder, a read-only delegate does
+  too. Otherwise an outside read asks.
+- An agent profile with a `tools` list must name `run_command` for its
+  delegates to have it.
+- On Windows read-only delegates have no commands, because no command is
+  classified read-only there.
+
+Write tasks
 require a Git repository and create a branch named `collomia/<task-id>` in a
 worktree under the OS temporary directory. Each has its own built-in tool
 registry, permission manager, audit ledger, background processes, and normal

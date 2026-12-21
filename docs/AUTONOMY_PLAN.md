@@ -3,14 +3,14 @@
 **Status:** accepted 2026-12-17. Waves A, G and B are merged: A, G and the
 first part of B from `wave41-autonomy` (pull request 36), and the second part
 of B from `wave42-permissions` (pull request 37). They shipped in v0.7.0 on
-2026-12-18. Wave C is under way on `wave43-work-agent`. None of it has had
-your hands-on testing yet.
+2026-12-18. Wave C is built on `wave43-work-agent` and not yet merged. None
+of it has had your hands-on testing yet.
 
 | Wave | State |
 | --- | --- |
 | A — the model decides when it is done | Implemented, measured ([results](#wave-a-as-built-and-measured)). Awaiting your testing. |
 | B — the sandbox is the permission boundary | Implemented ([first part](#wave-b-as-built-so-far), [second part](#wave-b-second-part)). Awaiting your testing. |
-| C — Work as a general-purpose agent | In progress ([built so far](#wave-c-as-built-so-far)): Work reads anywhere, writes outside its folder once you allow the folder, has a scratch directory and its own tool set. |
+| C — Work as a general-purpose agent | Implemented ([notes](#wave-c-as-built-so-far)); the `autopilot` half of its gate passed. Awaiting your testing, and the `workspace` half of the gate needs you at the dialog. |
 | D — speed | Not started (the shorter prompt and streamed answer landed with A) |
 | E — long tasks without supervision | Not started |
 | G — controls you can click | Implemented ([notes](#wave-g-as-built)). Awaiting your testing. |
@@ -612,10 +612,9 @@ evidence rules.*
   `toolAvailable` does not read the task profile today
   ([agent.go:1482](../internal/agent/agent.go#L1482)).
 - **Subagents that can look around.** Research fan-out needs no Git; only
-  write-capable delegates stay Developer-only. Read-only delegates currently
-  run in planning mode and cannot run any command
-  ([agent.go:2304](../internal/agent/agent.go#L2304)). Let them run the
-  read-only command allowlist from Wave B.
+  write-capable delegates stay Developer-only. Read-only delegates ran in
+  planning mode and could not run any command. Let them run the read-only
+  command allowlist from Wave B. *(Built.)*
 - **Undo is the safety net.** Workspace checkpoints already work without Git;
   say so in the Work prompt's first-run hint and in `/undo`.
 
@@ -704,6 +703,38 @@ by default because a pipe changes how some programs behave.
 context block. `ssh`, `scp` and `rsync` targets were already scoped per host
 before this wave: each asks, in every mode, and can be granted per target.
 
+**Read-only delegates run commands that only read.** A read-only delegate
+used to have the file tools and nothing else, so a research fan-out could not
+`ls` or `grep`. It is now offered `run_command`, and may run exactly what the
+shell analysis from Wave B marks read-only.
+
+- Anything else is refused where the call is executed, before any prompt,
+  with a message saying the delegate is a read-only investigator and whether
+  the command might change something or could not be read.
+- An allowed command then goes to the delegate's own permission manager like
+  any other: `read_only_commands: "prompt"` asks, a `deny` rule refuses, the
+  `allowlist` posture asks, and a credential file is its own decision.
+- A person who rewrites the command in the approval dialog cannot turn it
+  into one the delegate could not have proposed.
+- A command that outlives its timeout is stopped, not left running: the
+  delegate has no tools to manage a background process.
+- **Decided while building:** a delegate started from a Work session that
+  reads outside its folder inherits that reach. Before, its permission
+  manager was its own and it was asked about each outside file, which with
+  nobody to answer meant refused. Nothing is widened past the parent, and a
+  profile's own rules still apply on top.
+- **Not for Orchestrated Goal.** A worker the graph dispatches still has no
+  commands: its evidence contract is successful read-tool results, and the
+  [strategy](ORCHESTRATION_STRATEGY.md) says no command authority is added
+  to it. The primary agent's own `/plan` mode is also unchanged.
+- Not on Windows, where no command is classified read-only.
+
+Live run on 2026-12-20, `deepseek-v4.1-flash:cloud`, Work, `workspace` mode,
+no Git repository: the model delegated two investigations at once. Between
+them the delegates ran twelve commands (`ls`, `wc`, `head`, `cat`, `grep`,
+`awk`, `file`, `od`), each approved as read-only with no prompt, and both
+answers were correct. 28 seconds.
+
 **Smaller items.** Each session's scratch directory is its own even when two
 start in the same second, and one nothing has written for 30 days is removed.
 The Work prompt says file-tool edits can be undone with `/undo` and command
@@ -755,8 +786,7 @@ the network and read outside the folder even when its writes are confined. In
 the TUI the dialog's `G` answer grants a program for the session, so a
 program asks once. The gate above was reworded to match.
 
-**Not built yet.** Read-only delegates that can run commands. A delegate started from Work resolves outside paths but is asked
-about each one, because its permission manager is its own. The dialog's
+**Not built yet.** Nothing in this wave. The dialog's
 folder answer and the terminal hand-off have not been driven by hand: both
 need a person at the TUI.
 

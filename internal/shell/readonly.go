@@ -728,12 +728,17 @@ func readOnlyRedirections(command string) bool {
 // The second result is the answer for a session that may read outside its
 // workspace: true when the command is read-only but for naming such a path.
 // The two are never both true.
+// ClassifiesReadOnly reports whether this platform's commands are classified
+// as read-only at all. The classification reads POSIX shell text and POSIX
+// paths, so on Windows no command is ever marked read-only.
+func ClassifiesReadOnly() bool { return filepath.Separator == '/' }
+
 func readOnlyCommand(a *Analysis, segments []parsedSegment, workspace string) (inside, outside bool) {
 	if !a.Inspectable || len(a.HardDenyReasons) > 0 || len(a.ConfirmReasons) > 0 ||
 		len(a.PublicationTargets) > 0 || a.NetworkCommand || len(segments) == 0 {
 		return false, false
 	}
-	if filepath.Separator != '/' {
+	if !ClassifiesReadOnly() {
 		return false, false
 	}
 	if !readOnlyRedirections(a.Raw) {

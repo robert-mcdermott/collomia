@@ -39,6 +39,7 @@ func fragments() map[string]any {
 		ModeExecution:         nil,
 		ModeExecutionLean:     nil,
 		ModePlanning:          nil,
+		ModeInvestigation:     nil,
 		TaskDeveloper:         nil,
 		TaskDeveloperLean:     nil,
 		TaskWork:              nil,
