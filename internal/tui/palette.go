@@ -37,6 +37,7 @@ var slashCommands = []commandInfo{
 	{name: "/agents", args: "[stop|steer|verify|compare|apply …]", desc: "inspect, guide, verify, compare, stop, or integrate delegated agents"},
 	{name: "/prompt", args: "[workspace-file]", desc: "load a UTF-8 text file into the composer"},
 	{name: "/attach", args: "[workspace-image]", desc: "attach a PNG, JPEG, GIF, or WebP image"},
+	{name: "/security", args: "", desc: "show what this session may read, write, run, and reach"},
 	{name: "/attachments", args: "", desc: "list images attached to the pending prompt"},
 	{name: "/detach", args: "[number|all]", desc: "remove a pending image attachment"},
 	{name: "/mcp", args: "[list|prompts|resources|ping|refresh|reconnect|enable|disable|add|remove]", desc: "browse and manage MCP servers, prompts, and resources"},
@@ -61,24 +62,26 @@ var slashCommands = []commandInfo{
 	{name: "/quit", args: "", desc: "exit Collomia"},
 }
 
-// matchCommands returns slash commands matching the typed token, prefix
-// matches first, then substring matches, preserving declaration order within
+// matchCommands returns slash commands matching the typed token: an exact
+// match first, because Enter runs the first row, then prefix matches, then substring matches, preserving declaration order within
 // each group.
 func matchCommands(token string) []commandInfo {
 	query := strings.ToLower(strings.TrimPrefix(token, "/"))
-	var prefix, substr []commandInfo
+	var exact, prefix, substr []commandInfo
 	for _, cmd := range slashCommands {
 		name := strings.TrimPrefix(cmd.name, "/")
 		switch {
 		case query == "":
 			prefix = append(prefix, cmd)
+		case name == query:
+			exact = append(exact, cmd)
 		case strings.HasPrefix(name, query):
 			prefix = append(prefix, cmd)
 		case strings.Contains(name, query):
 			substr = append(substr, cmd)
 		}
 	}
-	return append(prefix, substr...)
+	return append(append(exact, prefix...), substr...)
 }
 
 // argumentMatches suggests completion values for a slash command's first

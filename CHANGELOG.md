@@ -20,8 +20,34 @@ not.
   asking went from 67 to 122; the rest write, build, use the network, or run
   a program the check cannot vouch for.
 
+- **Cancelling is clearer.** Esc shows "cancelling…" at once, a cancelled turn
+  says so in one line, and ctrl+c works over any dialog. A second ctrl+c quits
+  without waiting for a cancel that is stuck. With an unsent prompt, ctrl+c
+  asks for a second press.
+- **A failed command shows its last lines** after the agent moves on, and the
+  transcript keeps the beginning and the end of long output. It used to keep
+  only the first 1,200 bytes.
+- `/security` shows what the session may read, write, run and reach.
+
 ### Fixed
 
+- `/agents verify <id>` quit Collomia.
+- `/compact`, `/orchestrate verify`, `/orchestrate integrate` and the `/mcp`
+  actions stopped the whole interface until they finished. The two
+  `/orchestrate` commands could stop it for good, because they waited for an
+  approval that could not be drawn. They now run in the background and esc
+  cancels them.
+- An approval that opened while you were typing took the next letters as its
+  answer. They now go to your prompt until you pause.
+- A cancelled turn could be reported as complete.
+- An approval could stay on screen after its turn had ended.
+- Typing `/mode` and Enter opened the model picker.
+- The Session tab swallowed every `r` typed in the prompt.
+- A prompt that starts with a path, such as `/var/log/app.log is growing`, was
+  rejected as an unknown command and lost.
+- Sending a prompt while scrolled up left the answer off screen.
+- Control sequences printed by a command or the model reached the terminal.
+  The approval dialog now spells out hidden characters.
 - **Commands that ran without asking and should not have.** Some spellings of
   a flag that writes or runs something were missed: `sort -ro out in`,
   `sort --outp=out in`, `sed --in-pl`, `tree -ao`, `git diff --outp`,

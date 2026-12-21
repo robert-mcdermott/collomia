@@ -6,13 +6,15 @@ import (
 	"strings"
 	"time"
 
+	tea "github.com/charmbracelet/bubbletea"
 	appconfig "github.com/robert-mcdermott/collomia/internal/config"
 	mcpclient "github.com/robert-mcdermott/collomia/internal/mcp"
 )
 
 // mcpCommand handles /mcp subcommands: list/status, ping, reconnect,
 // refresh, enable, disable, add, remove. The bare /mcp opens the server picker.
-func (m *Model) mcpCommand(args []string) {
+func (m *Model) mcpCommand(args []string) tea.Cmd {
+	client := m.runtime.MCP
 	sub := strings.ToLower(args[0])
 	rest := args[1:]
 	need := func(what string) (string, bool) {
@@ -28,89 +30,105 @@ func (m *Model) mcpCommand(args []string) {
 	case "ping":
 		name, ok := need("server")
 		if !ok {
-			return
+			return nil
 		}
-		start := time.Now()
-		if err := m.runtime.MCP.Ping(context.Background(), name); err != nil {
-			m.addError(err)
-			return
-		}
-		m.addSystem(fmt.Sprintf("%s answered the ping in %s.", name, time.Since(start).Round(time.Millisecond)))
+		return m.startJob("Pinging", func(ctx context.Context) func(*Model) {
+			start := time.Now()
+			if err := client.Ping(ctx, name); err != nil {
+				return showError(err)
+			}
+			elapsed := time.Since(start).Round(time.Millisecond)
+			return func(m *Model) {
+				m.addSystem(fmt.Sprintf("%s answered the ping in %s.", name, elapsed))
+			}
+		})
 	case "reconnect":
 		name, ok := need("server")
 		if !ok {
-			return
+			return nil
 		}
-		if err := m.runtime.MCP.Reconnect(context.Background(), name); err != nil {
-			m.addError(err)
-			return
-		}
-		m.addSystem("Reconnected " + name + " and refreshed its tool catalog.")
-		m.drainMCPNotes()
+		return m.startJob("Reconnecting", func(ctx context.Context) func(*Model) {
+			if err := client.Reconnect(ctx, name); err != nil {
+				return showError(err)
+			}
+			return func(m *Model) {
+				m.addSystem("Reconnected " + name + " and refreshed its tool catalog.")
+				m.drainMCPNotes()
+			}
+		})
 	case "refresh":
 		name, ok := need("server")
 		if !ok {
-			return
+			return nil
 		}
-		count, err := m.runtime.MCP.RefreshTools(context.Background(), name)
-		if err != nil {
-			m.addError(fmt.Errorf("refresh %s tool catalog: %w", name, err))
-			return
-		}
-		m.addSystem(fmt.Sprintf("Refreshed %s without reconnecting; %d tools are registered.", name, count))
+		return m.startJob("Refreshing", func(ctx context.Context) func(*Model) {
+			count, err := client.RefreshTools(ctx, name)
+			if err != nil {
+				return showError(fmt.Errorf("refresh %s tool catalog: %w", name, err))
+			}
+			return func(m *Model) {
+				m.addSystem(fmt.Sprintf("Refreshed %s without reconnecting; %d tools are registered.", name, count))
+			}
+		})
 	case "enable", "disable":
 		name, ok := need("server")
 		if !ok {
-			return
+			return nil
 		}
-		if err := m.runtime.MCP.SetEnabled(context.Background(), name, sub == "enable"); err != nil {
-			m.addError(err)
-			return
-		}
-		if sub == "enable" {
-			m.addSystem("Enabled " + name + "; its tools are available again.")
-			m.drainMCPNotes()
-		} else {
-			m.addSystem("Disabled " + name + " for this session; its tools were withdrawn. /mcp enable " + name + " restores it.")
-		}
+		return m.startJob("Connecting", func(ctx context.Context) func(*Model) {
+			if err := client.SetEnabled(ctx, name, sub == "enable"); err != nil {
+				return showError(err)
+			}
+			return func(m *Model) {
+				if sub == "enable" {
+					m.addSystem("Enabled " + name + "; its tools are available again.")
+					m.drainMCPNotes()
+				} else {
+					m.addSystem("Disabled " + name + " for this session; its tools were withdrawn. /mcp enable " + name + " restores it.")
+				}
+			}
+		})
 	case "prompts":
 		name, ok := need("server")
 		if !ok {
-			return
+			return nil
 		}
-		prompts, err := m.runtime.MCP.Prompts(context.Background(), name)
-		if err != nil {
-			m.addError(err)
-			return
-		}
-		if len(prompts) == 0 {
-			m.addPanel("MCP prompts · "+name, "This server exposes no prompts.")
-			return
-		}
-		var lines []string
-		for _, p := range prompts {
-			line := "- " + p.Name
-			if p.Title != "" && p.Title != p.Name {
-				line += " (" + p.Title + ")"
+		return m.startJob("Reading prompts", func(ctx context.Context) func(*Model) {
+			prompts, err := client.Prompts(ctx, name)
+			if err != nil {
+				return showError(err)
 			}
-			if p.Description != "" {
-				line += ": " + p.Description
-			}
-			for _, arg := range p.Arguments {
-				req := ""
-				if arg.Required {
-					req = " (required)"
+			return func(m *Model) {
+				if len(prompts) == 0 {
+					m.addPanel("MCP prompts · "+name, "This server exposes no prompts.")
+					return
 				}
-				line += fmt.Sprintf("\n    %s%s — %s", arg.Name, req, arg.Description)
+				var lines []string
+				for _, p := range prompts {
+					line := "- " + p.Name
+					if p.Title != "" && p.Title != p.Name {
+						line += " (" + p.Title + ")"
+					}
+					if p.Description != "" {
+						line += ": " + p.Description
+					}
+					for _, arg := range p.Arguments {
+						req := ""
+						if arg.Required {
+							req = " (required)"
+						}
+						line += fmt.Sprintf("\n    %s%s — %s", arg.Name, req, arg.Description)
+					}
+					lines = append(lines, line)
+				}
+				lines = append(lines, "\n/mcp prompt "+name+" <name> key=value …  expands a template into the input box for review before sending.")
+				m.addPanel("MCP prompts · "+name, strings.Join(lines, "\n"))
 			}
-			lines = append(lines, line)
-		}
-		lines = append(lines, "\n/mcp prompt "+name+" <name> key=value …  expands a template into the input box for review before sending.")
-		m.addPanel("MCP prompts · "+name, strings.Join(lines, "\n"))
+		})
 	case "prompt":
 		if len(rest) < 2 {
 			m.addError(fmt.Errorf("usage: /mcp prompt <server> <name> [key=value …]"))
-			return
+			return nil
 		}
 		server, promptName := rest[0], rest[1]
 		promptArgs := map[string]string{}
@@ -118,78 +136,88 @@ func (m *Model) mcpCommand(args []string) {
 			key, value, ok := strings.Cut(pair, "=")
 			if !ok {
 				m.addError(fmt.Errorf("prompt arguments are key=value pairs, got %q", pair))
-				return
+				return nil
 			}
 			promptArgs[key] = value
 		}
-		text, err := m.runtime.MCP.GetPrompt(context.Background(), server, promptName, promptArgs)
-		if err != nil {
-			m.addError(err)
-			return
-		}
-		m.setComposerValue(text)
-		m.input.Focus()
-		m.addSystem(fmt.Sprintf("Prompt %s/%s expanded into the input box — review or edit it, then press enter to send.", server, promptName))
+		return m.startJob("Reading a prompt", func(ctx context.Context) func(*Model) {
+			text, err := client.GetPrompt(ctx, server, promptName, promptArgs)
+			if err != nil {
+				return showError(err)
+			}
+			return func(m *Model) {
+				m.setComposerValue(text)
+				m.input.Focus()
+				m.addSystem(fmt.Sprintf("Prompt %s/%s expanded into the input box — review or edit it, then press enter to send.", server, promptName))
+			}
+		})
 	case "resources":
 		name, ok := need("server")
 		if !ok {
-			return
+			return nil
 		}
-		resources, err := m.runtime.MCP.Resources(context.Background(), name)
-		if err != nil {
-			m.addError(err)
-			return
-		}
-		if len(resources) == 0 {
-			m.addPanel("MCP resources · "+name, "This server exposes no resources.")
-			return
-		}
-		var lines []string
-		for _, r := range resources {
-			line := "- " + r.URI
-			if r.Name != "" && r.Name != r.URI {
-				line += " (" + r.Name + ")"
+		return m.startJob("Reading resources", func(ctx context.Context) func(*Model) {
+			resources, err := client.Resources(ctx, name)
+			if err != nil {
+				return showError(err)
 			}
-			if r.MIMEType != "" {
-				line += " [" + r.MIMEType + "]"
+			return func(m *Model) {
+				if len(resources) == 0 {
+					m.addPanel("MCP resources · "+name, "This server exposes no resources.")
+					return
+				}
+				var lines []string
+				for _, r := range resources {
+					line := "- " + r.URI
+					if r.Name != "" && r.Name != r.URI {
+						line += " (" + r.Name + ")"
+					}
+					if r.MIMEType != "" {
+						line += " [" + r.MIMEType + "]"
+					}
+					if r.Description != "" {
+						line += ": " + r.Description
+					}
+					lines = append(lines, line)
+				}
+				lines = append(lines, "\n/mcp resource "+name+" <uri>  previews one here; the agent reads them itself with read_mcp_resource.")
+				m.addPanel("MCP resources · "+name, strings.Join(lines, "\n"))
 			}
-			if r.Description != "" {
-				line += ": " + r.Description
-			}
-			lines = append(lines, line)
-		}
-		lines = append(lines, "\n/mcp resource "+name+" <uri>  previews one here; the agent reads them itself with read_mcp_resource.")
-		m.addPanel("MCP resources · "+name, strings.Join(lines, "\n"))
+		})
 	case "resource":
 		if len(rest) < 2 {
 			m.addError(fmt.Errorf("usage: /mcp resource <server> <uri>"))
-			return
+			return nil
 		}
-		content, err := m.runtime.MCP.ReadResource(context.Background(), rest[0], rest[1])
-		if err != nil {
-			m.addError(err)
-			return
-		}
-		const previewCap = 4000
-		if len(content) > previewCap {
-			content = content[:previewCap] + fmt.Sprintf("\n… (%d more bytes; the agent can read the full resource with read_mcp_resource)", len(content)-previewCap)
-		}
-		m.addPanel("MCP resource · "+rest[1], content)
+		return m.startJob("Reading a resource", func(ctx context.Context) func(*Model) {
+			content, err := client.ReadResource(ctx, rest[0], rest[1])
+			if err != nil {
+				return showError(err)
+			}
+			return func(m *Model) {
+				const previewCap = 4000
+				if len(content) > previewCap {
+					content = content[:previewCap] + fmt.Sprintf("\n… (%d more bytes; the agent can read the full resource with read_mcp_resource)", len(content)-previewCap)
+				}
+				m.addPanel("MCP resource · "+rest[1], content)
+			}
+		})
 	case "add":
-		m.mcpAdd(rest)
+		return m.mcpAdd(rest)
 	case "remove":
 		name, ok := need("server")
 		if !ok {
-			return
+			return nil
 		}
 		if err := m.runtime.MCP.Remove(name); err != nil {
 			m.addError(err)
-			return
+			return nil
 		}
 		m.addSystem("Removed " + name + ". Servers from the configuration file return on the next start; runtime-added servers are gone.")
 	default:
 		m.addError(fmt.Errorf("unknown /mcp subcommand %q (list, ping, refresh, reconnect, enable, disable, add, remove)", sub))
 	}
+	return nil
 }
 
 // drainMCPNotes surfaces pin observations (definition or remote-identity
@@ -204,33 +232,37 @@ func (m *Model) drainMCPNotes() {
 //
 //	/mcp add <name> <command> [args…]     stdio
 //	/mcp add <name> --url <endpoint>      streamable HTTP
-func (m *Model) mcpAdd(args []string) {
+func (m *Model) mcpAdd(args []string) tea.Cmd {
 	if len(args) < 2 {
 		m.addError(fmt.Errorf("usage: /mcp add <name> <command> [args…]  or  /mcp add <name> --url <endpoint>"))
-		return
+		return nil
 	}
 	name := args[0]
 	cfg := appconfig.MCPServer{Timeout: 30}
 	if args[1] == "--url" {
 		if len(args) < 3 {
 			m.addError(fmt.Errorf("usage: /mcp add <name> --url <endpoint>"))
-			return
+			return nil
 		}
 		cfg.Transport, cfg.URL = "http", args[2]
 	} else {
 		cfg.Transport, cfg.Command, cfg.Args = "stdio", args[1], args[2:]
 	}
-	if err := m.runtime.MCP.Add(context.Background(), name, cfg); err != nil {
-		m.addError(err)
-		return
-	}
-	count := 0
-	for _, status := range m.runtime.MCP.Statuses() {
-		if status.Name == name {
-			count = len(status.Tools)
+	client := m.runtime.MCP
+	return m.startJob("Connecting", func(ctx context.Context) func(*Model) {
+		if err := client.Add(ctx, name, cfg); err != nil {
+			return showError(err)
 		}
-	}
-	m.addSystem(fmt.Sprintf("Connected %s (%d tools) for this session. Add it to the configuration file to keep it.", name, count))
+		count := 0
+		for _, status := range client.Statuses() {
+			if status.Name == name {
+				count = len(status.Tools)
+			}
+		}
+		return func(m *Model) {
+			m.addSystem(fmt.Sprintf("Connected %s (%d tools) for this session. Add it to the configuration file to keep it.", name, count))
+		}
+	})
 }
 
 // mcpStatusReport renders every known server with health, identity,

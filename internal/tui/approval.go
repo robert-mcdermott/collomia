@@ -12,6 +12,10 @@ type approvalEnvelope struct {
 	request permission.Request
 	reply   chan permission.Decision
 }
+
+// permissionRefused is a plain no.
+var permissionRefused = permission.Decision{}
+
 type approvalMsg struct{ envelope approvalEnvelope }
 
 // Question is a typed pause: the agent asks, the user answers, the run
