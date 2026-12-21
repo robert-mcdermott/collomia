@@ -9,11 +9,17 @@ serves these files directly, and `.nojekyll` keeps Jekyll from touching them.
 ## Layout
 
 ```
-index.html              the whole page
-assets/styles.css       all styling; palette lives in :root at the top
+index.html                    the whole page
+assets/styles.css             all styling; palette lives in :root at the top
+assets/site.js                tabs, phone menu, expand all, copy buttons
+assets/work-session*.webp     hero, Work tab (wide, and narrow for phones)
+assets/dev-session*.webp      hero, Developer tab (wide, and narrow for phones)
+assets/approval.webp          permission dialog
+assets/controls.webp          session controls menu
+assets/social-card.png        1200 x 630 link preview
+assets/collo-screenshot.png   the old hero image; unused, kept for existing links
 assets/favicon.svg
-assets/collo-screenshot.png   hero image, copied from main:docs/collo-screenshot.png
-.nojekyll               required — serve files verbatim
+.nojekyll                     required: serve files verbatim
 ```
 
 ## Editing
@@ -25,24 +31,19 @@ locally is what Pages serves.
 Colors are defined once as custom properties at the top of `assets/styles.css`
 and are drawn from the TUI's own palette.
 
-## Adding feature screenshots
+## Screenshots
 
-Drop the image in `assets/` and reuse the existing `.shot` figure markup, which
-already carries the window chrome, border, and caption styling:
+The screenshots are real sessions of the released binary, not mockups. To
+replace them when a release changes how the interface looks:
 
-```html
-<figure class="shot">
-  <div class="shot-bar">
-    <i></i><i></i><i></i>
-    <span class="title">collo — permission dialog</span>
-  </div>
-  <img src="assets/your-image.png" width="…" height="…" alt="Describe what the image shows.">
-  <figcaption>One sentence on what the reader should notice.</figcaption>
-</figure>
-```
-
-Set `width`/`height` to the image's real pixel dimensions so the browser
-reserves the right space while it loads, and always write a real `alt`.
+- Run the released `collo` with `HOME` set to an empty folder holding made-up
+  sample files, so no personal path, name, or configuration is on screen. Create
+  `Library/Caches` in it on macOS, or sandboxed Go builds cannot make their cache.
+- Capture the wide shots at about 150 columns (2560 x 1500) and the narrow ones
+  at about 53 columns, by resuming the same session in a narrow terminal. A wide
+  terminal is unreadable on a phone.
+- Save as WebP, set `width` and `height` to the real pixel size, and write an
+  `alt` that says what the screen shows. A caption must be true of both versions.
 
 ## Keeping it accurate
 
@@ -58,15 +59,17 @@ from Standard/Orchestrated execution and permission autonomy. Work uses Standard
 execution and ordinary folders, and since v0.8.0 reads outside its folder by
 default, so do not say the two profiles share one permission boundary; do not add a required sample project or imply
 that specialized tools are bundled. Example prompts describe possible requests,
-not guaranteed outcomes on every model. Screenshot source: main's tracked
-`docs/collo-screenshot.png` (3786 × 2152); the screenshot shows Developer mode.
+not guaranteed outcomes on every model.
 
-The hero's release pill names the current release and summarizes it in one
-line; update both when a release ships (its link, `releases/latest`, needs no
-change). The `#models` section's setup snippet is an illustrative rendering of
+The hero's "New in" panel names the current release and its three main changes;
+update it when a release ships (its link, `releases/latest`, needs no change). The `#models` section's setup snippet is an illustrative rendering of
 the token-limits screen, written to match `internal/tui/setupview.go` on
 `main`; keep its wording in step if that screen changes.
 
-Before publishing, check desktop and mobile layout, in-page links, the expandable
-policy section, and copy buttons (including clipboard failure). Keep assets and
-scripts local. A failed clipboard operation must not show a success message.
+Before publishing, check desktop and phone layout, in-page links, the phone menu,
+both sets of tabs, the expandable sections, and copy buttons (including clipboard
+failure). The page must still work with JavaScript off. Keep assets and scripts
+local. A failed clipboard operation must not show a success message.
+
+The `?v=` on the stylesheet and script links defeats browser caching. Change it
+whenever either file changes.

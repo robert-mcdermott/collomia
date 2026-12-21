@@ -6,16 +6,20 @@
 <title>Collomia — one terminal agent for code and everyday work</title>
 <meta name="description" content="Build software, research, analyze data, and automate everyday work with Collomia. Your choice of local or hosted model, durable sessions, and explicit permissions. One free, open-source binary for macOS, Linux, and Windows.">
 <meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#070a14">
+<script>document.documentElement.classList.add("js")</script>
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="assets/styles.css">
+<link rel="stylesheet" href="assets/styles.css?v=20261221">
 
 <meta property="og:type" content="website">
 <meta property="og:title" content="Collomia — one terminal agent for code and everyday work">
 <meta property="og:description" content="One agent for development, research, analysis, and automation. Work in a repository or an ordinary folder, with your models and your permissions. Free and Apache-2.0.">
-<meta property="og:image" content="https://robert-mcdermott.github.io/collomia/assets/collo-screenshot.png">
+<meta property="og:image" content="https://robert-mcdermott.github.io/collomia/assets/social-card.png">
 <meta property="og:url" content="https://robert-mcdermott.github.io/collomia/">
 <meta name="twitter:card" content="summary_large_image">
-<meta property="og:image:alt" content="Collomia working on a Kanban application, with its plan, changed files, and task-mode commands visible.">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Collomia: build software, get work done. A terminal session comparing order exports by region.">
 <link rel="canonical" href="https://robert-mcdermott.github.io/collomia/">
 </head>
 <body>
@@ -24,11 +28,15 @@
 <header class="site-header">
   <div class="wrap">
     <a class="brand" href="#top"><span class="glyph">✳</span>collomia<span class="tail">_</span></a>
-    <nav class="site-nav" aria-label="Main navigation">
+    <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav">
+      <span class="bars" aria-hidden="true"></span><span class="nav-toggle-label">Menu</span>
+    </button>
+    <nav class="site-nav" id="site-nav" aria-label="Main navigation">
       <a href="#work">Developer + Work</a>
       <a href="#models">Models</a>
       <a href="#execution">How it works</a>
-      <a href="#sandbox">Your boundaries</a>
+      <a href="#control">Control</a>
+      <a href="#sandbox">Security</a>
       <a href="#capabilities">Capabilities</a>
       <a href="#install">Install</a>
       <a class="nav-gh" href="https://github.com/robert-mcdermott/collomia">
@@ -44,42 +52,84 @@
 <!-- ============================================================== hero -->
 <section class="hero">
   <div class="wrap">
-    <span class="eyebrow"><span class="dot"></span>Open source · local-first · macOS, Linux &amp; Windows</span>
-    <a class="release-pill" href="https://github.com/robert-mcdermott/collomia/releases/latest"><b>v0.8.0</b> Work mode now reaches beyond its folder: it reads where the task leads and asks once per folder to write <span aria-hidden="true">→</span></a>
+    <div class="hero-grid">
+      <div class="hero-copy">
+        <h1>Build software.<br><span class="accent">Get work done.</span></h1>
 
-    <h1>Build software.<br><span class="accent">Get work done.</span></h1>
+        <p class="lede">
+          One terminal agent for <strong>code, research, analysis, and everyday tasks.</strong>
+          Choose a local or hosted model, open your folder, and describe the outcome.
+          Collomia brings the tools, durable sessions, and explicit permissions.
+        </p>
 
-    <p class="lede">
-      One terminal agent for <strong>code, research, analysis, and everyday tasks.</strong>
-      Choose a local or hosted model, open your folder, and describe the outcome.
-      Collomia brings the tools, durable sessions, and explicit permissions, and stops to ask only when a decision is yours.
-    </p>
+        <div class="quick" data-tabs>
+          <div class="tabs" role="tablist" aria-label="Install command for your system">
+            <button type="button" role="tab" id="qt-sh" aria-controls="qp-sh" aria-selected="true">macOS &amp; Linux</button>
+            <button type="button" role="tab" id="qt-ps" aria-controls="qp-ps" aria-selected="false" data-os="win">Windows</button>
+          </div>
+          <div class="cmd" id="qp-sh" role="tabpanel" aria-labelledby="qt-sh">
+            <span class="prompt">$</span>
+            <code>curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/robert-mcdermott/collomia/main/install.sh | sh</code>
+            <button class="copy" type="button" data-copy="curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/robert-mcdermott/collomia/main/install.sh | sh" aria-label="Copy the macOS and Linux install command">copy</button>
+          </div>
+          <div class="cmd" id="qp-ps" role="tabpanel" aria-labelledby="qt-ps">
+            <span class="prompt">&gt;</span>
+            <code>irm https://raw.githubusercontent.com/robert-mcdermott/collomia/main/install.ps1 | iex</code>
+            <button class="copy" type="button" data-copy="irm https://raw.githubusercontent.com/robert-mcdermott/collomia/main/install.ps1 | iex" aria-label="Copy the Windows install command">copy</button>
+          </div>
+        </div>
 
-    <div class="hero-actions">
-      <a class="btn btn-primary" href="#install">Install Collomia</a>
-      <a class="btn btn-ghost" href="#work">Find your workflow</a>
-    </div>
-
-    <div class="hero-meta">
-      <span><em class="tick">✓</em> One binary</span>
-      <span><em class="tick">✓</em> Your choice of model</span>
-      <span><em class="tick">✓</em> Free · Apache-2.0</span>
-    </div>
-
-    <figure class="shot">
-      <div class="shot-bar">
-        <i></i><i></i><i></i>
-        <span class="title">collo — Developer mode · Kanban application</span>
+        <div class="hero-meta">
+          <span><em class="tick">✓</em> One binary, no runtime</span>
+          <span><em class="tick">✓</em> macOS, Linux, Windows</span>
+          <span><em class="tick">✓</em> Free, Apache-2.0</span>
+        </div>
       </div>
-      <a href="assets/collo-screenshot.png" class="shot-link" aria-label="Open the full-size Collomia screenshot">
-        <img src="assets/collo-screenshot.png" width="3786" height="2152" fetchpriority="high"
-             alt="Collomia developing a Kanban application. The workspace sidebar shows a six-step plan and changed files; the command palette includes switching between Developer and Work modes.">
-      </a>
-      <figcaption>
-        Your conversation, tool activity, plan, and changes in one view. Shown in Developer mode.
-        <a href="assets/collo-screenshot.png">View full size ↗</a>
-      </figcaption>
-    </figure>
+
+      <aside class="whats-new" aria-labelledby="whats-new-title">
+        <div class="wn-head">
+          <h2 id="whats-new-title">New in v0.8.0</h2>
+          <a href="https://github.com/robert-mcdermott/collomia/releases/latest">Release notes <span aria-hidden="true">→</span></a>
+        </div>
+        <ul>
+          <li><b>Work reaches beyond its folder.</b> It reads where the task leads and asks once per folder before it writes there.</li>
+          <li><b>Password steps come to you.</b> <code>sudo</code> and sign-ins run in your own terminal, after you approve the exact command.</li>
+          <li><b>Long commands keep running.</b> One that outlives its timeout moves to the background instead of being killed.</li>
+        </ul>
+      </aside>
+    </div>
+
+    <div class="gallery" data-tabs>
+      <div class="tabs" role="tablist" aria-label="Example sessions">
+        <button type="button" role="tab" id="gt-work" aria-controls="gp-work" aria-selected="true">Work session</button>
+        <button type="button" role="tab" id="gt-dev" aria-controls="gp-dev" aria-selected="false">Developer session</button>
+      </div>
+      <div id="gp-work" role="tabpanel" aria-labelledby="gt-work"><figure class="shot">
+        <a href="assets/work-session.webp" class="shot-link" aria-label="Open the full-size Work session screenshot">
+          <picture>
+            <source media="(max-width: 760px)" srcset="assets/work-session-narrow.webp" width="900" height="1980">
+            <img src="assets/work-session.webp" width="2560" height="1500" fetchpriority="high"
+                 alt="A Work session. Collomia reports that West fell 29.8 percent from October to November, shows a table of units by region, lists what it checked, and notes that the data cannot explain why. The report is saved to the reports folder.">
+          </picture>
+        </a>
+        <figcaption>
+          Three CSV files read from <code>~/Downloads</code>, a report written to <code>~/reports</code>, and a plain account of what was checked and what the data can’t say.
+        </figcaption>
+      </figure></div>
+      <div id="gp-dev" role="tabpanel" aria-labelledby="gt-dev"><figure class="shot">
+        <a href="assets/dev-session.webp" class="shot-link" aria-label="Open the full-size Developer session screenshot">
+          <picture>
+            <source media="(max-width: 760px)" srcset="assets/dev-session-narrow.webp" width="900" height="1560">
+            <img src="assets/dev-session.webp" width="2560" height="1500" loading="lazy"
+                 alt="A Developer session. Collomia reports that the rate limit is in and four tests pass, lists the two files it added, and notes what still has to be wired up. The sidebar shows a finished four-step plan and the two changed files.">
+          </picture>
+        </a>
+        <figcaption>
+          Two new files, a passing test run, and a note on what still has to be wired up. Nothing committed until you ask.
+        </figcaption>
+      </figure></div>
+      <p class="small-note">Real v0.8.0 sessions on made-up sample files, using deepseek-v4.1-flash through Ollama. Results vary by model.</p>
+    </div>
   </div>
 </section>
 
@@ -96,7 +146,7 @@
         <h3>Developer</h3>
         <p>Build applications, understand unfamiliar code, fix bugs, and carry changes through relevant builds and tests.</p>
         <div class="cmd profile-command"><span class="prompt">$</span><code>collo</code><button class="copy" type="button" data-copy="collo" aria-label="Copy Developer launch command">copy</button></div>
-        <ul class="ticks"><li><strong>Work with the repository:</strong> Git inspection, atomic edits, code navigation, and LSP diagnostics.</li><li><strong>Close the loop:</strong> run project checks and review what changed.</li><li><strong>One nudge, not a gate:</strong> if source files changed and nothing was built or tested, the agent gets a single reminder.</li><li><strong>Stays in the workspace:</strong> the file tools do not reach outside the repository.</li></ul>
+        <ul class="ticks"><li><strong>Work with the repository:</strong> Git inspection, atomic edits, code navigation, and LSP diagnostics.</li><li><strong>Close the loop:</strong> run project checks and review what changed.</li><li><strong>One nudge, not a gate:</strong> if source files changed and nothing was built or tested, the agent gets a single reminder.</li><li><strong>Stays in the workspace:</strong> by default, the file tools do not reach outside it.</li></ul>
       </article>
       <article class="mode work-profile">
         <span class="mode-tag opt">General-purpose profile</span>
@@ -125,12 +175,12 @@
       <p>Read, reason, act, and check the outcome in the same session. Bring the models and tools that fit your work.</p>
     </div>
     <div class="grid g3">
-      <div class="card"><span class="feature-number">01 / MODELS</span><h3>Your choice of model</h3><p>Connect Ollama, vLLM, or LM Studio locally, or use OpenAI, Anthropic, OpenRouter, Azure, and AWS Bedrock. Choose where model requests go, and <a href="#models">change it mid-session</a>.</p></div>
-      <div class="card"><span class="feature-number">02 / DEVELOPMENT</span><h3>A complete coding loop</h3><p>Read a codebase, edit files, run tests, inspect language-server diagnostics, and review the diff. Background processes keep development servers within reach, and a command that outlives its timeout keeps running instead of being killed.</p></div>
-      <div class="card"><span class="feature-number">03 / EXTENSIONS</span><h3>Bring your tools and skills</h3><p>Connect tools through MCP and install skills for specialized methods. Work mode uses the tools available to it, so you can shape it around your own tasks.</p></div>
-      <div class="card"><span class="feature-number">04 / CONTINUITY</span><h3>Pick up where you left off</h3><p>Durable sessions preserve your conversation and work history. Resume after an interruption, steer an active turn, and review recorded file changes.</p></div>
-      <div class="card"><span class="feature-number">05 / VISIBILITY</span><h3>See the work happening</h3><p>Follow streamed text, tool activity, plan progress, and model reasoning when the provider exposes it. A one-line summary under each answer says which files changed and whether a build or test passed afterwards.</p></div>
-      <div class="card"><span class="feature-number">06 / AUTONOMY</span><h3>Fewer interruptions</h3><p>Commands that only read run without a prompt. In <code>autopilot</code>, the OS sandbox answers for commands that cannot be read ahead of time. A step that needs your password, such as <code>sudo</code>, is handed to your own terminal.</p></div>
+      <div class="card"><h3>Your choice of model</h3><p>Connect Ollama, vLLM, or LM Studio locally, or use OpenAI, Anthropic, OpenRouter, Azure, and AWS Bedrock. Choose where model requests go, and <a href="#models">change it mid-session</a>.</p></div>
+      <div class="card"><h3>A complete coding loop</h3><p>Read a codebase, edit files, run tests, inspect language-server diagnostics, and review the diff. Background processes keep development servers within reach, and a command that outlives its timeout keeps running instead of being killed.</p></div>
+      <div class="card"><h3>Bring your tools and skills</h3><p>Connect tools through MCP and install skills for specialized methods. Work mode uses the tools available to it, so you can shape it around your own tasks.</p></div>
+      <div class="card"><h3>Pick up where you left off</h3><p>Durable sessions preserve your conversation and work history. Resume after an interruption, steer an active turn, and review recorded file changes.</p></div>
+      <div class="card"><h3>See the work happening</h3><p>Follow streamed text, tool activity, plan progress, and model reasoning when the provider exposes it. A one-line summary under each answer says which files changed and whether a build or test passed afterwards.</p></div>
+      <div class="card"><h3>Fewer interruptions</h3><p>Plain read-only commands such as <code>ls</code>, <code>grep</code>, and <code>git status</code> run without a prompt. In <code>autopilot</code>, the OS sandbox answers for commands that cannot be read ahead of time. A step that needs your password, such as <code>sudo</code>, is handed to your own terminal.</p></div>
     </div>
   </div>
 </section>
@@ -217,7 +267,6 @@ Max output      16384
         <ul class="ticks">
           <li>You can <strong>steer a running turn</strong> — type and press enter, and the guidance lands at the next iteration boundary, never mid-tool and never as a permission grant.</li>
           <li><strong>The model decides when it is done; the runtime says what it saw.</strong> A failed, denied, or timed-out call is an ordinary tool result and never locks the session. For a hard rule, <code>options.completion: "strict"</code> restores the evidence-checking controller, and a <code>stop</code> hook can send a finished turn back to work.</li>
-          <li><strong>Answer in the approval dialog:</strong> deny with guidance the model receives, edit a proposed command before it runs, or approve a whole MCP server or folder for the session.</li>
           <li><strong>Review and undo built in:</strong> full-screen unified or side-by-side diffs, hunk-level acceptance, and a restore that reverses recorded changes as one operation.</li>
         </ul>
       </div>
@@ -242,6 +291,41 @@ Max output      16384
           <li><strong>Bounded on purpose.</strong> A visible whole-graph envelope of iterations, tokens, cost, and active minutes that you can size — and that no repository or model can widen.</li>
           <li><strong>Publication is yours.</strong> Verified candidate work stops and waits; applying it takes your command, under a recoverable checkpoint and ordinary permission.</li>
         </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================= control -->
+<section id="control" class="ruled">
+  <div class="wrap">
+    <div class="sec-head">
+      <div class="sec-kicker">You stay in control</div>
+      <h2>When it asks, answer once and mean it.</h2>
+      <p>
+        The dialog shows the exact action, the change it would make, and what it reaches. Your
+        answer can be wider than yes, or more useful than no.
+      </p>
+    </div>
+
+    <div class="control-grid">
+      <figure class="shot">
+        <img src="assets/approval.webp" width="794" height="900" loading="lazy"
+             alt="The permission dialog for writing a file outside the workspace. It shows the file’s contents as a diff, the folder it reaches, and five answers: approve, always, allow writes under this folder for the session, deny, and deny with a reason.">
+        <figcaption>Work asking before its first write to a folder outside the workspace.</figcaption>
+      </figure>
+
+      <div class="control-side">
+        <dl class="answers">
+          <div><dt><kbd class="k-g">G</kbd> Allow for this session</dt><dd>That folder, those programs, or that MCP server, and nothing wider than the dialog names.</dd></div>
+          <div><dt><kbd class="k-t">T</kbd> Deny, say why</dt><dd>What you type goes to the model, so it knows what to do instead.</dd></div>
+          <div><dt><kbd class="k-e">E</kbd> Edit</dt><dd>Change a proposed command, then run your version.</dd></div>
+        </dl>
+        <figure class="shot">
+          <img src="assets/controls.webp" width="900" height="560" loading="lazy"
+               alt="The session controls menu, listing model, task mode, autonomy, reasoning effort, plan mode, completion, and mouse with their current values.">
+          <figcaption>Click <code>✿ ▾</code> in the status bar, or type <code>/controls</code>, to change any of these mid-session.</figcaption>
+        </figure>
       </div>
     </div>
   </div>
@@ -342,7 +426,7 @@ Max output      16384
 
 <div class="wrap trust-wrap">
   <details class="trust-details">
-    <summary>Explore permissions, audit, and the trust boundary</summary>
+    <summary><span class="sum-title">Permissions, audit, and the trust boundary</span><span class="sum-sub">How the four configuration layers combine, what a repository can’t change, and how each action is judged.</span></summary>
 <!-- ============================================================== policy -->
 <section id="policy">
   <div class="wrap">
@@ -476,8 +560,8 @@ Max output      16384
         <p>
           Analysis reads what a command is likely to <em>do</em>, not just which binary it names.
           Wrappers are unwrapped and nested shell payloads are inspected. On macOS and Linux, a
-          command that only reads runs without a prompt. One that cannot be read asks; in
-          <code>autopilot</code> the OS sandbox answers for it. Catastrophic outcomes have no
+          command it recognizes as read-only runs without a prompt. A loop, script, or anything
+          else it can’t be sure of asks; in <code>autopilot</code> the OS sandbox answers for it. Catastrophic outcomes have no
           override at all.
         </p>
       </div>
@@ -550,9 +634,10 @@ Max output      16384
       </p>
     </div>
 
-    <div class="feat-cols">
-      <div class="feat-group">
-        <h4>Editing &amp; code intelligence</h4>
+    <button class="expand-all" type="button" aria-expanded="false" aria-controls="feat-list">Expand all</button>
+    <div class="feat-cols" id="feat-list">
+      <details class="feat-group">
+        <summary><h3>Editing &amp; code intelligence</h3><span>Atomic edits, patches, undo, and diagnostics</span></summary>
         <ul>
           <li>Atomic writes with mode preservation and undo</li>
           <li>Exact-match edits and multi-file patches</li>
@@ -561,10 +646,10 @@ Max output      16384
           <li>LSP diagnostics, definitions, references, formatting</li>
           <li>Auto-discovery of gopls, Pyright, tsserver, rust-analyzer</li>
         </ul>
-      </div>
+      </details>
 
-      <div class="feat-group">
-        <h4>Commands, Git &amp; verification</h4>
+      <details class="feat-group">
+        <summary><h3>Commands, Git &amp; verification</h3><span>Background processes, scoped commits, test discovery</span></summary>
         <ul>
           <li>Background processes, with <code>send_input</code> for their prompts</li>
           <li>A command past its timeout keeps running in the background</li>
@@ -575,10 +660,10 @@ Max output      16384
           <li><code>/verify</code> discovers and runs build, lint, and test</li>
           <li>Verification evidence is preserved across compaction</li>
         </ul>
-      </div>
+      </details>
 
-      <div class="feat-group">
-        <h4>Providers</h4>
+      <details class="feat-group">
+        <summary><h3>Providers</h3><span>Local runtimes, hosted APIs, Azure, and Bedrock</span></summary>
         <ul>
           <li>OpenAI and OpenAI-compatible (Ollama, vLLM, LM Studio, OpenRouter)</li>
           <li>Anthropic-compatible APIs</li>
@@ -590,10 +675,10 @@ Max output      16384
           <li>Classified failures, bounded retries, circuit health</li>
           <li>Automatic prompt caching where the route supports it</li>
         </ul>
-      </div>
+      </details>
 
-      <div class="feat-group">
-        <h4>Sessions &amp; context</h4>
+      <details class="feat-group">
+        <summary><h3>Sessions &amp; context</h3><span>Resume, fork, rewind, search, and cost accounting</span></summary>
         <ul>
           <li>Durable sessions with resume, fork, rewind, crash recovery</li>
           <li>Append-only storage that fails safely, never silently</li>
@@ -602,10 +687,10 @@ Max output      16384
           <li>Automatic and manual compaction that keeps failures</li>
           <li>Per-turn and per-session token and cost accounting</li>
         </ul>
-      </div>
+      </details>
 
-      <div class="feat-group">
-        <h4>Interface</h4>
+      <details class="feat-group">
+        <summary><h3>Interface</h3><span>19 themes, clickable controls, and diff review</span></summary>
         <ul>
           <li>19 themes, syntax highlighting, tabs, command palette</li>
           <li>Clickable status-bar controls and a <code>/controls</code> menu</li>
@@ -620,10 +705,10 @@ Max output      16384
           <li>Toggleable mouse reporting for native text selection</li>
           <li>Completions for Bash, Zsh, Fish, and PowerShell</li>
         </ul>
-      </div>
+      </details>
 
-      <div class="feat-group">
-        <h4>Extend &amp; automate</h4>
+      <details class="feat-group">
+        <summary><h3>Extend &amp; automate</h3><span>MCP, skills, hooks, agent profiles, and JSONL events</span></summary>
         <ul>
           <li><code>collo run --jsonl</code> versioned event stream</li>
           <li>Published event schema via <code>collo schema events</code></li>
@@ -635,7 +720,7 @@ Max output      16384
           <li>Named agent profiles with their own budgets and scopes</li>
           <li><code>collo --web</code> embedded loopback browser terminal</li>
         </ul>
-      </div>
+      </details>
     </div>
   </div>
 </section>
@@ -808,37 +893,7 @@ Max output      16384
 </footer>
 
 <div class="sr-only" id="copy-status" role="status" aria-live="polite"></div>
-<script>
-document.querySelectorAll(".copy").forEach(function (btn) {
-  if (!btn.hasAttribute("aria-label")) btn.setAttribute("aria-label", "Copy command: " + btn.dataset.copy);
-  btn.addEventListener("click", async function () {
-    var text = btn.dataset.copy;
-    var copied = false;
-    try {
-      if (navigator.clipboard && window.isSecureContext) {
-        await navigator.clipboard.writeText(text);
-        copied = true;
-      }
-    } catch (error) { /* Try the local selection fallback below. */ }
-    if (!copied) {
-      var ta = document.createElement("textarea");
-      ta.value = text;
-      ta.setAttribute("readonly", "");
-      ta.style.position = "fixed";
-      ta.style.left = "-9999px";
-      document.body.appendChild(ta);
-      ta.select();
-      try { copied = document.execCommand("copy"); } catch (error) { copied = false; }
-      ta.remove();
-      btn.focus({ preventScroll: true });
-    }
-    btn.textContent = copied ? "copied" : "select text";
-    btn.classList.toggle("done", copied);
-    document.getElementById("copy-status").textContent = copied ? "Command copied." : "Copy unavailable. Select and copy the command text.";
-    setTimeout(function () { btn.textContent = "copy"; btn.classList.remove("done"); }, 2000);
-  });
-});
-</script>
+<script src="assets/site.js?v=20261221"></script>
 
 </body>
 </html>
