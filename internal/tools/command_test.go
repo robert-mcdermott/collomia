@@ -706,3 +706,110 @@ func TestSandboxAdmitsToolCachesAndNothingBesideThem(t *testing.T) {
 		}
 	}
 }
+
+// A command still running at its timeout is handed to the process manager
+// when the caller asked for that, and killed as before when it did not.
+func TestRunCommandKeepsRunningPastItsTimeoutWhenAsked(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a POSIX shell loop")
+	}
+	workspace := t.TempDir()
+	manager := NewProcessManager()
+	t.Cleanup(manager.StopAll)
+	tool, err := NewRunCommandTool(workspace, nil, 64*1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tool.Processes = manager
+	slow := `{"command":"echo started; sleep 2; echo finished; touch done.txt","timeout_seconds":1}`
+
+	// Not asked: terminated, as it always was.
+	_, err = tool.Execute(context.Background(), json.RawMessage(slow))
+	if err == nil || !strings.Contains(err.Error(), "timed out") {
+		t.Fatalf("without the request the command should be terminated: %v", err)
+	}
+	if _, still := StillRunning(err); still || len(manager.Snapshot()) != 0 {
+		t.Fatal("a command was kept running without being asked to")
+	}
+	time.Sleep(1500 * time.Millisecond)
+	if _, statErr := os.Stat(filepath.Join(workspace, "done.txt")); statErr == nil {
+		t.Fatal("the terminated command went on to finish")
+	}
+
+	// Asked: it keeps running, and the process tools can follow it.
+	var streamed strings.Builder
+	out, err := tool.ExecuteStream(KeepRunningOnTimeout(context.Background()), json.RawMessage(slow), func(chunk string) { streamed.WriteString(chunk) })
+	running, still := StillRunning(err)
+	if !still {
+		t.Fatalf("expected the command to be left running: out=%q err=%v", out, err)
+	}
+	if CommandExitedNormally(err) {
+		t.Fatal("a command that has not exited was reported as having exited")
+	}
+	if !strings.Contains(out, "started") || strings.Contains(out, "finished") {
+		t.Fatalf("output so far should hold what was printed before the timeout: %q", out)
+	}
+	snapshot := manager.Snapshot()
+	if len(snapshot) != 1 || snapshot[0].ID != running.ID || !snapshot[0].Running {
+		t.Fatalf("the command is not a running background process: %+v", snapshot)
+	}
+	args, _ := json.Marshal(map[string]int{"id": running.ID})
+	deadline := time.Now().Add(10 * time.Second)
+	var later string
+	for time.Now().Before(deadline) {
+		later, err = ProcessOutputTool{Manager: manager}.Execute(context.Background(), args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(later, "exited: ok") {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if !strings.Contains(later, "exited: ok") || !strings.Contains(later, "finished") {
+		t.Fatalf("process_output did not show the command finishing: %q", later)
+	}
+	if _, statErr := os.Stat(filepath.Join(workspace, "done.txt")); statErr != nil {
+		t.Fatal("the kept command did not finish its work")
+	}
+	if strings.Contains(streamed.String(), "finished") {
+		t.Fatal("output was streamed to a tool call that had already returned")
+	}
+}
+
+// Asking changes nothing for a command that finishes in time, fails, or
+// whose tool call is cancelled.
+func TestKeepRunningLeavesOrdinaryCommandsAlone(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a POSIX shell")
+	}
+	manager := NewProcessManager()
+	t.Cleanup(manager.StopAll)
+	tool, err := NewRunCommandTool(t.TempDir(), nil, 64*1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tool.Processes = manager
+	ctx := KeepRunningOnTimeout(context.Background())
+	out, err := tool.Execute(ctx, json.RawMessage(`{"command":"echo quick"}`))
+	if err != nil || strings.TrimSpace(out) != "quick" {
+		t.Fatalf("a quick command: %q %v", out, err)
+	}
+	out, err = tool.Execute(ctx, json.RawMessage(`{"command":"echo oops; exit 3"}`))
+	if err == nil || !CommandExitedNormally(err) || !strings.Contains(out, "oops") {
+		t.Fatalf("a failing command should report an ordinary exit: %q %v", out, err)
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	go func() { time.Sleep(300 * time.Millisecond); cancel() }()
+	started := time.Now()
+	_, err = tool.Execute(cancelled, json.RawMessage(`{"command":"sleep 30","timeout_seconds":60}`))
+	if err == nil || time.Since(started) > 10*time.Second {
+		t.Fatalf("cancelling the call should stop the command promptly: %v after %s", err, time.Since(started))
+	}
+	if _, still := StillRunning(err); still || CommandExitedNormally(err) {
+		t.Fatalf("a cancelled command was reported as running or as exited: %v", err)
+	}
+	if len(manager.Snapshot()) != 0 {
+		t.Fatalf("a command that ended on its own was handed to the manager: %+v", manager.Snapshot())
+	}
+}

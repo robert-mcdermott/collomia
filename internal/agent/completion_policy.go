@@ -74,10 +74,13 @@ func (a *Agent) lean() bool { return a.CompletionPolicy() != completionpolicy.St
 // observation half of the strict controller without the enforcement half.
 type turnLedger struct {
 	workspace string
-	mode      taskmode.Mode
-	seq       int
-	changed   map[string]struct{}
-	order     []string
+	// scratchDir is the session's scratch directory outside the workspace,
+	// when it has one.
+	scratchDir string
+	mode       taskmode.Mode
+	seq        int
+	changed    map[string]struct{}
+	order      []string
 	// Sequence numbers place events relative to the last tracked write, which
 	// is what "checked since the last change" means.
 	lastWrite   int
@@ -139,6 +142,9 @@ func (l *turnLedger) observe(o toolObservation) {
 			label = check
 		}
 		switch {
+		case o.StillRunning:
+			// Nothing is known about how it ends, so it is neither the check
+			// that passed nor one that failed.
 		case !o.Failed:
 			l.lastFailed = ""
 			l.lastCommand = l.seq
@@ -227,6 +233,11 @@ func checkWithin(command, workspace string) string {
 // scratch reports whether a path is inside the workspace's throwaway
 // directory.
 func (l *turnLedger) scratch(path string) bool {
+	if l.scratchDir != "" {
+		if rel, err := filepath.Rel(l.scratchDir, path); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel) {
+			return true
+		}
+	}
 	rel, err := filepath.Rel(l.workspace, path)
 	if err != nil {
 		return false
@@ -380,7 +391,7 @@ func leanToolDefinitions(defs []provider.ToolDefinition) []provider.ToolDefiniti
 	return out
 }
 
-const leanRunCommandDescription = "Run one shell command in the workspace and return its combined stdout and stderr and exit status. The command starts in the workspace directory. The default timeout is 120 seconds: pass timeout_seconds (up to 1800) for slow commands, and use start_process for servers and anything long-running. Set pty=true for programs that need a terminal. An OS sandbox may deny writes outside the workspace; the error will say so."
+const leanRunCommandDescription = "Run one shell command in the workspace and return its combined stdout and stderr and exit status. The command starts in the workspace directory. The default timeout is 120 seconds: pass timeout_seconds (up to 1800) for slow commands, and use start_process for servers and anything long-running. A command still running at its timeout is not killed: it carries on as a background process and the result gives its id for process_output and stop_process. Set pty=true for programs that need a terminal; those are terminated at the timeout. An OS sandbox may deny writes outside the workspace; the error will say so."
 
 var leanRunCommandSchema = json.RawMessage(`{"type":"object","properties":{"command":{"type":"string"},"timeout_seconds":{"type":"integer","minimum":1,"maximum":1800},"pty":{"type":"boolean","description":"Run attached to a pseudo-terminal"}},"required":["command"],"additionalProperties":false}`)
 

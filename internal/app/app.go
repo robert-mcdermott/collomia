@@ -32,14 +32,18 @@ import (
 	"github.com/robert-mcdermott/collomia/internal/skills"
 	"github.com/robert-mcdermott/collomia/internal/taskmode"
 	"github.com/robert-mcdermott/collomia/internal/tools"
+	"github.com/robert-mcdermott/collomia/internal/userconfig"
 )
 
 type Runtime struct {
-	Workspace   string
-	TaskMode    taskmode.Mode
-	Config      appconfig.Config
-	Agent       *agent.Agent
-	Registry    *tools.Registry
+	Workspace string
+	TaskMode  taskmode.Mode
+	Config    appconfig.Config
+	Agent     *agent.Agent
+	Registry  *tools.Registry
+	// scratch is this session's scratch directory outside the workspace,
+	// created the first time the Work profile can use one.
+	scratch     string
 	Permissions *permission.Manager
 	Skills      skills.Catalog
 	MCP         *mcpclient.Manager
@@ -260,6 +264,10 @@ type Options struct {
 	// Asker lets the agent pause and ask the user a typed question. When
 	// nil (headless), the ask_user tool is not registered.
 	Asker func(ctx context.Context, question string, options []string) (string, error)
+	// Handoff runs a command attached to the user's own terminal and reports
+	// what it printed and how it exited. Only an interactive front end can
+	// supply one; without it the hand-off tool is not offered.
+	Handoff func(ctx context.Context, command string) (tools.HandoffResult, error)
 	// OrchestratedGoal opts this runtime into the internal graph controller
 	// using an already-approved logical plan. It remains an
 	// evaluation/embedder seam; the user preview activates only through
@@ -511,6 +519,9 @@ func New(ctx context.Context, opts Options) (*Runtime, error) {
 			}
 		}
 	}
+	if opts.Handoff != nil && tools.HandoffSupported() {
+		registry.Add(tools.HandoffTool{Workspace: workspace, Run: opts.Handoff})
+	}
 	if opts.Asker != nil {
 		registry.Add(askUserTool(opts.Asker))
 	}
@@ -594,6 +605,7 @@ func New(ctx context.Context, opts Options) (*Runtime, error) {
 	agentRuntime.SetGoalWriterVerifier(func(verifyCtx context.Context, id string) ([]agent.DelegateVerification, error) {
 		return runtime.VerifyDelegateSuite(verifyCtx, id, nil)
 	})
+	runtime.applyReach()
 	if err := runtime.alignChangeTurns(); err != nil {
 		runtime.Close()
 		return nil, err
@@ -1858,6 +1870,7 @@ func (r *Runtime) SwitchSession(id string) error {
 	r.Agent.SetUsage(sess.Usage())
 	r.Agent.SetTaskMode(mode)
 	r.TaskMode = mode
+	r.applyReach()
 	sess.FlushInterrupted()
 	r.Agent.SetHooks(sess.AppendMessage, sess.AppendCompaction)
 	r.Agent.SetPersistenceGuard(sess.Err)
@@ -2053,6 +2066,10 @@ func (r *Runtime) Close() {
 	if r.Session != nil {
 		r.Session.Close()
 	}
+	if r.scratch != "" {
+		// Removes the directory only when nothing was put in it.
+		_ = os.Remove(r.scratch)
+	}
 	logging.Close(r.Logger)
 }
 func (r *Runtime) Select(providerName, model string) error {
@@ -2129,7 +2146,129 @@ func (r *Runtime) SetTaskMode(value string) error {
 	}
 	r.TaskMode = mode
 	r.Agent.SetTaskMode(mode)
+	r.applyReach()
 	return nil
+}
+
+// scratchRetention is how long a scratch directory is kept after it was
+// last written. Scratch files are throwaway by definition, and nothing else
+// would ever remove a directory a session left files in.
+const scratchRetention = 30 * 24 * time.Hour
+
+// pruneScratch removes scratch directories nothing has written for longer
+// than scratchRetention. It looks only at directories directly inside root,
+// judges each by the newest of its own and its top-level entries' times, and
+// leaves anything it cannot read.
+func pruneScratch(root string, now time.Time) {
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue // a symlink or a stray file is not ours to follow or judge
+		}
+		dir := filepath.Join(root, entry.Name())
+		info, err := entry.Info()
+		if err != nil {
+			continue
+		}
+		newest := info.ModTime()
+		children, err := os.ReadDir(dir)
+		if err != nil {
+			continue
+		}
+		for _, child := range children {
+			if childInfo, err := child.Info(); err == nil && childInfo.ModTime().After(newest) {
+				newest = childInfo.ModTime()
+			}
+		}
+		if now.Sub(newest) > scratchRetention {
+			_ = os.RemoveAll(dir)
+		}
+	}
+}
+
+// ReadsAnywhere reports whether the active task profile may read outside the
+// workspace without asking: Work under permissions.work_reach "anywhere".
+//
+// It also requires the sandbox to allow reads outside the workspace. A user
+// who confined command reads has said where reading stops, and the file tools
+// should not reach past a line the commands are held to.
+func (r *Runtime) ReadsAnywhere() bool {
+	if r == nil || r.TaskMode != taskmode.Work {
+		return false
+	}
+	permissions := r.Config.Permissions
+	return permissions.WorkReach != appconfig.WorkReachWorkspace && permissions.SandboxAllowReadOutsideWorkspace
+}
+
+// applyReach brings the file tools and the permission layer in line with the
+// active task profile. Call it whenever the profile changes.
+func (r *Runtime) applyReach() {
+	on := r.ReadsAnywhere()
+	if r.Registry != nil {
+		r.Registry.Guard().SetReadAnywhere(on)
+	}
+	if r.Permissions != nil {
+		r.Permissions.SetOutsideReads(on)
+		if r.Registry != nil {
+			guard := r.Registry.Guard()
+			// A folder the user allows in the approval dialog becomes
+			// writable by the file tools and the command sandbox as well.
+			r.Permissions.OnFolderGrant(func(dir string) { guard.AddWriteRoot(dir) })
+		}
+	}
+	if r.Agent == nil {
+		return
+	}
+	if !on {
+		r.Agent.SetScratchDir("")
+		return
+	}
+	r.Agent.SetScratchDir(r.ensureScratch())
+}
+
+// ensureScratch creates this session's scratch directory under the user's
+// Collomia root and makes it writable by the tools. It returns "" when the
+// directory cannot be made, and the workspace's .collomia-tmp/ is used.
+//
+// Work can be started in any folder, including the home directory, and a
+// helper script written beside someone's documents is litter they did not
+// ask for.
+func (r *Runtime) ensureScratch() string {
+	if r.scratch != "" {
+		return r.scratch
+	}
+	if r.Registry == nil || r.Permissions == nil {
+		return ""
+	}
+	name := time.Now().UTC().Format("20060102-150405")
+	if r.Session != nil && r.Session.Meta.ID != "" {
+		name = r.Session.Meta.ID
+	}
+	root, err := userconfig.Path("scratch")
+	if err != nil {
+		return ""
+	}
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		return ""
+	}
+	pruneScratch(root, time.Now())
+	// A directory of its own, even for two sessions started in the same
+	// second or two processes resuming one session: sharing one would let
+	// either remove or overwrite the other's files.
+	dir, err := os.MkdirTemp(root, name+"-")
+	if err != nil {
+		return ""
+	}
+	resolved := r.Registry.Guard().AddWriteRoot(dir)
+	if resolved == "" {
+		return ""
+	}
+	r.Permissions.GrantFolder(resolved)
+	r.scratch = resolved
+	return resolved
 }
 
 // SelectAgent applies a named primary profile without resetting conversation

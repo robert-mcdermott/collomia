@@ -151,6 +151,109 @@ It is evaluated last. A deny or prompt rule, credential protection (`cat .env`
 still prompts), the one-time confirmation, and the `allowlist` posture are all
 decided before it.
 
+### Where Work reads
+
+`permissions.work_reach` decides how far the Work task profile reads without
+a prompt. Under `anywhere` (the default) a read outside the workspace is
+treated as a read inside it: the read-only file tools resolve any path, and a
+shell command that only prints may name one. Under `workspace` Work is held
+to its folder, as Developer always is.
+
+This widens what a model can read without a person seeing a prompt, so the
+terms are stated exactly:
+
+- **Reading without asking is all it grants.** A write outside the workspace
+  is asked about in every autonomy mode, including `autopilot`. See
+  [Where Work writes](#where-work-writes).
+- **Credential stores are ruled on first.** A path the credential list
+  recognizes gets the `protect_credentials` answer before this setting is
+  consulted, for file tools and commands alike.
+- **A search does not open credential files.** `search_files` rooted outside
+  the workspace skips every file the credential list recognizes and reports
+  the count.
+- **A command that prints contents may not be pointed at a folder holding a
+  store.** `grep -r` on the home directory, `/`, `~/.config` or `~/.ssh`
+  asks. Programs that print names (`ls`, `find`, `du`, `stat`, `tree`) may.
+- **What the credential analysis cannot read is refused.** A path behind
+  `--flag=`, a wildcard given to a program that prints contents, a variable,
+  `~user`, and a backslash each take the command off the list.
+- **A closed set of programs.** Only programs that read the files they are
+  given. `git`, `go`, package managers and container tools stay inside the
+  workspace, because pointing them at another directory makes them read
+  configuration that can name a program to run.
+- **Rules come first.** A `deny` or `prompt` rule with a `path` applies to
+  the file tools. While any such rule exists the command half is withheld.
+- **It follows `sandbox_allow_read_outside_workspace`.** With that `false`
+  this setting has no effect.
+
+Its limits: the credential list is a list of well-known locations and file
+names, so a secret in an ordinary file is read as an ordinary file; a symlink
+is followed; and what Work reads enters the model's context and is sent to
+the provider, as everything a session reads is. Every outside read is in the
+audit ledger with the source `outside-read`.
+
+### Commands handed to your terminal
+
+`run_in_user_terminal` exists for steps that need the person: `sudo`, an
+interactive sign-in, a second factor. It is the one tool whose command runs
+with no containment at all, so its terms are fixed in code and not settable:
+
+- **A person approves every use.** The action carries a one-time
+  confirmation, which no autonomy mode, allow rule, session grant or sandbox
+  stand-in can satisfy. A `deny` rule and the catastrophic-command refusals
+  apply before it.
+- **The approval shows the exact command.** What runs is the text that was
+  shown, in a subshell, in the workspace directory.
+- **It runs as the person, in their terminal.** No sandbox, the full
+  environment, any network. That is the point: a confined command with no
+  terminal cannot answer a password prompt.
+- **What the person types is not captured.** Standard input is the terminal.
+  Standard output and error are copied to a temporary file as they are shown,
+  and that file, bounded to its last 64 KiB, is what the model receives.
+  `sudo` reads its password from the terminal device, so it is not in the
+  file. Anything the command prints is.
+- **The model never holds a password**, and the tool's description forbids
+  putting one in a command.
+- **Only where someone is present.** The tool is registered only by the
+  interactive front end, on macOS and Linux. A headless run and a delegated
+  agent do not have it.
+
+Its limit is the obvious one: an approved command does whatever it says, with
+your privileges. The approval dialog is the only control.
+
+### Where Work writes
+
+Under `work_reach: "anywhere"` a Work session can write in three places.
+
+- **The workspace**, as every session can.
+- **Its scratch directory**, `~/.collomia/scratch/<session>`, created with
+  mode 0700. It is granted at startup, so the file tools and sandboxed
+  commands write it without a prompt.
+- **A folder the user allows for the session.** A file tool given a path
+  outside the workspace resolves it and marks the action as outside, and the
+  permission layer asks. This is the division `allow_outside_workspace` has
+  always used: the path guard resolves, the permission layer decides. The
+  approval dialog offers the file's folder as a session grant.
+
+What a folder grant does, exactly:
+
+- It covers the folder and everything beneath it, by resolved path. A symlink
+  inside the folder that leads out of it is not followed into a write.
+- From then on a write there is decided as a workspace write: allowed by
+  `workspace` and `autopilot`, asked about by `ask`. Rules and credential
+  protection apply as they do in the workspace.
+- The folder is added to the command sandbox's writable roots for the rest
+  of the session.
+- It is never offered for the home directory itself, a filesystem root, or a
+  folder that holds a credential store. Those writes get a one-time prompt.
+- It is not offered at all without reach, so Developer and a session using
+  `allow_outside_workspace` keep the prompt they have always had.
+- It ends with the process. Nothing is written to configuration.
+
+Its limits: a grant is as wide as the folder, so allowing `~/Documents`
+allows every file in it; and an allowed folder is writable by any sandboxed
+command the session later runs, not only by the write that was approved.
+
 It is withheld entirely while any rule, or any delegated agent's restriction,
 asks or denies by `path`. Path rules match the paths a file tool declares and
 cannot see a shell command's arguments, so without this a `cat` would read,
@@ -448,6 +551,7 @@ a hidden mode:
 | `publication` | `off` | `prompt` | `deny` |
 | `unanalyzed_commands` | `sandbox` | `sandbox` | `prompt` |
 | `read_only_commands` | `allow` | `allow` | `prompt` |
+| `work_reach` | `anywhere` | `anywhere` | `workspace` |
 
 - Fields you set explicitly always win over the preset in the same layer,
   whichever is stricter.
@@ -465,7 +569,7 @@ a hidden mode:
   `sandbox_egress`, `sandbox_allow_read_outside_workspace`,
   `sandbox_tool_caches`, `command_env`, `network`, `commands`,
   `allow_outside_workspace`, `protect_credentials`, `publication`,
-  `unanalyzed_commands`, and `read_only_commands`, and applying identically to an explicit field and to a preset.
+  `unanalyzed_commands`, `read_only_commands`, and `work_reach`, and applying identically to an explicit field and to a preset.
   A project file's `frictionless` cannot undo
   a global `hardened`, and neither can a project file's explicit
   `"sandbox": "off"`. Refusals are listed by `collo config show` and
@@ -1051,7 +1155,8 @@ remains in the serial primary lane, as does every parent-workspace write. The
 workers reuse the governed delegated-agent path in planning mode: inherited-
 or-tighter permissions, distinct audit/task identity, no write worktree, no
 commands, no shared-plan mutation, no recursive delegation, and no graph-
-control tools. Both graph meta-tools are removed from the cloned registry and
+control tools. The read-only commands an ordinary read-only delegate may run
+are withheld from these workers by a separate check. Both graph meta-tools are removed from the cloned registry and
 blocked again at call execution, so fabricating a hidden call grants nothing.
 A fixed persisted envelope limits automatic reads to eight starts, 64,000
 tokens, fifteen minutes total wall time, five minutes per attempt, two attempts
@@ -1231,6 +1336,32 @@ an agent-level `allow` rule. Parent and built-in denials remain additive, and a
 child cannot enable outside-workspace access, network access, user-data reads,
 or a weaker sandbox policy that the parent did not have. Disabled tools are
 checked again at execution time, not merely hidden from the model's tool list.
+
+A read-only delegate cannot change the workspace. It has the read-only file
+tools, and since the release after v0.7.0 it may call `run_command` for a
+command the shell analysis marks read-only. The terms:
+
+- **The analysis decides, and it is the same one that lets a read-only
+  command run without a prompt.** It marks a command read-only only when it
+  read all of it and found a closed set of printing programs, no output
+  redirection, no network use, no publication and nothing needing
+  confirmation. A command it cannot fully read is not read-only.
+- **Refusal is enforced where the call runs**, not by hiding the tool. A
+  command outside the set is refused before the permission layer is asked,
+  so it cannot be approved by a prompt, a rule or autopilot.
+- **Allowed commands still pass the delegate's permissions**:
+  `read_only_commands: "prompt"`, `deny` rules, the `allowlist` posture,
+  credential protection and the profile's own restrictions.
+- **An edited command is checked again.** The approval dialog can rewrite a
+  command; a rewrite that is not read-only is refused.
+- **It inherits the parent's outside reads and nothing more.** In a Work
+  session with `work_reach: "anywhere"`, a read-only delegate reads outside
+  the workspace as the parent does, credential stores excepted.
+- **Its limit is the analysis.** This is a reading of the command's text. A
+  printing program with a behaviour the analysis does not know about would
+  be let through, as it would for the primary agent. The OS sandbox still
+  confines the command's writes when it is on.
+- **Not Orchestrated Goal workers, and not `/plan`.** Neither runs commands.
 
 Every child gets a distinct permission manager and its own ledger handle,
 writing to the workspace ledger under its own actor and task identity — so

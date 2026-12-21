@@ -181,3 +181,25 @@ func TestEveryPublishedLocationClassifies(t *testing.T) {
 		}
 	}
 }
+
+func TestEnclosesFindsStoresBeneathADirectory(t *testing.T) {
+	home := filepath.FromSlash("/home/dev")
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	for _, dir := range []string{"/", "/home", "/home/dev", "/home/dev/.ssh", "/home/dev/.aws", "/home/dev/.config", "/home/dev/.config/gcloud", "/HOME/DEV/.SSH"} {
+		if Encloses(filepath.FromSlash(dir)) == "" {
+			t.Errorf("%s holds a credential store", dir)
+		}
+	}
+	for _, dir := range []string{"/home/dev/Documents", "/home/dev/.config/nvim", "/etc", "/var/log", "/home/dev-backup", "/home/dev/.aws/credentials", "/home/dev/.sshx", ""} {
+		if label := Encloses(filepath.FromSlash(dir)); label != "" {
+			t.Errorf("%q reported as holding %q", dir, label)
+		}
+	}
+	if EnclosesArgument("~", "") == "" || EnclosesArgument("~/.config", "") == "" || EnclosesArgument("..", filepath.FromSlash("/home/dev/work")) == "" {
+		t.Error("home shorthand and relative paths must resolve before the check")
+	}
+	if EnclosesArgument("~/Documents", "") != "" || EnclosesArgument("-r", "") != "" {
+		t.Error("an ordinary folder or a flag encloses nothing")
+	}
+}

@@ -67,6 +67,11 @@ type Analysis struct {
 	// starting directory. See readonly.go. It is a report, like the fields
 	// above; permissions.read_only_commands rules on it.
 	ReadOnly bool
+	// ReadOnlyOutside is true when the command would be ReadOnly but for
+	// naming a path outside the workspace, and names no credential store.
+	// `cat /etc/hosts`, `ls ~/Downloads`. A session that may read outside its
+	// workspace treats it as ReadOnly; every other session asks.
+	ReadOnlyOutside bool
 }
 
 // wrappers run another command given as their arguments; the wrapped command
@@ -139,7 +144,7 @@ func analyzeAt(command, workspace, cwd string) Analysis {
 		// Nothing recognizable (e.g. bare assignments); treat as opaque.
 		a.flag("no executable could be identified")
 	}
-	a.ReadOnly = readOnlyCommand(&a, segments)
+	a.ReadOnly, a.ReadOnlyOutside = readOnlyCommand(&a, segments, workspace)
 	return a
 }
 

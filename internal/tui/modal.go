@@ -323,6 +323,8 @@ func capabilityLabel(kind string) string {
 		return "net"
 	case permission.CapabilityServer:
 		return "server"
+	case permission.CapabilityFolder:
+		return "folder"
 	case permission.CapabilityCredential:
 		return "secret"
 	case permission.CapabilityPublication:
@@ -366,6 +368,11 @@ func describeGrant(capabilities []permission.Capability) string {
 		// the button has to say so.
 		if capability.Kind == permission.CapabilityServer {
 			parts = append(parts, "every "+summarizeValues(capability.Values)+" tool")
+			continue
+		}
+		// A folder grant covers everything beneath it, not the one file.
+		if capability.Kind == permission.CapabilityFolder {
+			parts = append(parts, "writes under "+summarizeValues(capability.Values))
 			continue
 		}
 		parts = append(parts, capabilityLabel(capability.Kind)+" "+summarizeValues(capability.Values))

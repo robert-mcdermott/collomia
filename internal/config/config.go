@@ -311,6 +311,18 @@ type Permissions struct {
 	// to a file, and no network. A command that reaches a credential store
 	// still gets that prompt first, and commands=allowlist still asks.
 	ReadOnlyCommands string `json:"read_only_commands,omitempty"`
+	// WorkReach decides how far the Work task profile reads without asking:
+	// "anywhere" (the default) lets the read-only file tools and shell
+	// commands that only print read outside the workspace, and "workspace"
+	// keeps Work to its folder as Developer is.
+	//
+	// System administration reads /etc and log directories, and data work
+	// pulls from ~/Downloads; neither lives in one folder. A credential
+	// store still gets its own prompt, and a rule that names a path still
+	// applies. A write outside the workspace asks in every autonomy mode, and
+	// the user may allow its folder for the session. It has no effect in
+	// Developer, or when sandbox_allow_read_outside_workspace is false.
+	WorkReach string `json:"work_reach,omitempty"`
 	// ProtectCredentials decides what happens when an action reaches a
 	// well-known credential store — an SSH or GPG private key, a cloud CLI
 	// token cache, a registry authentication file, an environment file:
@@ -545,6 +557,7 @@ func Defaults() Config {
 			Publication:                      PublicationPrompt,
 			UnanalyzedCommands:               UnanalyzedSandbox,
 			ReadOnlyCommands:                 ReadOnlyAllow,
+			WorkReach:                        WorkReachAnywhere,
 			DeniedCommands: []string{
 				`(?i)(^|[;&|]\s*)(rm\s+-[^\s]*(rf|fr)[^\s]*|rmdir\s+/s)\s+([/~]|\.{1,2}|\*|[a-z]:\\)($|\s)`,
 				`(?i)(^|[;&|]\s*)(del|erase)\s+(?:/[^\s]+\s+)*[a-z]:\\(?:\*|\.\*)?($|\s)`,
@@ -731,6 +744,17 @@ func ReadOnlyCommandSettings() []string {
 	return []string{ReadOnlyAllow, ReadOnlyPrompt}
 }
 
+// Settings for permissions.work_reach, from weakest to strongest.
+const (
+	WorkReachAnywhere  = "anywhere"
+	WorkReachWorkspace = "workspace"
+)
+
+// WorkReachSettings lists the selectable settings in increasing strictness.
+func WorkReachSettings() []string {
+	return []string{WorkReachAnywhere, WorkReachWorkspace}
+}
+
 // Settings for permissions.protect_credentials, from weakest to strongest.
 const (
 	ProtectCredentialsOff    = "off"
@@ -780,6 +804,7 @@ type preset struct {
 	Publication                      string
 	UnanalyzedCommands               string
 	ReadOnlyCommands                 string
+	WorkReach                        string
 	AllowOutsideWorkspace            bool
 }
 
@@ -807,6 +832,7 @@ var presets = map[string]preset{
 		Publication:                      PublicationPrompt,
 		UnanalyzedCommands:               UnanalyzedSandbox,
 		ReadOnlyCommands:                 ReadOnlyAllow,
+		WorkReach:                        WorkReachAnywhere,
 	},
 	PresetHardened: {
 		// The strongest bundle an ordinary toolchain can still work under.
@@ -825,6 +851,7 @@ var presets = map[string]preset{
 		Publication:                      PublicationDeny,
 		UnanalyzedCommands:               UnanalyzedPrompt,
 		ReadOnlyCommands:                 ReadOnlyPrompt,
+		WorkReach:                        WorkReachWorkspace,
 	},
 	PresetFrictionless: {
 		// An explicit opt-out for users whose toolchain fights containment.
@@ -841,6 +868,7 @@ var presets = map[string]preset{
 		Publication:                      PublicationOff,
 		UnanalyzedCommands:               UnanalyzedSandbox,
 		ReadOnlyCommands:                 ReadOnlyAllow,
+		WorkReach:                        WorkReachAnywhere,
 	},
 }
 
@@ -883,6 +911,7 @@ func (c *Config) applyPreset(name, layer string, declared map[string]bool) {
 	set("protect_credentials", func() { c.Permissions.ProtectCredentials = bundle.ProtectCredentials })
 	set("unanalyzed_commands", func() { c.Permissions.UnanalyzedCommands = bundle.UnanalyzedCommands })
 	set("read_only_commands", func() { c.Permissions.ReadOnlyCommands = bundle.ReadOnlyCommands })
+	set("work_reach", func() { c.Permissions.WorkReach = bundle.WorkReach })
 	set("publication", func() { c.Permissions.Publication = bundle.Publication })
 }
 
@@ -912,6 +941,7 @@ var containmentRank = map[string]map[string]int{
 	"protect_credentials": {"off": 0, "": 1, ProtectCredentialsPrompt: 1, ProtectCredentialsDeny: 2},
 	"unanalyzed_commands": {"": 0, UnanalyzedSandbox: 0, UnanalyzedPrompt: 1},
 	"read_only_commands":  {"": 0, ReadOnlyAllow: 0, ReadOnlyPrompt: 1},
+	"work_reach":          {"": 0, WorkReachAnywhere: 0, WorkReachWorkspace: 1},
 	"publication":         {"off": 0, "": 1, PublicationPrompt: 1, PublicationDeny: 2},
 }
 
@@ -969,6 +999,7 @@ func tightenContainment(inherited, declared Permissions) (Permissions, []Clamped
 	enum("read_only_commands", inherited.ReadOnlyCommands, declared.ReadOnlyCommands, func(v string) {
 		result.ReadOnlyCommands = v
 	})
+	enum("work_reach", inherited.WorkReach, declared.WorkReach, func(v string) { result.WorkReach = v })
 	boolean("sandbox_allow_network", inherited.SandboxAllowNetwork, declared.SandboxAllowNetwork, func(v bool) { result.SandboxAllowNetwork = v })
 	boolean("sandbox_allow_read_outside_workspace", inherited.SandboxAllowReadOutsideWorkspace, declared.SandboxAllowReadOutsideWorkspace, func(v bool) {
 		result.SandboxAllowReadOutsideWorkspace = v
@@ -1257,6 +1288,7 @@ func (c Config) ValidateFields() []FieldError {
 		enumField{field: "permissions.publication", value: c.Permissions.Publication, allowed: PublicationSettings(), optional: true},
 		enumField{field: "permissions.unanalyzed_commands", value: c.Permissions.UnanalyzedCommands, allowed: UnanalyzedCommandSettings(), optional: true},
 		enumField{field: "permissions.read_only_commands", value: c.Permissions.ReadOnlyCommands, allowed: ReadOnlyCommandSettings(), optional: true},
+		enumField{field: "permissions.work_reach", value: c.Permissions.WorkReach, allowed: WorkReachSettings(), optional: true},
 	)
 	for i, root := range c.Permissions.SandboxWritableRoots {
 		if strings.TrimSpace(root) == "" {

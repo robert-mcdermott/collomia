@@ -24,6 +24,50 @@ boundaries, and non-goals. These waves do not reopen completed milestones.
   default) merged in pull request 37. All of it awaits user testing. The
   plan's status table and its "as built" sections say what is left and which
   decisions are open.
+- **Wave C, first slice (2026-12-20), on `wave43-work-agent`: Work reads
+  anywhere.** The user answered the plan's fourth decision: Work reads
+  anywhere but credential stores.
+  - `permissions.work_reach` (`anywhere` by default, `workspace` under
+    `hardened`, monotonic) lets Work's read-only file tools and print-only
+    shell commands read outside the workspace without a prompt.
+  - Credential stores are ruled on first; `search_files` skips them outside
+    the workspace; a program that prints contents may not be pointed at a
+    folder holding a store.
+  - Work no longer offers the Git wrappers, language-server tools,
+    `detect_verification` or `search_symbols`.
+  - Second slice: an outside write asks in every mode and the dialog can
+    allow its folder for the session (file tools and sandbox); a scratch
+    directory per session under `~/.collomia/scratch/`; `collo work`.
+  - Checked by unit tests and two live runs with `deepseek-v4.1-flash:cloud`
+    in a folder with no Git repository. Not user tested.
+  - Open question for the user: in `workspace` mode a command that is not
+    read-only still asks, which is what stands between Work and the wave's
+    gate of one prompt per task.
+  - Third slice: a context block with each user message (date, folder,
+    platform, autonomy, sandbox), under the lean prompt in both profiles.
+  - Fourth slice: `run_command` hands a command still running at its
+    timeout to the background-process tools (lean prompt only; PTY and
+    `strict` still terminate).
+  - Decided by the user on 2026-12-20: `workspace` mode keeps asking about
+    commands; only `autopilot` lets the sandbox stand in. The wave's gate was
+    reworded to match.
+  - Fifth slice: `run_in_user_terminal` hands a password step to the user's
+    own terminal (always asks; interactive macOS and Linux only); scratch
+    directories are per session and pruned after 30 days; undo hint.
+  - The gate's `autopilot` half passed: five live tasks, no prompts, 13 to
+    55 seconds each. The `workspace` half needs a person at the dialog.
+  - Sixth slice: `send_input` for processes started with `stdin: true`; a
+    `host:` line in the context block for sessions over SSH. `ssh` targets
+    were already scoped per host.
+  - Seventh slice, the last in the wave: read-only delegates run commands
+    the shell analysis marks read-only, refused otherwise at execution; a
+    delegate of a Work session inherits its reach. Graph workers and `/plan`
+    are unchanged. One live run: two delegates, twelve read-only commands,
+    no prompts.
+- **Release (2026-12-18): v0.7.0 published.** The tag workflow passed, the
+  draft's checksums and attestations were verified, and the release is marked
+  Latest. Its notes were written from the changelog. The PowerShell installer
+  was not run against the published release.
 - **Release (2026-12-17): v0.7.0 preparation, on `release-v0.7.0`.** The user
   asked when the next release could be published and chose a stable v0.7.0
   over a `v0.7.0-beta.1` prerelease.

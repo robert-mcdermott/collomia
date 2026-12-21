@@ -5,6 +5,104 @@ reconstructing them after the fact would produce a plausible account rather than
 an accurate one; their history is in the Git log and in
 [docs/ROADMAP_HISTORY.md](docs/ROADMAP_HISTORY.md).
 
+## Unreleased
+
+### Changed
+
+- **Work reads outside its folder without asking.** System administration
+  reads `/etc` and logs, and data work pulls from `~/Downloads`. In the Work
+  task profile, `read_file`, `list_files`, `search_files`, `view_image` and
+  `validate_artifact` now take any path, and a shell command that only prints
+  may name one: `cat /etc/hosts`, `ls ~/Downloads`,
+  `grep -rn error /var/log/app`.
+  - A credential store still asks: an SSH key, a cloud token file, a `.env`.
+    A search started outside the workspace skips those files and says how
+    many.
+  - A command that prints file contents still asks when pointed at a folder
+    that holds a credential store, such as `grep -r token ~`. `ls ~` does
+    not.
+  - Developer is unchanged.
+  - It follows `sandbox_allow_read_outside_workspace`: with that `false`,
+    Work stays in its folder.
+  - `"permissions": {"work_reach": "workspace"}` turns it off; the `hardened`
+    preset does.
+- **Read-only delegates can run commands that only read.** A delegated
+  investigation used to have the file tools and nothing else. It can now
+  call `run_command` for what the shell analysis marks read-only: `ls`,
+  `cat`, `grep`, `find`, `wc`, `git log` and the like.
+  - Anything else is refused without a prompt, with the reason.
+  - Your settings apply as they do to the primary agent:
+    `read_only_commands: "prompt"` asks, and `deny` rules, the `allowlist`
+    posture and credential protection all hold.
+  - A delegate started from a Work session that reads outside its folder
+    does too.
+  - An Orchestrated Goal worker and `/plan` are unchanged: neither runs
+    commands.
+  - Not on Windows, where no command is classified read-only.
+  - An agent profile with a `tools` list gets `run_command` only if the list
+    names it.
+- **Work can write outside its folder, asking once per folder.** A file tool
+  given a path outside the workspace used to fail. In Work it now asks, in
+  every autonomy mode, and the dialog's `G` answer allows that folder for the
+  session, for the file tools and for sandboxed commands.
+  - The home directory itself, a filesystem root and a folder holding a
+    credential store are never offered; those writes are approved one at a
+    time.
+  - `/security` lists the folders a session may write.
+- **Work keeps scratch files out of your folder.** A Work session gets
+  `~/.collomia/scratch/<session>` for helper scripts and intermediate files,
+  in place of `.collomia-tmp/` in the workspace. It is removed at the end of
+  the session if empty, and otherwise once nothing in it has been written for
+  30 days.
+- **A command that outlives its timeout keeps running.** `run_command` used
+  to kill a command at its timeout, which left its effects unknown. It now
+  hands the command to the background-process tools and tells the model it
+  has not finished, with the id for `process_output` and `stop_process`.
+  - It shows in `/ps`, and ends with the session like any background process.
+  - A test run in that state is not reported as passed.
+  - Commands run with `pty: true`, and every command under
+    `options.completion: "strict"`, are still terminated at the timeout.
+- **Work offers fewer tools.** The Git wrappers, the language-server tools,
+  `detect_verification` and `search_symbols` are left out of Work: 12 fewer
+  tool definitions in every request. `git status` through `run_command` still
+  works. An agent profile that names one of them in `tools` keeps it.
+
+### Added
+
+- **Each message tells the model the date and what it may do.** A short
+  block travels with every message you send: the date and time, the folder,
+  the platform and shell, the autonomy level, and whether commands are
+  sandboxed. Models otherwise guess the year they were trained in. It is not
+  shown in the transcript, it is saved with the session so a resumed
+  conversation repeats it exactly, and it is left out under
+  `options.completion: "strict"` and for delegated agents.
+- **Steps that need your password can be handed to you.** A new tool,
+  `run_in_user_terminal`, lets the model propose one command for you to run
+  in your own terminal: `sudo`, an interactive sign-in. You see the exact
+  command and approve it every time; it runs outside the sandbox as you;
+  what you type goes to the program; and the model gets the output and exit
+  status. Interactive sessions on macOS and Linux only.
+- **`send_input` answers a background program's questions.** Start a process
+  with `stdin: true` and the model can reply to "Proceed? [y/N]" with
+  `send_input`. Standard input stays closed unless asked for.
+- A session running on a machine reached over SSH tells the model so, with
+  the host name, in the per-message context block.
+- `collo work` starts the interactive session in the Work task profile in the
+  current folder. It is `collo --mode work`.
+
+### Fixed
+
+- `list_files` no longer fails because one folder beneath the one listed
+  cannot be read. It skips that folder.
+
+### Upgrade notes
+
+- To keep Work reading only its own folder, set
+  `"permissions": {"work_reach": "workspace"}`.
+- A Work session that relied on `git_status`, `git_diff` or another
+  repository tool should use `run_command`, switch to Developer with
+  `/mode developer`, or name the tool in an agent profile.
+
 ## v0.7.0
 
 This release makes Collomia faster and harder to get stuck: the model decides

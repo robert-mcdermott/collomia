@@ -52,6 +52,13 @@ type Message struct {
 	// ReasoningState is the provider-bound reasoning an adapter replays to
 	// the endpoint that issued it (see ReasoningState). Never rendered.
 	ReasoningState *ReasoningState `json:"reasoning_state,omitempty"`
+	// Context holds facts about the moment a user message was sent: the
+	// date, the folder, the platform, the autonomy level. The agent places
+	// it ahead of Content when it builds a request and clears this field, so
+	// no adapter sees it. It is model context, not something the user said,
+	// and is not displayed. Stored with the message so every later request
+	// repeats it byte for byte.
+	Context string `json:"context,omitempty"`
 	// Pinned marks a runtime-authored snapshot of the session's pinned state
 	// (the live plan), recorded into the conversation for providers whose
 	// reasoning is bound to the exact conversation prefix. It is model

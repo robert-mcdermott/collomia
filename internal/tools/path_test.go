@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -8,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/robert-mcdermott/collomia/internal/diffmodel"
 )
 
 func TestPathGuardContainsWorkspaceAndSymlinks(t *testing.T) {
@@ -208,5 +211,133 @@ func TestEditFileRequiresUniqueMatch(t *testing.T) {
 	}
 	if result == "" {
 		t.Fatal("missing result")
+	}
+}
+
+func TestReachResolvesOutsidePathsAndMarksThemOutside(t *testing.T) {
+	workspace, outside := t.TempDir(), t.TempDir()
+	notes := filepath.Join(outside, "notes.txt")
+	if err := os.WriteFile(notes, []byte("needle here\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	guard, err := NewPathGuard(workspace, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := guard.ResolveRead(notes); err == nil {
+		t.Fatal("an outside read resolved before reach was turned on")
+	}
+	if _, _, err := guard.ResolveWrite(notes); err == nil {
+		t.Fatal("an outside write resolved before reach was turned on")
+	}
+	guard.SetReadAnywhere(true)
+	for name, resolve := range map[string]func(string) (string, bool, error){"read": guard.ResolveRead, "write": guard.ResolveWrite} {
+		resolved, isOutside, err := resolve(notes)
+		if err != nil || !isOutside {
+			// Marked outside is what makes the permission layer ask.
+			t.Fatalf("outside %s: %q outside=%v err=%v", name, resolved, isOutside, err)
+		}
+	}
+	if _, _, err := guard.Resolve(notes); err == nil {
+		t.Fatal("the strict path, which the repository tools use, resolved an outside file")
+	}
+	// A tool that copied the guard before the profile changed still sees it.
+	copied := *guard
+	guard.SetReadAnywhere(false)
+	if _, _, err := copied.ResolveRead(notes); err == nil {
+		t.Fatal("a copy of the guard kept reading outside after reach was turned off")
+	}
+	if _, _, err := copied.MutationTarget(notes); err == nil {
+		t.Fatal("a copy of the guard kept writing outside after reach was turned off")
+	}
+}
+
+func TestWriteRootAdmitsAFolderAndNothingBesideIt(t *testing.T) {
+	workspace, allowed, other := t.TempDir(), t.TempDir(), t.TempDir()
+	guard, err := NewPathGuard(workspace, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := guard.AddWriteRoot(allowed)
+	if root == "" || len(guard.WriteRoots()) != 1 {
+		t.Fatalf("write root not recorded: %q %v", root, guard.WriteRoots())
+	}
+	if guard.AddWriteRoot(filepath.Join(allowed, "missing")) != "" {
+		t.Fatal("a folder that does not exist was recorded")
+	}
+	inside := filepath.Join(allowed, "sub", "report.md")
+	if err := os.MkdirAll(filepath.Dir(inside), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, resolve := range map[string]func(string) (string, bool, error){"read": guard.ResolveRead, "write": guard.ResolveWrite} {
+		if _, isOutside, err := resolve(inside); err != nil || !isOutside {
+			t.Fatalf("%s beneath the write root: outside=%v err=%v", name, isOutside, err)
+		}
+		if _, _, err := resolve(filepath.Join(other, "x.txt")); err == nil {
+			t.Fatalf("%s beside the write root resolved", name)
+		}
+	}
+	args, _ := json.Marshal(map[string]any{"path": inside, "content": "ok\n"})
+	if _, err := (WriteFileTool{Guard: guard, Tracker: diffmodel.NewTracker(workspace)}).Execute(context.Background(), args); err != nil {
+		t.Fatalf("write beneath the write root: %v", err)
+	}
+	if data, _ := os.ReadFile(inside); string(data) != "ok\n" {
+		t.Fatalf("file not written: %q", data)
+	}
+	// A link planted inside the allowed folder does not widen it.
+	if runtime.GOOS != "windows" {
+		link := filepath.Join(allowed, "escape")
+		if err := os.Symlink(other, link); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := guard.ResolveWrite(filepath.Join(link, "x.txt")); err == nil {
+			t.Fatal("a symlink inside the write root led a write out of it")
+		}
+	}
+	command := RunCommandTool{Workspace: workspace, Guard: guard}
+	found := false
+	for _, writable := range command.resolvedWritableRoots() {
+		found = found || writable == root
+	}
+	if !found {
+		t.Fatalf("the command sandbox does not admit the write root: %v", command.resolvedWritableRoots())
+	}
+}
+
+func TestSearchOutsideTheWorkspaceSkipsCredentialFiles(t *testing.T) {
+	workspace, outside := t.TempDir(), t.TempDir()
+	for name, body := range map[string]string{"notes.txt": "needle in notes\n", ".env": "needle=secret\n", "server.key": "needle key\n"} {
+		if err := os.WriteFile(filepath.Join(outside, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	guard, err := NewPathGuard(workspace, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	guard.SetReadAnywhere(true)
+	args, _ := json.Marshal(map[string]any{"path": outside, "pattern": "needle"})
+	out, err := SearchFilesTool{Guard: guard}.Execute(context.Background(), args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "needle in notes") {
+		t.Errorf("the ordinary file was not searched:\n%s", out)
+	}
+	if strings.Contains(out, "secret") || strings.Contains(out, "needle key") {
+		t.Errorf("a credential file's contents were returned:\n%s", out)
+	}
+	if !strings.Contains(out, "2 credential file(s) were not searched") {
+		t.Errorf("the result does not say what was left out:\n%s", out)
+	}
+	// The tool reports the resolved path. A temporary directory can be
+	// spelled another way: through a symlink on macOS, by its short 8.3
+	// name on Windows.
+	resolved, err := filepath.EvalSymlinks(outside)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, filepath.ToSlash(resolved)) {
+		t.Errorf("an outside match should be reported by its full path %s:\n%s", filepath.ToSlash(resolved), out)
 	}
 }

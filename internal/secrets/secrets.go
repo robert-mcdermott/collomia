@@ -157,6 +157,65 @@ func classifyUnderHome(normalized, home string) string {
 	return ""
 }
 
+// Encloses reports the label of a home-anchored credential store that the
+// given directory is, or contains somewhere beneath it, or "" when it holds
+// none. The home directory, its parents, ~/.config and ~/.ssh all enclose one;
+// ~/Documents does not.
+//
+// Classify answers for a path that names a store. This answers for a path
+// that a recursive reader would walk into one from, which is the question a
+// session allowed to read outside its workspace has to ask before it lets
+// `grep -r` loose on a directory. Only the home-anchored table is consulted:
+// a .env or a .pem can sit anywhere, and a walk meets those one file at a
+// time, where Classify sees them.
+func Encloses(candidate string) string {
+	if strings.TrimSpace(candidate) == "" {
+		return ""
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return ""
+	}
+	normalized := strings.ToLower(filepath.ToSlash(filepath.Clean(candidate)))
+	home = strings.ToLower(filepath.ToSlash(filepath.Clean(home)))
+	for _, entry := range homeAnchored {
+		store := home + "/" + strings.TrimSuffix(strings.ToLower(entry.rel), "/")
+		if normalized == store && strings.HasSuffix(entry.rel, "/") {
+			return entry.label
+		}
+		if _, inside := relativeTo(store, normalized); inside {
+			return entry.label
+		}
+	}
+	return ""
+}
+
+// EnclosesArgument is Encloses for a token taken from a command line, with
+// the same textual expansion ClassifyArgument applies.
+func EnclosesArgument(token, cwd string) string {
+	expanded, ok := expandArgument(token, cwd)
+	if !ok {
+		return ""
+	}
+	return Encloses(expanded)
+}
+
+// expandArgument resolves a command-line token to the path it names.
+func expandArgument(token, cwd string) (string, bool) {
+	token = strings.Trim(strings.TrimSpace(token), `"'`)
+	if token == "" || strings.HasPrefix(token, "-") {
+		return "", false
+	}
+	expanded := expandHomeShorthand(token)
+	if expanded == "" {
+		return "", false
+	}
+	if !filepath.IsAbs(expanded) && !strings.HasPrefix(filepath.ToSlash(expanded), "/") && cwd != "" {
+		expanded = filepath.Join(cwd, expanded)
+	}
+	return expanded, true
+}
+
 // relativeTo reports candidate's path relative to root, and whether candidate
 // is inside root at all. It compares path segments rather than string
 // prefixes, so "/home/rob-backup" is not treated as living under "/home/rob".
@@ -191,16 +250,9 @@ func isExemptSSHFile(base string) bool {
 // real target is hidden behind a variable or a substitution is separately
 // reported as uninspectable, which already forces approval.
 func ClassifyArgument(token, cwd string) string {
-	token = strings.Trim(strings.TrimSpace(token), `"'`)
-	if token == "" || strings.HasPrefix(token, "-") {
+	expanded, ok := expandArgument(token, cwd)
+	if !ok {
 		return ""
-	}
-	expanded := expandHomeShorthand(token)
-	if expanded == "" {
-		return ""
-	}
-	if !filepath.IsAbs(expanded) && !strings.HasPrefix(filepath.ToSlash(expanded), "/") && cwd != "" {
-		expanded = filepath.Join(cwd, expanded)
 	}
 	return Classify(expanded)
 }

@@ -107,6 +107,8 @@ func exitCode(err error) int {
 }
 
 type options struct {
+	// workWord records that the line began with `work`.
+	workWord                                                 bool
 	command, cwd, provider, model, agent, autonomy, taskMode string
 	completionPolicy                                         string
 	output                                                   string
@@ -309,7 +311,7 @@ func run(args []string) error {
 		}
 	}
 	broker := tui.NewApprovalBroker()
-	runtime, err := app.New(ctx, app.Options{Workspace: opts.cwd, Provider: opts.provider, Model: opts.model, ProviderCredential: setupCredential, Agent: opts.agent, Autonomy: opts.autonomy, TaskMode: opts.taskMode, Completion: opts.completionPolicy, MaxIterations: opts.maxIterations, MaxTurnIterations: opts.maxTurns, Plan: opts.plan, Debug: opts.debug, Resume: opts.resume, Continue: opts.cont, Approver: broker.Approve, Asker: func(ctx context.Context, question string, options []string) (string, error) {
+	runtime, err := app.New(ctx, app.Options{Workspace: opts.cwd, Provider: opts.provider, Model: opts.model, ProviderCredential: setupCredential, Agent: opts.agent, Autonomy: opts.autonomy, TaskMode: opts.taskMode, Completion: opts.completionPolicy, MaxIterations: opts.maxIterations, MaxTurnIterations: opts.maxTurns, Plan: opts.plan, Debug: opts.debug, Resume: opts.resume, Continue: opts.cont, Approver: broker.Approve, Handoff: broker.Handoff, Asker: func(ctx context.Context, question string, options []string) (string, error) {
 		return broker.Ask(ctx, tui.Question{Text: question, Options: options})
 	}})
 	if err != nil {
@@ -614,6 +616,15 @@ func parse(args []string) (options, error) {
 			opts.command = "eval"
 			opts.args = append(opts.args, args[i+1:]...)
 			return opts, nil
+		}
+		if opts.command == "tui" && len(opts.args) == 0 && !opts.workWord && arg == "work" {
+			// `collo work` is `collo --mode work`: the interactive session,
+			// in the Work task profile, in whatever folder this is. It stays
+			// the "tui" command so every flag means what it already means,
+			// and an explicit --mode later on the line still wins.
+			opts.workWord = true
+			opts.taskMode = "work"
+			continue
 		}
 		if opts.command == "tui" && len(opts.args) == 0 && (arg == "tui" || arg == "run" || arg == "init" || arg == "setup" || arg == "version" || arg == "config" || arg == "trust" || arg == "doctor" || arg == "capabilities" || arg == "support" || arg == "policy" || arg == "auth" || arg == "audit" || arg == "sessions" || arg == "skills" || arg == "mcp" || arg == "review" || arg == "verify" || arg == "completion" || arg == "schema" || arg == "replay") {
 			opts.command = arg
@@ -949,6 +960,7 @@ const helpText = `Collomia — a safe, multi-provider terminal coding agent
 Usage:
   collo [flags] [initial prompt]      start the interactive TUI
   collo --web [flags] [initial prompt]  open the interactive TUI in a local browser
+  collo work [flags] [initial prompt] start the TUI in the Work task profile, in any folder (same as --mode work)
   collo run [flags] <prompt>          run once (or read the prompt from stdin)
   collo eval list|run|report|compare|review  opt-in real-model quality scorecards; see collo eval --help
   collo setup [--provider <name>]     find, verify, and configure a provider interactively

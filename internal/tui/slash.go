@@ -136,7 +136,13 @@ func (m *Model) slash(line string) (bool, tea.Cmd) {
 			break
 		}
 		if m.runtime.TaskMode.String() == "work" {
-			m.addSystem("Work mode enabled for general-purpose tasks. Git is optional and permissions are unchanged.")
+			note := "Work mode enabled for general-purpose tasks. Git is optional."
+			if m.runtime.ReadsAnywhere() {
+				note += " Work reads files outside this folder without asking, except credential stores, and asks before writing outside it. File changes can be undone with /undo. /security shows what this session may read and write."
+			} else {
+				note += " Work is limited to this folder by your configuration. File changes can be undone with /undo."
+			}
+			m.addSystem(note)
 		} else {
 			m.addSystem("Developer mode enabled for software and repository work. Permissions are unchanged.")
 		}

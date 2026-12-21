@@ -1094,6 +1094,7 @@ get `standard`, which is exactly what earlier releases did.
 | `publication` | `off` | `prompt` | `deny` |
 | `unanalyzed_commands` | `sandbox` | `sandbox` | `prompt` |
 | `read_only_commands` | `allow` | `allow` | `prompt` |
+| `work_reach` | `anywhere` | `anywhere` | `workspace` |
 
 No preset sets `sandbox_egress`. Scoped egress is enforceable on macOS only,
 so folding it into a cross-platform bundle would make one preset name mean
@@ -1145,8 +1146,8 @@ ambiguous.
 applies to `sandbox`, `sandbox_allow_network`, `sandbox_egress`,
 `sandbox_allow_read_outside_workspace`, `command_env`, `network`, `commands`,
 `sandbox_tool_caches`, `allow_outside_workspace`, `protect_credentials`,
-`publication`, `unanalyzed_commands`, and `read_only_commands`, and it
-applies the same way to an explicit field and to a preset:
+`publication`, `unanalyzed_commands`, `read_only_commands`, and
+`work_reach`, and it applies the same way to an explicit field and to a preset:
 
 | global (`~/.collomia/config.json`) | project (`.collomia.json`) | effective |
 | --- | --- | --- |
@@ -1199,6 +1200,7 @@ layer is read at all; these rules decide what it may do once it is trusted.
 | `protect_credentials` | string | `off`, `prompt` (default), or `deny`. Protects recognized credential-store locations from file tools and commands; a matching operation-scoped rule may authorize `prompt`, while `deny` cannot be overridden by a session grant. See [Credential files](#credential-files). |
 | `publication` | string | `off`, `prompt` (default), or `deny`. Decides what happens when an action puts something outside this machine: publishing a package or image, opening a pull request or release, applying infrastructure, pushing to a Git remote, or running a command on another host. Under `prompt` it is not covered by autopilot or a tool-wide "always allow"; a rule naming the operation is. See [Publishing outside this machine](#publishing-outside-this-machine). |
 | `read_only_commands` | string | `allow` (default) or `prompt`. Whether a shell command that only prints (`ls`, `grep`, `git status`) runs without asking in every mode. See [Commands that only read](#commands-that-only-read). |
+| `work_reach` | string | `anywhere` (default) or `workspace`. How far the Work task profile reads without asking. See [Where Work can read](#where-work-can-read). |
 | `unanalyzed_commands` | string | `sandbox` (default) or `prompt`. What `autopilot` does with a command whose effect could not be read from its text: inline code, command substitution, or a program piped into an interpreter. `sandbox` runs it without asking when the OS sandbox will confine its writes; `prompt` always asks. Destructive, credential-reaching and publishing commands keep their own prompts. See [Commands the analyzer cannot read](#commands-the-analyzer-cannot-read). |
 | `command_env` | string | `full`, `filtered`, or `minimal`; if omitted while sandboxing is enabled, `filtered` is used. See [Command environment](#command-environment). |
 | `reviewer_command` | string | Optional external policy reviewer for otherwise auto-approved non-read actions. |
@@ -3069,6 +3071,7 @@ complete set is worth having:
 | `analysis` | command analysis, e.g. an uninspectable command |
 | `sandbox` | an unanalyzed command allowed in `autopilot` because the OS sandbox confines it |
 | `read-only` | a shell command whose whole effect is to print, allowed by `permissions.read_only_commands` |
+| `outside-read` | a read outside the workspace in the Work profile, allowed by `permissions.work_reach` |
 | `interactive-edit` | a command the person rewrote in the approval dialog; the rule names the command it replaced |
 | `safety` | a built-in catastrophic denial or one-time confirmation |
 | `credentials` | `permissions.protect_credentials` |
@@ -3398,6 +3401,7 @@ the workspace as an ordinary governed folder and does not require or initialize
 Git. Select it when starting or during a session:
 
 ```sh
+collo work                                   # this folder
 collo --mode work --cwd /path/to/work-folder
 ```
 
@@ -3405,6 +3409,126 @@ collo --mode work --cwd /path/to/work-folder
 /mode work
 /status
 ```
+
+#### Where Work can read
+
+System administration reads `/etc` and log directories. Data work pulls from
+`~/Downloads`. Neither lives in one folder, so in Work a read does not stop at
+the workspace:
+
+```jsonc
+"permissions": {
+  "work_reach": "anywhere"   // anywhere | workspace
+}
+```
+
+- **What reads without asking.** `read_file`, `list_files`, `search_files`,
+  `view_image` and `validate_artifact` on any path, and a shell command that
+  only prints and names a path outside the workspace: `cat /etc/hosts`,
+  `ls -la ~/Downloads`, `grep -rn error /var/log/app`,
+  `tail -100 /var/log/system.log`. This holds in `ask`, `workspace` and
+  `autopilot`.
+- **What still asks.** A credential store: an SSH or GPG key, a cloud token
+  file, a `.env`, a `.pem`. The list is the one under
+  [credential protection](#credential-files), and `protect_credentials:
+  "deny"` refuses instead of asking.
+- **Searches skip credential files.** `search_files` started outside the
+  workspace does not open them, and says how many it left out.
+- **Commands that print contents stay out of folders that hold a store.**
+  `grep -r token ~` and `rg secret ~/.config` ask, because the folder contains
+  `~/.ssh` or a token cache. `ls ~` and `find ~ -name '*.pdf'` do not, because
+  they print names. `grep -r error ~/Documents` does not ask.
+- **Forms the check cannot read ask.** A path behind `--flag=`, a wildcard in
+  a path given to a program that prints contents (`cat ~/Downloads/*.csv`), a
+  variable (`$HOME`), or another user's home (`~bob`).
+- **Only file-reading programs.** `git -C /other/repo status` still asks: a
+  repository's configuration can name a program to run.
+- **Writes ask, once per folder.** See
+  [Where Work can write](#where-work-can-write).
+- **Rules still apply.** A `deny` or `prompt` rule with a `path` is checked
+  first. While any rule asks or denies by path, the shell-command half is
+  withheld, as [read-only commands](#commands-that-only-read) are.
+- **It follows the sandbox.** If `sandbox_allow_read_outside_workspace` is
+  `false`, Work stays in its folder whatever this says.
+- **Not Developer.** Developer reads its workspace, as before.
+- **To turn it off** set `"work_reach": "workspace"`. The `hardened` preset
+  does, and a project file can turn it off but not on.
+
+What it does not protect against: a symlink outside the workspace that points
+at a credential file is followed, and a secret kept in a file with an
+ordinary name is read like any other file. `collo audit` shows every outside
+read with the source `outside-read`.
+
+#### Where Work can write
+
+Work writes its own folder as before. Two other places are new:
+
+- **A scratch directory for the session**, under `~/.collomia/scratch/`.
+  Helper scripts and intermediate files go there, so a folder such as your
+  home directory is not left with a `.collomia-tmp/` in it. The file tools
+  and sandboxed commands can write it without asking. It is removed when the
+  session ends if nothing was put in it. Otherwise it stays, and is removed
+  once nothing in it has been written for 30 days. Do not keep anything you
+  want there.
+- **A folder you allow.** `write_file`, `edit_file` and `apply_patch` given a
+  path outside the workspace ask, in every autonomy mode including
+  `autopilot`. The dialog's `G` answer reads `writes under <folder>` and
+  allows that folder for the rest of the session:
+  - the file tools write beneath it as they write the workspace, so `ask`
+    still asks about each write and `workspace` and `autopilot` do not;
+  - sandboxed commands can write there too;
+  - `/security` lists it under "may write".
+- **What is never offered as a folder.** Your home directory itself, a
+  filesystem root, and any folder that holds a credential store, such as
+  `~/.ssh` or `~/.config`. A write there can be approved once, and is asked
+  about again next time.
+- **Credential files still ask**, inside an allowed folder too.
+- **Commands do not ask for a folder.** A sandboxed command that writes
+  outside the workspace fails until the folder has been allowed through a
+  file tool. The Work prompt tells the model so.
+
+A grant lasts until the session ends. To allow a folder permanently, name it
+in `permissions.sandbox_writable_roots` for commands, or set
+`allow_outside_workspace` for the file tools.
+
+Start Work in whatever folder you are in with `collo work`, which is
+`collo --mode work`. A folder with no `.collomia.json` needs no `collo init`
+and no `collo trust`.
+
+#### What the model is told with each message
+
+Every message you send carries a short block the model reads and you do not
+see:
+
+```text
+<context>
+date: Sunday 2026-12-20 15:42 PST
+folder: /Users/you/reports
+platform: darwin/arm64, shell zsh
+autonomy: workspace (writes in the workspace go ahead; other commands ask)
+sandbox: on (a command can write only the workspace, temporary and scratch directories, and folders the user allowed)
+</context>
+```
+
+- A model does not know today's date, and the autonomy level and sandbox
+  state change what a sensible next step is.
+- It is saved with the message, so a resumed session sends the same text and
+  the date in it is the date the message was sent.
+- When Collomia itself is running on a machine you reached over SSH, the
+  block adds a `host:` line saying so, so "this machine" is not mistaken for
+  your own computer. A local session does not send its host name.
+- It applies to Developer and Work. It is left out under
+  `options.completion: "strict"` and for delegated agents.
+
+#### Work's tools
+
+Work leaves out the tools that only make sense for software in a repository:
+`git_status`, `git_diff`, `git_log`, `git_blame`, `git_commit`, `git_branch`,
+`diagnostics`, `find_definition`, `find_references`, `format_file`,
+`detect_verification` and `search_symbols`. In a folder that is a repository,
+`git status` through `run_command` still works and still runs without a
+prompt. An [agent profile](#agent-profiles) that names one of them in `tools`
+keeps it.
 
 The choice is append-only session metadata. Resume and `/sessions` restore the
 saved profile; `/new` inherits the current one; sessions created by older
@@ -3440,7 +3564,9 @@ the UI labels it model-authored rather than runtime proof. See the complete
 
 The initial Work profile uses Standard execution. `/orchestrate` is refused in
 Work, and Work does not start write-capable delegates, because those mechanisms
-currently depend on Git state tokens and isolated Git worktrees. Switch to
+currently depend on Git state tokens and isolated Git worktrees. Read-only
+delegates work in any folder and can run
+[commands that only read](#sub-agents). Switch to
 Developer or use a separate session for those workflows.
 
 ### Orchestrated Goal
@@ -3637,7 +3763,9 @@ model—claims them in stable proposal order and runs them through the existing
 read-only delegated-agent boundary. These workers share the workspace for
 inspection, inherit equal-or-tighter permissions, and appear in the Session
 agent tree, but cannot write files, run commands, update the plan, delegate
-again, or control the graph. Their bounded summary becomes node evidence only
+again, or control the graph. (A read-only delegate the model starts itself in
+Standard execution can run commands that only read; a worker the graph
+dispatches cannot.) Their bounded summary becomes node evidence only
 when a successful tool result was recorded and the Git workspace token still
 matches the durable claim. Both workers finish before the primary lane moves
 on. Primary-only graphs create no child; dependency-serial `read_only` work
@@ -4763,11 +4891,13 @@ question broker can make the model-visible subset smaller.
 | `git_branch` | Create a branch at the current commit and switch to it, leaving the working tree untouched. Refuses an existing branch, because checking one out changes files outside Collomia's tracking and would stop `/restore` from reversing earlier turns. |
 | `inspect_environment` | Locate 1–16 executable names on Collo's inherited PATH without executing them; available in planning and read-only workers. Discovery does not prove versions, compatibility or sandbox access. |
 | `detect_verification` | Detect real build/lint/test commands from project files. |
+| `run_in_user_terminal` | Hand one command to you to run in your own terminal, outside the sandbox; always asks. Interactive sessions on macOS and Linux only. See [Steps that need your password](#steps-that-need-your-password). |
 | `start_process` | Start a session-lifetime background command under command safety/sandbox policy. |
 | `list_processes` | List background process IDs, command, status, and uptime. |
 | `process_output` | Read the retained last 64 KiB, optionally the last N lines. |
 | `read_tool_result` | Page a bounded range from an oversized result retained by the active durable session; never reruns the source tool. |
 | `stop_process` | Stop one background process and its process group. |
+| `send_input` | Send a line to the standard input of a background process started with `stdin: true`, to answer a question it asked. |
 | `search_symbols` | Incremental definition search for Go, Python, JS/TS, and Rust. |
 | `diagnostics` | Run a configured/auto-detected language server over up to 20 same-language files. |
 | `find_definition` | Resolve where a symbol is defined, using the language server's own type information. |
@@ -5004,6 +5134,88 @@ kills the process group so session-owned processes do not intentionally
 outlive Collomia. Shutdown waits for each tracked command to report completion
 after termination is requested, with a finite safety bound so a broken
 platform kill primitive cannot hang terminal restoration indefinitely.
+
+### Answering a program's questions
+
+A background process normally has no standard input, so a program that asks
+"Proceed? [y/N]" reads end-of-input and gives up. When the model expects
+questions it starts the process with `stdin: true`, reads the question with
+`process_output`, and answers with `send_input`:
+
+- `send_input` adds a newline unless told not to, and returns whatever the
+  program printed in the next moment.
+- `end_input: true` closes the program's input, for one that reads to the
+  end.
+- It is decided as the command the process is running, with the same rules
+  and one-time confirmations: `autopilot` lets an ordinary one through, and
+  `ask` and `workspace` show which process and what text.
+- It works only for a process started with `stdin: true`. A command that
+  outlived its timeout has no input to send to.
+- It is not for passwords. The tool's description says so, and a step that
+  needs one goes through
+  [`run_in_user_terminal`](#steps-that-need-your-password).
+
+Standard input is opt-in because a pipe changes what some programs do:
+ripgrep searches its standard input when it has one, and a program that reads
+it waits for an end that never comes.
+
+### Commands that outlive their timeout
+
+`run_command` has a timeout: 120 seconds unless the model asks for more, up
+to 1800. A command still running when it passes is not killed. It carries on
+as a background process, and the tool result says so:
+
+```text
+begin
+The command was still running after 120 seconds, so it was left running as
+background process 1 and is NOT finished. Nothing above shows how it will end.
+- process_output with id 1 shows its output so far and whether it has exited.
+- stop_process with id 1 stops it.
+```
+
+- **Why.** A command that takes longer than expected has usually not gone
+  wrong: an install, a migration, a test suite. Killing it leaves its effects
+  half done, and the only move left is to run it again.
+- **From there it is an ordinary background process.** It appears in `/ps`
+  and the Session tab, `/ps stop <id>` stops it, and it ends with the session
+  like any other.
+- **It is not counted as a result.** The one-line summary under the answer
+  does not report a test run as passed while it is still running.
+- **Pressing Esc still stops it** while the tool call is waiting. Only the
+  timeout hands it off.
+- **What is still terminated at the timeout:** a command run with `pty: true`,
+  and every command under `options.completion: "strict"`, where the
+  completion controller reasons about a terminated command.
+
+### Steps that need your password
+
+Some steps an agent cannot do and should not: `sudo`, an interactive sign-in,
+anything that asks for a password or a second factor. A sandboxed command has
+no terminal to answer the prompt, and the model must never be given a
+password to type. For these the model uses `run_in_user_terminal`:
+
+1. The approval dialog shows the exact command and the model's one-sentence
+   reason, marked as running in your terminal, outside the sandbox, with your
+   privileges.
+2. If you approve, Collomia steps aside and the command runs attached to your
+   terminal, in the workspace folder, with your environment. `sudo` asks you
+   for your password there. What you type goes to the program and is not
+   recorded.
+3. When it finishes you press Enter, Collomia comes back, and the model
+   receives the command's output and exit status. The transcript notes that
+   you ran a command and how it exited.
+
+- **It always asks.** No autonomy mode approves it, an `allow` rule does not
+  cover it, and there is no "always" answer. A `deny` rule for the tool
+  `run_in_user_terminal` turns it off.
+- **Nothing confines it.** It is your terminal: no sandbox, no filtered
+  environment, no network limit. Read the command before approving it. The
+  refusals for catastrophic commands still apply.
+- **The output goes to the model**, the last 64 KiB of it. A password typed at
+  a `sudo` prompt is not in it; anything the command itself prints is.
+- **Where it is available.** Interactive sessions on macOS and Linux. Not in
+  `collo run`, where nobody is at a terminal, not on Windows, and not for
+  delegated agents.
 
 ### Git inspection
 
@@ -6087,7 +6299,27 @@ Conceptual tool request:
 }
 ```
 
-Read-only tasks share the workspace and run in planning mode. Write tasks
+Read-only tasks share the workspace and cannot change it. They have the
+read-only file and search tools, and `run_command` for commands that only
+read: listing, printing, searching and counting files, and reading Git
+history. This is the same set that runs without a prompt for the primary
+agent (see [commands that only read](#commands-that-only-read)).
+
+- A command that is not in that set is refused before any prompt, and the
+  delegate is told to report that the step is needed.
+- A command that is in it goes through the delegate's permissions as usual.
+  `read_only_commands: "prompt"` asks about each one, naming the delegate;
+  `deny` rules, the `allowlist` posture and credential protection apply.
+- Editing the command in the approval dialog cannot make it a write.
+- A command that outlives its timeout is stopped.
+- In a Work session that reads outside its folder, a read-only delegate does
+  too. Otherwise an outside read asks.
+- An agent profile with a `tools` list must name `run_command` for its
+  delegates to have it.
+- On Windows read-only delegates have no commands, because no command is
+  classified read-only there.
+
+Write tasks
 require a Git repository and create a branch named `collomia/<task-id>` in a
 worktree under the OS temporary directory. Each has its own built-in tool
 registry, permission manager, audit ledger, background processes, and normal

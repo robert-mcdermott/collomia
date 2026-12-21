@@ -39,7 +39,9 @@ const (
 	ModeExecutionLean     = "mode.execution.lean"
 	TaskDeveloperLean     = "task.developer.lean"
 	TaskWorkLean          = "task.work.lean"
+	TaskWorkReach         = "task.work.reach"
 	ModePlanning          = "mode.planning"
+	ModeInvestigation     = "mode.investigation"
 	TaskDeveloper         = "task.developer"
 	TaskWork              = "task.work"
 	SubagentResearch      = "subagent.research"
@@ -89,11 +91,22 @@ type SystemView struct {
 	ProfileInstructions string
 	ProjectInstructions string
 	SkillsSummary       string
+	// Scratch says where throwaway files go, as it should read after "in".
+	// Empty means the workspace's own .collomia-tmp/ directory. Only the lean
+	// prompt uses it.
+	Scratch string
 }
+
+// workspaceScratch is where throwaway files go unless a session has a
+// scratch directory of its own.
+const workspaceScratch = ".collomia-tmp/ in the workspace"
 
 // Agent renders the main agent system prompt. A zero Task preserves the
 // Developer behavior of embedders compiled before task profiles existed.
 func Agent(view SystemView) string {
+	if view.Scratch == "" {
+		view.Scratch = workspaceScratch
+	}
 	if view.Lean {
 		if view.Task == "" {
 			view.Task = Text(TaskDeveloperLean)

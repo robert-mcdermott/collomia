@@ -240,5 +240,6 @@ var containmentWhenUnset = map[string]string{
 	"protect_credentials": ProtectCredentialsPrompt,
 	"unanalyzed_commands": UnanalyzedSandbox,
 	"read_only_commands":  ReadOnlyAllow,
+	"work_reach":          WorkReachAnywhere,
 	"publication":         PublicationPrompt,
 }

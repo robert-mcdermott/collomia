@@ -22,7 +22,11 @@ import (
 )
 
 type RunCommandTool struct {
-	Guard          *PathGuard // shared file-read policy for explicit verification scope
+	Guard *PathGuard // shared file-read policy for explicit verification scope
+	// Processes takes over a command that is still running when its timeout
+	// passes, when the caller asked for that. Nil keeps the old behavior of
+	// terminating it.
+	Processes      *ProcessManager
 	Workspace      string
 	DeniedPatterns []*regexp.Regexp
 	MaxOutputBytes int
@@ -199,6 +203,7 @@ func ActionFromAnalysis(summary, command string, analysis shell.Analysis) Action
 		CredentialTargets:  analysis.CredentialTargets,
 		PublicationTargets: analysis.PublicationTargets,
 		ReadOnly:           analysis.ReadOnly,
+		ReadOnlyOutside:    analysis.ReadOnlyOutside,
 	}
 }
 func (t RunCommandTool) Execute(ctx context.Context, raw json.RawMessage) (string, error) {
@@ -250,9 +255,17 @@ func (t RunCommandTool) run(ctx context.Context, raw json.RawMessage, onOutput f
 			plan.degraded = "scoped egress broker could not start, so command networking followed sandbox_allow_network instead: " + err.Error()
 		} else {
 			broker = started
-			defer broker.Close()
 		}
 	}
+	// A command handed to the process manager keeps its brokered route for
+	// as long as it runs, so the broker is closed here only when that did
+	// not happen.
+	handedOff := false
+	defer func() {
+		if broker != nil && !handedOff {
+			_ = broker.Close()
+		}
+	}()
 	if t.SandboxMode == sandbox.ModeAuto || t.SandboxMode == sandbox.ModeRequire {
 		prepared, err := sandbox.Prepare(t.Backend, t.SandboxMode, argv, t.sandboxPolicy(broker != nil))
 		if err != nil {
@@ -283,12 +296,28 @@ func (t RunCommandTool) run(ctx context.Context, raw json.RawMessage, onOutput f
 		_, _ = buffer.Write([]byte("sandbox warning: " + sandboxWarning + "\n"))
 	}
 	var err error
+	// keeping is set when the command was run so that it could outlive its
+	// timeout. It then never ran under runCtx, and whether the tool call was
+	// cancelled is the only context question left.
+	keeping := false
 	if a.PTY {
 		var extra []string
 		if t.MinimalEnv {
 			extra = append(extra, "TERM=xterm-256color")
 		}
 		err = runUnderPTY(runCtx, argv, t.Workspace, t.commandEnv(broker, extra...), buffer)
+	} else if t.Processes != nil && keepRunningOnTimeout(ctx) {
+		keeping = true
+		var running *Process
+		running, err = t.runKeeping(ctx, argv, a.Command, time.Duration(a.Timeout)*time.Second, buffer, broker, sandboxWarning)
+		if running != nil {
+			handedOff = true
+			out := running.snapshot()
+			if out != "" && !strings.HasSuffix(out, "\n") {
+				out += "\n"
+			}
+			return out, &StillRunningError{ID: running.ID, Seconds: a.Timeout}
+		}
 	} else {
 		cmd := exec.CommandContext(runCtx, argv[0], argv[1:]...)
 		cmd.Dir = t.Workspace
@@ -322,7 +351,11 @@ func (t RunCommandTool) run(ctx context.Context, raw json.RawMessage, onOutput f
 			out += "\n" + hint
 		}
 	}
-	if errors.Is(runCtx.Err(), context.DeadlineExceeded) {
+	ctxErr := runCtx.Err()
+	if keeping {
+		ctxErr = ctx.Err()
+	}
+	if errors.Is(ctxErr, context.DeadlineExceeded) {
 		return out, fmt.Errorf("command timed out after %d seconds; its process group was terminated", a.Timeout)
 	}
 	if err != nil {
@@ -332,7 +365,7 @@ func (t RunCommandTool) run(ctx context.Context, raw json.RawMessage, onOutput f
 		}
 		// Shells often encode a child signal as 128+signal. Keep those, direct
 		// signals, cancellation, timeouts, and launch/wait failures uncertain.
-		if runCtx.Err() == nil && errors.As(err, &exit) && ordinaryCommandExit(exit.ExitCode()) {
+		if ctxErr == nil && errors.As(err, &exit) && ordinaryCommandExit(exit.ExitCode()) {
 			return out, &completedCommandError{fmt.Errorf("command failed: %w", err)}
 		}
 		return out, fmt.Errorf("command failed: %w", err)
@@ -341,6 +374,74 @@ func (t RunCommandTool) run(ctx context.Context, raw json.RawMessage, onOutput f
 		out = "(command completed with no output)"
 	}
 	return out, nil
+}
+
+// runKeeping runs a command and, if it is still running when the timeout
+// passes, hands it to the process manager and returns it. Otherwise it
+// returns nil and the command's own result, as cmd.Run would.
+//
+// A command that takes longer than expected has usually not gone wrong: an
+// install, a migration, a test suite. Killing it leaves its effects half
+// done and unknown, and the only thing the caller can do is run it again.
+// Leaving it running lets the caller read the rest of its output and decide.
+//
+// The command is not started under the tool call's context, because that
+// ends when the call returns. Until the hand-off, cancelling the call still
+// kills it.
+func (t RunCommandTool) runKeeping(ctx context.Context, argv []string, command string, timeout time.Duration, buffer *limitedBuffer, broker *egress.Broker, sandboxWarning string) (*Process, error) {
+	procCtx, cancel := context.WithCancel(context.Background())
+	cmd := exec.CommandContext(procCtx, argv[0], argv[1:]...)
+	cmd.Dir = t.Workspace
+	cmd.Env = t.commandEnv(broker)
+	setProcessGroup(cmd)
+	p := &Process{Command: command, Started: time.Now(), output: buffer, cancel: cancel, doneCh: make(chan struct{}), sandboxWarning: sandboxWarning, broker: broker}
+	// Every write takes the process lock, so the buffer can be read and its
+	// stream turned off while the command is still writing.
+	cmd.Stdout = syncWriter{p}
+	cmd.Stderr = syncWriter{p}
+	if err := cmd.Start(); err != nil {
+		cancel()
+		return nil, err
+	}
+	finished := make(chan error, 1)
+	go func() {
+		err := cmd.Wait()
+		cancel()
+		p.mu.Lock()
+		p.done = true
+		p.exitErr = err
+		p.finished = time.Now()
+		adopted := p.adopted
+		p.mu.Unlock()
+		if adopted && broker != nil {
+			_ = broker.Close()
+		}
+		close(p.doneCh)
+		finished <- err
+	}()
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case err := <-finished:
+		return nil, err
+	case <-ctx.Done():
+		cancel()
+		<-finished
+		return nil, ctx.Err()
+	case <-timer.C:
+	}
+	p.mu.Lock()
+	if p.done {
+		// It finished as the timer fired.
+		p.mu.Unlock()
+		return nil, <-finished
+	}
+	p.adopted = true
+	// The tool call that was streaming this output is about to return.
+	buffer.onChunk = nil
+	p.mu.Unlock()
+	t.Processes.adopt(p)
+	return p, nil
 }
 
 // Failed tests and package metadata errors do not establish a containment
@@ -394,6 +495,10 @@ func (t RunCommandTool) resolvedWritableRoots() []string {
 	if t.ToolCaches {
 		roots = append(roots, sandbox.ToolCacheRoots()...)
 	}
+	// Folders the user allowed for this session, and the session's scratch
+	// directory. Already resolved, and read at each command so a folder
+	// allowed a moment ago is writable by the next one.
+	roots = append(roots, t.Guard.WriteRoots()...)
 	return roots
 }
 
@@ -433,6 +538,42 @@ func (t RunCommandTool) confinesWrites() bool {
 		return false
 	}
 	return t.Backend.Capabilities().WriteIsolation
+}
+
+type keepRunningKey struct{}
+
+// KeepRunningOnTimeout marks ctx so that a command still running when its
+// timeout passes is left running as a background process, not killed. The
+// agent sets it where the model can be told what happened and act on it.
+func KeepRunningOnTimeout(ctx context.Context) context.Context {
+	return context.WithValue(ctx, keepRunningKey{}, true)
+}
+
+func keepRunningOnTimeout(ctx context.Context) bool {
+	keep, _ := ctx.Value(keepRunningKey{}).(bool)
+	return keep
+}
+
+// StillRunningError reports that a command outlived its timeout and was left
+// running as a background process. It is not a failure: nothing is known yet
+// about how the command will end.
+type StillRunningError struct {
+	ID      int
+	Seconds int
+}
+
+func (e *StillRunningError) Error() string {
+	return fmt.Sprintf("command still running after %d seconds; it continues as background process %d", e.Seconds, e.ID)
+}
+
+// StillRunning reports whether err says a command was left running in the
+// background, and which process it became.
+func StillRunning(err error) (*StillRunningError, bool) {
+	var running *StillRunningError
+	if errors.As(err, &running) {
+		return running, true
+	}
+	return nil, false
 }
 
 type sandboxRequiredKey struct{}

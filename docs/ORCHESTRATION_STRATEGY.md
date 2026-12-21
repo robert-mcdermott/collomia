@@ -5,7 +5,7 @@ End-to-end graphs with governed read fan-out are supported as an optional
 mode. Isolated-writer candidate waves remain experimental after the documented
 audit pass. Standard mode remains the permanent default.
 **Roadmap owner:** Phase 6 — Multi-agent orchestration  
-**Last updated:** 2026-09-07
+**Last updated:** 2026-12-20
 **Canonical roadmap:** [`../ROADMAP.md`](../ROADMAP.md#phase-6--multi-agent-orchestration)
 
 This document is the durable implementation charter and decision record for
@@ -279,7 +279,10 @@ for the corresponding record.
 
 Machine-observed evidence does not always mean command output. Current
 automatic read workers intentionally cannot run commands, so successful read
-tool results are their evidence. Command-backed verification becomes mandatory
+tool results are their evidence. That holds after 2026-12-20, when a
+read-only delegate the model starts itself in Standard execution gained
+commands the shell analysis marks read-only: the grant is withheld from a
+worker the graph dispatches. Command-backed verification becomes mandatory
 after the graph observes a potential workspace mutation. Evidence is retained
 for inspection, but acceptance expires conservatively when the current Git
 workspace token no longer matches the state it proved.
@@ -2569,6 +2572,27 @@ entries below describe their original candidate state, including gates not
 separately accepted at the time; they do not reopen completed orchestration
 milestones.
 
+- Standard maintenance (2026-12-20): autonomy-plan Wave C lets a read-only
+  delegate that the model starts with the `delegate` tool run shell commands
+  the analysis marks read-only. This is a Standard-execution change and
+  moves no orchestration boundary:
+  - A worker the graph dispatches (`GraphNode`) is excluded in the delegate
+    setup and again in the agent, so an automatic read worker still has no
+    commands and its evidence contract is unchanged. The existing
+    `requireAutomaticReadSurface` evaluation, which fails if such a worker
+    is offered `run_command`, still passes, and a focused test fails if the
+    option reaches a graph worker.
+  - The Orchestrated Goal proposal turn and the primary agent's `/plan` mode
+    are not delegates and gain nothing.
+  - Child permissions still only tighten. The one thing a read-only
+    delegate now inherits is the parent's outside-workspace read grant in a
+    Work session, where Orchestrated Goal is refused; the profile's own
+    rules still apply on top of it.
+  - Delegation stays hidden after graph approval, so a graph cannot reach
+    the new behavior through a model-directed delegate either.
+  - No schema, event, milestone or supported/experimental change. Evidence
+    is in [the autonomy plan](AUTONOMY_PLAN.md#wave-c-as-built-so-far).
+
 - Active maintenance (2026-09-06): Kanban29 repairs Standard project-scope
   accounting after a passing build. Automatic scope is limited to native
   Standard builds and is established before authorization/execution; graph and
@@ -2816,6 +2840,20 @@ milestones.
   change. The original reliability and independent-review gates are complete.
 
 ## Decision log
+
+### 2026-12-20
+
+- Let a manually delegated read-only investigation run commands the shell
+  analysis marks read-only, and keep that out of the graph. A research
+  fan-out that cannot list or search a folder is not useful, and the
+  analysis already decides which commands the primary agent may run without
+  a prompt. An automatic read worker is different in kind: the runtime, not
+  the model, dispatched it, and its node is accepted on recorded read-tool
+  results. Adding commands there would change an evidence contract and is a
+  separate product decision with its own exit gate.
+- Enforce the limit at execution, on the assessed action, rather than by
+  the tool list. A model can fabricate a call and a person can edit a
+  command in the approval dialog; both are checked.
 
 ### 2026-08-25
 

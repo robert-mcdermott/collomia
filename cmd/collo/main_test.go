@@ -576,3 +576,32 @@ func TestProviderDiagnosticWarnsThatStaticAzureBearerDoesNotRefresh(t *testing.T
 		t.Fatalf("static bearer diagnostic=%q %q", status, detail)
 	}
 }
+
+// `collo work` is the Work task profile in the interactive session, and
+// composes with the commands and flags that follow it.
+func TestWorkWordSelectsTheWorkProfile(t *testing.T) {
+	cases := []struct {
+		args    []string
+		command string
+		mode    string
+		prompt  []string
+	}{
+		{[]string{"work"}, "tui", "work", nil},
+		{[]string{"work", "tidy my downloads"}, "tui", "work", []string{"tidy my downloads"}},
+		{[]string{"work", "--autopilot"}, "tui", "work", nil},
+		{[]string{"work", "run", "report disk use"}, "run", "work", []string{"report disk use"}},
+		{[]string{"work", "--mode", "developer"}, "tui", "developer", nil},
+		{[]string{"run", "work"}, "run", "", []string{"work"}},
+		{[]string{"work", "work"}, "tui", "work", []string{"work"}},
+	}
+	for _, c := range cases {
+		opts, err := parse(c.args)
+		if err != nil {
+			t.Errorf("%v: %v", c.args, err)
+			continue
+		}
+		if opts.command != c.command || opts.taskMode != c.mode || strings.Join(opts.args, "|") != strings.Join(c.prompt, "|") {
+			t.Errorf("%v: command=%q mode=%q args=%v", c.args, opts.command, opts.taskMode, opts.args)
+		}
+	}
+}

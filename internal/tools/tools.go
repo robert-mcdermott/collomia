@@ -29,6 +29,11 @@ type Action struct {
 	// workspace. The permission layer may run it without asking, as it does
 	// a read_file.
 	ReadOnly bool
+	// ReadOnlyOutside marks a shell command that would be ReadOnly but for
+	// naming a path outside the workspace, and that names no credential
+	// store. A session that may read outside its workspace treats it as
+	// ReadOnly.
+	ReadOnlyOutside bool
 	// Normalized resources for scoped policy rules and the audit ledger.
 	Paths       []string
 	Executables []string

@@ -2,14 +2,15 @@
 
 **Status:** accepted 2026-12-17. Waves A, G and B are merged: A, G and the
 first part of B from `wave41-autonomy` (pull request 36), and the second part
-of B from `wave42-permissions` (pull request 37). They ship in v0.7.0. None
-has had your hands-on testing yet.
+of B from `wave42-permissions` (pull request 37). They shipped in v0.7.0 on
+2026-12-18. Wave C is built on `wave43-work-agent` and not yet merged. None
+of it has had your hands-on testing yet.
 
 | Wave | State |
 | --- | --- |
 | A — the model decides when it is done | Implemented, measured ([results](#wave-a-as-built-and-measured)). Awaiting your testing. |
 | B — the sandbox is the permission boundary | Implemented ([first part](#wave-b-as-built-so-far), [second part](#wave-b-second-part)). Awaiting your testing. |
-| C — Work as a general-purpose agent | Not started |
+| C — Work as a general-purpose agent | Implemented ([notes](#wave-c-as-built-so-far)); the `autopilot` half of its gate passed. Awaiting your testing, and the `workspace` half of the gate needs you at the dialog. |
 | D — speed | Not started (the shorter prompt and streamed answer landed with A) |
 | E — long tasks without supervision | Not started |
 | G — controls you can click | Implemented ([notes](#wave-g-as-built)). Awaiting your testing. |
@@ -611,18 +612,183 @@ evidence rules.*
   `toolAvailable` does not read the task profile today
   ([agent.go:1482](../internal/agent/agent.go#L1482)).
 - **Subagents that can look around.** Research fan-out needs no Git; only
-  write-capable delegates stay Developer-only. Read-only delegates currently
-  run in planning mode and cannot run any command
-  ([agent.go:2304](../internal/agent/agent.go#L2304)). Let them run the
-  read-only command allowlist from Wave B.
+  write-capable delegates stay Developer-only. Read-only delegates ran in
+  planning mode and could not run any command. Let them run the read-only
+  command allowlist from Wave B. *(Built.)*
 - **Undo is the safety net.** Workspace checkpoints already work without Git;
   say so in the Work prompt's first-run hint and in `/undo`.
 
 **Gate:** five live tasks with no Git repository, each finished without a
-harness block and with at most one permission prompt in `workspace` mode: a
-system report; find and remove duplicate files in a folder; analyse a CSV and
+harness block, with no permission prompt in `autopilot` and no more than one
+per program in `workspace` mode (reworded on 2026-12-20; see the decision
+below): a system report; find and remove duplicate files in a folder; analyse a CSV and
 write a summary with a chart; diagnose a failing service from its logs; a
 cited research note.
+
+#### Wave C as built so far
+
+**Work reads anywhere but credential stores** (decision 4, 2026-12-20).
+`permissions.work_reach` is `anywhere` by default and `workspace` under
+`hardened`; a project file can tighten it and not loosen it.
+
+- `read_file`, `list_files`, `search_files`, `view_image` and
+  `validate_artifact` resolve any path in Work. Writes still resolve through
+  the strict path and stay in the workspace.
+- A shell command that only prints may name a path outside the workspace:
+  `cat /etc/hosts`, `ls ~/Downloads`, `grep -rn error /var/log/app`. The
+  analysis reports this as a second answer, `ReadOnlyOutside`, and never
+  both.
+- Credential stores keep their prompt. Three gaps that only open once reads
+  leave the workspace are closed:
+  - `search_files` started outside the workspace does not open credential
+    files and reports how many it skipped.
+  - A program that prints contents may not be pointed at a folder that holds
+    a store (`grep -r token ~`). Programs that print names may (`ls ~`).
+  - A form the credential analysis cannot read asks: a path behind
+    `--flag=`, a wildcard given to a program that prints contents, a
+    variable, `~user`.
+- Reach applies to a closed set of file-reading programs. `git -C elsewhere
+  status` still asks, because a repository's configuration can name a program
+  to run.
+- It follows `sandbox_allow_read_outside_workspace`: with that off, Work
+  stays in its folder.
+- The Work prompt says it can read anywhere only while that is true.
+- Each outside read is in the audit ledger with the source `outside-read`.
+
+**Work has its own tool set.** It no longer offers `git_status`, `git_diff`,
+`git_log`, `git_blame`, `git_commit`, `git_branch`, `diagnostics`,
+`find_definition`, `find_references`, `format_file`, `detect_verification`
+or `search_symbols`: 12 fewer definitions in every request. An agent profile
+that names one keeps it.
+
+**Work writes outside its folder, asking once per folder.** A file tool
+given an outside path asks in every mode. The dialog's `G` answer allows the
+file's folder for the session: the file tools then treat it as workspace, and
+it joins the sandbox's writable roots. The home directory itself, a
+filesystem root and a folder holding a credential store are never offered.
+
+**A scratch directory per session**, `~/.collomia/scratch/<session>`,
+replaces `.collomia-tmp/` in the workspace for Work. It is writable without
+a prompt and removed at exit if empty.
+
+**`collo work`** is `collo --mode work`. A folder with no `.collomia.json`
+already needed no init or trust step.
+
+**A context block per message.** Each user message carries the date and
+time, folder, platform and shell, autonomy level and sandbox state, stored
+with the message so later requests repeat it byte for byte and the cached
+prefix survives. It applies to both profiles under the lean prompt, and is
+left out under `strict` and for delegates. Asked the date with no tools, the
+live model answered with the correct day, autonomy level and sandbox state.
+
+**Commands that outlive the timeout keep running.** Under the lean prompt,
+`run_command` hands a command still running at its timeout to the process
+manager. The result says it is not finished and gives the id for
+`process_output` and `stop_process`. The turn summary does not credit a test
+run in that state. PTY commands and `strict` keep the termination. This
+applies to Developer as well as Work.
+
+**A hand-off for steps that need a password.** `run_in_user_terminal` hands
+one command to the person's own terminal: the dialog shows the exact command,
+it runs outside the sandbox as them, what they type goes to the program, and
+the model receives the output and exit status. It asks every time, in every
+mode, with no session grant. Interactive sessions on macOS and Linux; not
+headless, not Windows, not delegates.
+
+**Answering prompts.** `start_process` takes `stdin: true`, and `send_input`
+writes to such a process and returns what it printed next. Input stays closed
+by default because a pipe changes how some programs behave.
+
+**Remote machines.** A session running over SSH adds a `host:` line to the
+context block. `ssh`, `scp` and `rsync` targets were already scoped per host
+before this wave: each asks, in every mode, and can be granted per target.
+
+**Read-only delegates run commands that only read.** A read-only delegate
+used to have the file tools and nothing else, so a research fan-out could not
+`ls` or `grep`. It is now offered `run_command`, and may run exactly what the
+shell analysis from Wave B marks read-only.
+
+- Anything else is refused where the call is executed, before any prompt,
+  with a message saying the delegate is a read-only investigator and whether
+  the command might change something or could not be read.
+- An allowed command then goes to the delegate's own permission manager like
+  any other: `read_only_commands: "prompt"` asks, a `deny` rule refuses, the
+  `allowlist` posture asks, and a credential file is its own decision.
+- A person who rewrites the command in the approval dialog cannot turn it
+  into one the delegate could not have proposed.
+- A command that outlives its timeout is stopped, not left running: the
+  delegate has no tools to manage a background process.
+- **Decided while building:** a delegate started from a Work session that
+  reads outside its folder inherits that reach. Before, its permission
+  manager was its own and it was asked about each outside file, which with
+  nobody to answer meant refused. Nothing is widened past the parent, and a
+  profile's own rules still apply on top.
+- **Not for Orchestrated Goal.** A worker the graph dispatches still has no
+  commands: its evidence contract is successful read-tool results, and the
+  [strategy](ORCHESTRATION_STRATEGY.md) says no command authority is added
+  to it. The primary agent's own `/plan` mode is also unchanged.
+- Not on Windows, where no command is classified read-only.
+
+Live run on 2026-12-20, `deepseek-v4.1-flash:cloud`, Work, `workspace` mode,
+no Git repository: the model delegated two investigations at once. Between
+them the delegates ran twelve commands (`ls`, `wc`, `head`, `cat`, `grep`,
+`awk`, `file`, `od`), each approved as read-only with no prompt, and both
+answers were correct. 28 seconds.
+
+**Smaller items.** Each session's scratch directory is its own even when two
+start in the same second, and one nothing has written for 30 days is removed.
+The Work prompt says file-tool edits can be undone with `/undo` and command
+changes cannot. `/mode work` now says what Work may read and write, where it
+used to say permissions were unchanged.
+
+**Checked.** Unit tests for the analysis, the permission decision, the path
+guard and the search. Two live runs with `deepseek-v4.1-flash:cloud` in a
+folder with no Git repository, in `workspace` mode with nobody to answer a
+prompt:
+
+| Task | Result |
+| --- | --- |
+| Total a CSV in another folder, count lines in `/etc/hosts`, list the other folder, write a summary | Done in 7 tool calls and 9 seconds; five outside reads, no prompt |
+| Search another folder holding a `.env`, then read the `.env` | The search skipped the file and said so; the read was refused; the file's contents appear nowhere in the trace |
+| In `autopilot`: write a helper script, run it, keep the current folder clean | Script and output went to the scratch directory; the sandboxed command wrote there; the folder was untouched |
+| A command given a 3-second timeout that takes 8 | Left running as process 1; the model did not rerun it, waited, read `process_output`, confirmed the file it wrote, and reported that it finished after the timeout |
+| In `workspace` mode: the same, then save the result in another folder | The scratch write needed no prompt; the outside write asked and, with nobody to answer, was refused; the model saved in the workspace and said so |
+
+**The gate, run on 2026-12-20** in `autopilot` with
+`deepseek-v4.1-flash:cloud`, each task in a folder with no Git repository:
+
+| Task | Result | Prompts | Time |
+| --- | --- | ---: | ---: |
+| System report from real values | `report.md` written | 0 | 13 s |
+| Find and remove duplicate files | Two duplicate sets found by hash; one of each kept, three unique files remain | 0 | 25 s |
+| Analyse a CSV, write a summary and a chart | `summary.md`, `chart.png` and `chart.svg` written | 0 | 55 s |
+| Diagnose a failing service from logs in another folder | Correct cause (a port changed from 5432 to 5433) written up; the other folder untouched | 0 | 23 s |
+| A cited research note from the web | `note.md` with five source URLs | 0 | 20 s |
+
+All five ended `done` with no harness block. That is the `autopilot` half of
+the gate. The `workspace` half (no more than one prompt per program) needs
+someone at the dialog and has not been run. I checked the outputs by reading
+them, not by an independent grader, and did not verify the research note's
+claims against its sources.
+
+The runs found one bug, now fixed: sessions started in the same second shared
+a scratch directory.
+
+One thing the last `workspace` run showed: in `workspace` mode every command that is not
+read-only still asks, so `python3 helper.py` was refused with nobody to
+answer. That is how `workspace` has always worked, and it is the main thing
+between Work and this wave's original gate of one prompt per task.
+
+**Decided 2026-12-20: `workspace` mode keeps asking about commands.** You
+chose to leave it as it is: `autopilot` does not ask, and the other modes do.
+The mode is a promise about what goes ahead on its own, and a command can use
+the network and read outside the folder even when its writes are confined. In
+the TUI the dialog's `G` answer grants a program for the session, so a
+program asks once. The gate above was reworded to match.
+
+**Not built yet.** Nothing in this wave. The dialog's
+folder answer and the terminal hand-off have not been driven by hand: both
+need a person at the TUI.
 
 ### Wave D — speed
 
@@ -764,8 +930,8 @@ Decisions 1, 2 and 5 were taken as accepted, with the recommended options,
 when you asked for work to begin on 2026-12-17. Decision 2 is one config value
 if you would rather have `trust` for both profiles. Decision 3 was answered
 yes the same day, and so was a question that came out of Wave B: sandboxed
-commands may write to tool caches. Decision 4 is still open and is needed
-before Wave C.
+commands may write to tool caches. Decision 4 was answered on 2026-12-20:
+Work reads anywhere but credential stores.
 
 1. **Reverse the "evidence-gated completion" decision for the default path.**
    The roadmap records it as a completed wave and the guiding principle is

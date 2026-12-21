@@ -59,7 +59,7 @@ func TestInheritedRuntimePATHAcrossCommandSurfaces(t *testing.T) {
 		}
 		manager := NewProcessManager()
 		t.Cleanup(manager.StopAll)
-		p, err := manager.start(runner, `node --version && npm --version && printf 'path=%s\n' "$PATH"`)
+		p, err := manager.start(runner, `node --version && npm --version && printf 'path=%s\n' "$PATH"`, false)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -485,6 +485,14 @@ const configReferenceJSONC = `
     // reaches a credential store still gets that prompt, and
     // "commands": "allowlist" still asks.
     "read_only_commands": "allow",
+    // anywhere | workspace. How far the Work task profile reads without
+    // asking. anywhere (the default) lets read_file, list_files,
+    // search_files and shell commands that only print read outside the
+    // workspace: /etc, a log directory, ~/Downloads. workspace keeps Work to
+    // its folder. A credential store still gets its own prompt, and a write
+    // outside the workspace asks, once per folder. No effect in Developer, or when
+    // "sandbox_allow_read_outside_workspace" is false.
+    "work_reach": "anywhere",
     // off | prompt | deny. Decides what happens when an action puts something
     // outside this machine: a package version, a container image, a pull
     // request or release, an infrastructure apply, a push to a Git remote, a
