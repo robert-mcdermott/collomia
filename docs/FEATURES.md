@@ -5,7 +5,7 @@ reports what it observed in one line under the answer. The evidence-checking
 completion controller of earlier releases is `options.completion: "strict"`;
 an Orchestrated Goal always uses it. See [Completion](COMPLETION.md).
 
-_Updated for v0.7.0 release preparation, 2026-12-17; source reviewed at `d44f08a`.
+_Updated for v0.8.0 release preparation, 2026-12-20; source reviewed at `67087d5`.
 Features are implemented unless identified
 as experimental or unsupported; the generated
 [capability matrix](CAPABILITIES.md) is the canonical current status._
@@ -25,6 +25,8 @@ as experimental or unsupported; the generated
   - Full-screen terminal interface with 19 themes, syntax highlighting, tabs, status indicators, command palette, responsive layouts, and configurable keybindings.
   - Honors `NO_COLOR`, includes a color-independent `plain` theme, and supports configurable alternate-screen behavior.
   - Integrated approval, question, diff, and hunk-review dialogs.
+  - `collo work` starts the interactive session in the Work task profile in the current folder.
+  - On macOS and Linux, `run_in_user_terminal` lets the model propose one command for the user to run in their own terminal, for a step that needs a password or an interactive sign-in. Collomia shows the exact command and asks every time, no rule or autonomy mode approves it, and it runs outside the sandbox as the user; the model receives the output and exit status.
   - The approval dialog can also deny with typed guidance that reaches the model as the refused call's result, run a command the user edited (assessed and ruled on from scratch, with no lasting grant), and approve every tool of one MCP server for the session.
   - Full-screen change review supports responsive unified and side-by-side diffs, folding, file and hunk navigation, line numbers, and safe external-editor handoff.
   - Activity center, session status dashboard, transcript browser, prompt history, draft preservation, notifications, and OSC52 clipboard support.
@@ -101,6 +103,9 @@ as experimental or unsupported; the generated
 - **File and workspace tools**
 
   - Workspace-rooted file reading, directory listing, and text search.
+  - In the Work profile, the read-only file tools resolve any path (`permissions.work_reach`, `anywhere` by default). Credential stores are ruled on first, and a search started outside the workspace skips them and says how many it skipped.
+  - In the Work profile, a file tool can write outside the workspace: the write asks in every autonomy mode, and one answer allows that folder for the session, for the file tools and for sandboxed commands. The home directory, a filesystem root, and a folder holding a credential store are never offered as a grant. The folder must already exist.
+  - A Work session has a private scratch directory under `~/.collomia/scratch/`, removed at the end of the session if empty and otherwise after 30 days without a write.
   - Atomic file creation and replacement with mode preservation and undo support.
   - Exact-match editing and multi-file patch application.
   - Patch operations are prevalidated, protect against unsafe paths and symlink traversal, and produce machine-readable change sets.
@@ -112,6 +117,8 @@ as experimental or unsupported; the generated
 
   - Foreground and background command execution with live output.
   - Timeouts, output limits, cancellation, and process-tree termination.
+  - Under the default completion policy, a command still running at its timeout is handed to the background-process tools instead of being killed, and the model is told it has not finished. Commands run with a pseudo-terminal, and every command under `strict`, are still terminated.
+  - A background process started with `stdin: true` can be answered with `send_input`; standard input stays closed otherwise.
   - Pseudo-terminal execution on every platform: a Unix PTY, or a Windows pseudoconsole whose child is created suspended and joined to a job object before it runs, so cancellation reaches the whole process tree with no window for a descendant to escape it.
   - Sandboxed commands default to a filtered environment: the parent's, without variables whose names or values look like secrets and without any credential the loaded configuration uses. It is a filter by name and shape, not a boundary, and `SSH_AUTH_SOCK` passes by design.
   - A documented minimal allowlist (`command_env: "minimal"`) also omits proxy settings, cloud profiles, and unrelated toolchain state; full inheritance remains an explicit compatibility option, and individual values can be supplied through the command itself or a wrapper.
@@ -135,7 +142,9 @@ as experimental or unsupported; the generated
 
 - **Planning and agent workflow**
 
-  - Developer and Work are persisted task profiles independent of execution strategy, planning state, and permission autonomy. Developer remains the software/repository default; `--mode work` and `/mode work` support non-Git Q&A, research, analysis, automation, knowledge retrieval, document artifacts, and governed external actions without changing the safety boundary.
+  - Developer and Work are persisted task profiles independent of execution strategy, planning state, and permission autonomy. Developer remains the software/repository default; `--mode work` and `/mode work` support non-Git Q&A, research, analysis, automation, knowledge retrieval, document artifacts, and governed external actions. The profile approves no tool and permits no publication; since v0.8.0 it does change where the session reaches on disk, as the file-tool and permission items describe.
+  - Work leaves out the Git wrappers, the language-server tools, `detect_verification`, and `search_symbols`; an agent profile that names one keeps it.
+  - Under the default completion policy, each user message carries a short context block for the model: the date and time, the folder, the platform and shell, the autonomy mode, whether commands are sandboxed, and the host for a session over SSH. It is saved with the session and not shown in the transcript.
   - `validate_artifact` emits a typed path- and SHA-256-bound structural/content receipt for bounded text, Markdown, JSON, CSV/TSV, XLSX, DOCX, PPTX, PDF, and binary files. It is available under every completion policy and creates an obligation only under `strict`, where Work also matches evidence to the outcome: analysis records inputs/calculations, research records sources/inference, and external actions retain receipts/read-back. Artifact validation explicitly does not claim factual correctness or visual quality.
   - The initial Work profile uses Standard execution and refuses Orchestrated Goal and write-capable delegation while those mechanisms depend on Git state tokens and isolated worktrees.
   - `options.completion` selects who decides a Standard turn is finished. `auto`, the default, is `nudge` for Developer and `trust` for Work: the turn ends when the model stops calling tools, answers stream as written, a failed, denied, or timed-out call is an ordinary tool result with no session lock, and the plan is a task list. `nudge` adds at most one reminder per turn, when source files changed, nothing ran afterwards, and the project has a build or test to run. `--completion-policy` and `/completion` set it for a run or a session.
@@ -179,6 +188,7 @@ as experimental or unsupported; the generated
   - Blanket tool approval and autopilot do not implicitly authorize protected credential access.
   - Read-only commands run without a prompt in every mode (`read_only_commands`, `allow` by default). Rules, credential protection, one-time confirmations, and the `allowlist` posture are evaluated first, and the approval is withheld while any rule asks or denies by path.
   - In `autopilot`, a command the analyzer cannot read (`python3 -c`, `bash -c`, `$(…)`) runs without a prompt when the OS sandbox will confine it (`unanalyzed_commands`). A credential store, a publishing operation, or a destructive operation named in it still prompts, and with the sandbox off or unavailable it prompts as before.
+  - In the Work profile, the read-only file tools and print-only commands read outside the workspace without a prompt in every mode (`work_reach`); a credential store still prompts, and so does a program that prints file contents when pointed at a folder holding one. It requires `sandbox_allow_read_outside_workspace`.
   - `autopilot` approves the built-in `web_search` and `web_fetch`; MCP calls and other external actions still need a rule, a session grant, or a person.
   - One session grant can cover every tool of an MCP server; a `deny` or `prompt` rule for one of its tools still wins.
   - Catastrophic command protections include non-overridable denials and one-time confirmation for narrowly legitimate destructive actions.
@@ -190,7 +200,7 @@ as experimental or unsupported; the generated
 
   - Configuration is layered from built-in defaults through user, project, and environment settings.
   - Repository or project configuration may tighten containment but cannot weaken the user’s established security posture.
-  - Monotonic enforcement applies to sandbox policy, sandbox network and outside-workspace reads, sandbox tool caches, the command environment, outside-workspace access, command posture, unanalyzed and read-only command handling, network posture, scoped egress, credential protection, publication posture, and containment presets.
+  - Monotonic enforcement applies to sandbox policy, sandbox network and outside-workspace reads, sandbox tool caches, the command environment, outside-workspace access, Work's reach, command posture, unanalyzed and read-only command handling, network posture, scoped egress, credential protection, publication posture, and containment presets.
   - Attempts by project configuration to weaken containment are refused and reported.
   - Only the global configuration owner can explicitly disable the operating-system sandbox.
   - Configuration inspection reports both effective values and their origins.
@@ -201,7 +211,7 @@ as experimental or unsupported; the generated
   - `frictionless`, `standard`, and `hardened` presets expand into ordinary, inspectable configuration fields.
   - Explicit settings override preset-derived values.
   - Presets do not silently change the selected autonomy mode.
-  - Hardened mode requires stronger sandbox, read, credential, publication, command, and network postures. It also keeps the minimal command environment, grants no tool caches, and prompts for read-only and unanalyzed commands.
+  - Hardened mode requires stronger sandbox, read, credential, publication, command, and network postures. It also keeps the minimal command environment, grants no tool caches, prompts for read-only and unanalyzed commands, and keeps Work in its workspace.
   - The current hardened preset does not itself disable all network access or enable the scoped-egress broker; those remain separate explicit choices.
 
 - **Operating-system sandbox** — _experimental_
@@ -307,6 +317,7 @@ as experimental or unsupported; the generated
   - Supports named primary and delegated agent profiles.
   - Delegated agents can have narrower model, role, reasoning, tool, skill, iteration, token, cost, time, and write-scope limits.
   - Delegated permissions can only tighten the parent’s authority.
+  - A read-only delegate can run shell commands the analysis marks read-only; any other command is refused at execution without a prompt. The parent's rules, `read_only_commands`, the `allowlist` posture, and credential protection apply, and a delegate of a Work session that reads outside its folder does too. Orchestrated Goal workers and `/plan` run no commands.
   - A configurable FIFO scheduler manages global and per-provider concurrency.
   - Agents with disjoint repository-relative write scopes may run concurrently; overlapping or workspace-wide scopes are serialized.
   - Queue time participates in cancellation and timeout accounting.
@@ -335,6 +346,8 @@ as experimental or unsupported; the generated
   - Under the default completion policy the runtime does not verify that work is finished or correct; the turn summary reports observations only. `strict` is the setting that checks evidence.
   - In `autopilot`, a command the analyzer cannot read is answered for by the sandbox, which confines writes; under the standard preset such a command can still use the network and read files outside the workspace.
   - Read-only classification and the filtered environment are judgements about text and names, not enforcement: a symlink inside the workspace is followed, and a secret under an unremarkable name that the configuration does not use reaches commands. Writable tool caches mean a sandboxed command could tamper with a cache a later build uses.
+  - Work reads outside its workspace by default, and what it reads is sent to the model provider like any tool result. Credential stores are recognized by location and file name, so a secret kept in an ordinary file is read like any other file.
+  - A command run through `run_in_user_terminal` is outside the sandbox and runs as the user; the approval prompt is its only control.
   - Provider HTTP traffic, remote MCP connections, hooks, and LSP processes run in the Collomia process and are outside the command sandbox and command egress broker.
   - MCP and skills are governed by trust and integrity checks, but installing or enabling them still extends the trusted computing base.
   - The audit ledger records what the permission layer decided and what the resulting execution returned. It is not a system-call audit: a program that was approved and then opened a socket or read a file on its own is outside its view. A ledger write failure is reported and declared rather than silently dropped, but no setting causes it to stop an action.

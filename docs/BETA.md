@@ -1,8 +1,42 @@
 # Collomia beta status and known limitations
 
-v0.7.0 changes who decides that a turn is finished and how often Collomia
-stops to ask. It is the first three waves of the
-[autonomy plan](AUTONOMY_PLAN.md).
+v0.8.0 makes Work a general-purpose agent for the machine it runs on. It is
+the fourth wave of the [autonomy plan](AUTONOMY_PLAN.md).
+
+- Work's read-only tools, and shell commands that only print, read outside
+  the workspace without a prompt. Credential stores still ask.
+- A file tool can write outside the workspace after asking, and one answer
+  allows that folder for the session.
+- `run_in_user_terminal` hands a step that needs your password to your own
+  terminal. It asks every time and runs outside the sandbox.
+- A command that outlives its timeout keeps running as a background process.
+- A read-only delegate can run commands the shell analysis marks read-only.
+
+**How v0.8.0 was checked.**
+
+- It passed the automated suite on macOS, Linux and Windows.
+- The `autopilot` half of the wave's gate passed: five live tasks in folders
+  with no Git repository, no prompts, using `deepseek-v4.1-flash:cloud`
+  through Ollama. The outputs were judged by reading them, and the research
+  note's claims were not checked against its sources.
+- On 2026-12-20 the user drove three checks by hand in the terminal UI on
+  macOS, in `workspace` mode, and all three passed: `sudo -v` through the
+  terminal hand-off; a write to another folder answered with the folder
+  grant, followed by a second write that did not ask; and a program granted
+  once that did not ask on its second run.
+- Not run: the gate's five tasks in `workspace` mode; the terminal hand-off
+  on Linux; `send_input` and the timeout hand-off by hand; a delegate's
+  command under `read_only_commands: "prompt"`; anything on Windows beyond
+  CI.
+
+**Two defaults are looser than in v0.7.0**: where Work reads, and what a
+read-only delegate may run. `work_reach: "workspace"` keeps Work in its
+folder, and the `hardened` preset sets it. See the upgrade notes in the
+[changelog](../CHANGELOG.md).
+
+v0.7.0, the release before, changed who decides that a turn is finished and
+how often Collomia stops to ask. That was the first three waves of the plan,
+and what follows about it still holds.
 
 - The model ends a turn by not calling a tool. The completion controller of
   earlier releases is `options.completion: "strict"`.
@@ -14,8 +48,8 @@ stops to ask. It is the first three waves of the
 - The approval dialog can deny with guidance, run an edited command, and
   approve a whole MCP server. Status-bar badges are clickable controls.
 
-**How this release was checked.** Unlike v0.6.0, these changes have not had
-the user's manual acceptance.
+**How v0.7.0 was checked.** Unlike v0.6.0, its changes have not had the
+user's manual acceptance.
 
 - They passed the automated suite on macOS, Linux and Windows, and the live
   runs recorded in the autonomy plan, which used `deepseek-v4.1-flash:cloud`
@@ -100,15 +134,28 @@ when evaluating new providers, MCP servers, hooks, skills, or agent profiles.
   prints goes to the model provider like any tool result. It is withheld
   while any rule asks or denies by path. Set `read_only_commands: "prompt"`
   to be asked as before.
-- After v0.7.0, not yet released: Work reads outside its workspace
-  without a prompt. Credential stores are recognized by location and file
+- Since v0.8.0, Work reads outside its workspace without a prompt. Credential stores are recognized by location and file
   name, so a secret kept in an ordinary file is read like any other file, and
   a symlink to a credential file is followed. What Work reads is sent to the
   model provider. Set `work_reach: "workspace"` to keep Work in its folder.
-- After v0.7.0, not yet released: a read-only delegate can run commands the
-  shell analysis marks read-only. That is a reading of the command's text,
-  not a boundary. Remove `run_command` from an agent profile's `tools`, or
-  add it to `disabled_tools`, to keep delegates on the file tools alone.
+- Since v0.8.0, a read-only delegate can run commands the shell analysis
+  marks read-only. That is a reading of the command's text, not a boundary.
+  Remove `run_command` from an agent profile's `tools`, or add it to
+  `disabled_tools`, to keep delegates on the file tools alone.
+- Work writes a file outside its workspace only into a folder that already
+  exists. A write into a missing folder fails with "no such file or
+  directory" after you approve it; create the folder first. Inside the
+  workspace, missing folders are created.
+- A command run through `run_in_user_terminal` runs as you, outside the
+  sandbox, with your terminal. Collomia shows the exact command and asks
+  every time, and that prompt is the only control. It is available in the
+  interactive terminal UI on macOS and Linux, not headless and not on
+  Windows.
+- A folder allowed for a Work session, and its scratch directory, are
+  writable by sandboxed commands as well as by the file tools. The grant
+  lasts for the process. On Windows the scratch directory's privacy comes
+  from the user profile's inherited access rules, not from a mode Collomia
+  sets.
 - The default command environment under a sandbox is a filter by name and
   shape, not a boundary. A secret under an unremarkable name that the
   configuration does not use reaches commands, and `SSH_AUTH_SOCK` passes by

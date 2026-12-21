@@ -5,7 +5,26 @@ reconstructing them after the fact would produce a plausible account rather than
 an accurate one; their history is in the Git log and in
 [docs/ROADMAP_HISTORY.md](docs/ROADMAP_HISTORY.md).
 
-## Unreleased
+## v0.8.0
+
+This release makes Work a general-purpose agent for the machine it runs on,
+not only for the folder it was started in. It is the fourth wave of the
+[autonomy plan](docs/AUTONOMY_PLAN.md).
+
+- Work reads outside its folder without asking, except credential stores.
+- Work writes outside its folder after asking, once per folder.
+- A step that needs your password runs in your own terminal.
+- A command that outlives its timeout keeps running in the background.
+- A read-only delegate can run commands that only read.
+- Every message tells the model the date and what the session may do.
+
+**Two defaults are looser than in v0.7.0.** Work reads outside its workspace,
+and read-only delegates run read-only commands. The upgrade notes below say
+how to turn each back. The `hardened` preset keeps Work in its folder.
+
+**Known limitation.** Work writes a file outside its workspace only into a
+folder that already exists. A write into a missing folder fails with
+"no such file or directory"; create the folder first.
 
 ### Changed
 
@@ -49,6 +68,8 @@ an accurate one; their history is in the Git log and in
     credential store are never offered; those writes are approved one at a
     time.
   - `/security` lists the folders a session may write.
+  - The folder must already exist. A file tool does not create a missing
+    folder outside the workspace, as it does inside it.
 - **Work keeps scratch files out of your folder.** A Work session gets
   `~/.collomia/scratch/<session>` for helper scripts and intermediate files,
   in place of `.collomia-tmp/` in the workspace. It is removed at the end of
@@ -106,7 +127,15 @@ an accurate one; their history is in the Git log and in
 ### Upgrade notes
 
 - To keep Work reading only its own folder, set
-  `"permissions": {"work_reach": "workspace"}`.
+  `"permissions": {"work_reach": "workspace"}`. That also turns off writing
+  outside the folder and the scratch directory.
+- To keep read-only delegates on the file tools alone, add `run_command` to
+  the agent profile's `disabled_tools`, or leave it out of its `tools`. To be
+  asked about each of their commands, set
+  `"permissions": {"read_only_commands": "prompt"}`, which applies to the
+  primary agent too.
+- Under `options.completion: "strict"`, commands are still terminated at
+  their timeout and the per-message context block is left out.
 - A Work session that relied on `git_status`, `git_diff` or another
   repository tool should use `run_command`, switch to Developer with
   `/mode developer`, or name the tool in an agent profile.

@@ -1,7 +1,7 @@
 # Work mode
 
-**Status:** implemented in the current development tree · **Profile name:**
-`work` · **Default:** `developer`
+**Status:** implemented · **Profile name:** `work` · **Default:**
+`developer`
 
 Work mode expands Collomia from an agent that assumes a software repository
 and code outcome into a general-purpose local agent for research, analysis,
@@ -34,8 +34,22 @@ Task profile and execution strategy are separate axes:
 | Permission autonomy | ask, workspace, autopilot | Which otherwise-permitted actions require user approval. |
 
 Developer remains the backward-compatible default. Selecting Work changes
-none of the permission, sandbox, trust, hook, secret-redaction, or audit
-boundaries.
+none of the trust, hook, secret-redaction, or audit boundaries, and it does
+not approve a tool or permit publication.
+
+Since v0.8.0 it does change where the session reaches on disk, unless
+`permissions.work_reach` is `"workspace"`:
+
+- Work reads outside its folder without a prompt, except credential stores.
+- A file tool can write outside the folder after asking, and one answer
+  allows that folder for the session. The folder must already exist.
+- Helper files go to a scratch directory under `~/.collomia/scratch/`.
+
+Work also leaves out the repository and language-server tools, and
+`collo work` starts it in the current folder. See
+[Task profiles](USER_GUIDE.md#task-profiles-developer-and-work) for how each
+of these behaves and [Security](SECURITY.md#task-profiles-and-authority) for
+the exact boundary.
 
 The initial Work release uses Standard execution only. Orchestrated Goal and
 write-capable delegates still depend on Git state tokens and isolated Git
@@ -241,7 +255,10 @@ covering:
 
 ## Temporary working files
 
-The agent uses `.collomia-tmp/` for disposable scripts and intermediate files.
+A Work session that reads outside its folder (the default since v0.8.0) puts
+disposable scripts and intermediate files in its scratch directory under
+`~/.collomia/scratch/`. Otherwise, and in Developer, the agent uses
+`.collomia-tmp/` in the workspace.
 They do not need separate completion checks. Requested outputs still need
 appropriate evidence, and failed commands remain visible. The same convention
 works in Developer mode; helper files elsewhere can be explicitly declared
