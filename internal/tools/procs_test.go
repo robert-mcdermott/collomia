@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"runtime"
@@ -183,5 +184,101 @@ func TestProcessOutputUnknownID(t *testing.T) {
 	_, _, output, _, _ := newProcFixture(t)
 	if _, err := output.Execute(t.Context(), json.RawMessage(`{"id":99}`)); err == nil {
 		t.Fatal("unknown id should error")
+	}
+}
+
+// send_input answers a program's own questions, but only for a process that
+// was started with its standard input kept open.
+func TestSendInputAnswersAProcessThatAskedForIt(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a POSIX shell")
+	}
+	runner, err := NewRunCommandTool(t.TempDir(), nil, 64*1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager := NewProcessManager()
+	t.Cleanup(manager.StopAll)
+	start := StartProcessTool{Manager: manager, Runner: runner}
+	send := SendInputTool{Manager: manager, Runner: runner}
+
+	out, err := start.Execute(context.Background(), json.RawMessage(`{"command":"printf 'name? '; read n; echo \"hello $n\"; read m; echo \"second $m\"; cat; echo closed","stdin":true}`))
+	if err != nil || !strings.Contains(out, "send_input with id 1") {
+		t.Fatalf("start: %q %v", out, err)
+	}
+	// Wait for the question, as a model reading process_output would.
+	asked, _ := manager.get(1)
+	for deadline := time.Now().Add(5 * time.Second); !strings.Contains(asked.snapshot(), "name?"); {
+		if time.Now().After(deadline) {
+			t.Fatalf("the program never asked: %q", asked.snapshot())
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	action, err := send.Assess(json.RawMessage(`{"id":1,"text":"world"}`))
+	if err != nil || action.Risk != RiskExecute || !strings.Contains(action.Summary, "background process 1") || !strings.Contains(action.Summary, "world") {
+		t.Fatalf("the approval should show which process and what is sent: %+v %v", action, err)
+	}
+	// It is judged as the command the process runs, never as a read.
+	if !strings.Contains(action.Command, "read n") || action.ReadOnly || action.ReadOnlyOutside {
+		t.Fatalf("input should carry the process's own command for the rules to judge: %+v", action)
+	}
+	if _, err := send.Assess(json.RawMessage(`{"id":9,"text":"y"}`)); err == nil {
+		t.Fatal("input to a process that does not exist was assessed")
+	}
+	out, err = send.Execute(context.Background(), json.RawMessage(`{"id":1,"text":"world"}`))
+	if err != nil || !strings.Contains(out, "hello world") {
+		t.Fatalf("first answer: %q %v", out, err)
+	}
+	if strings.Contains(out, "name?") {
+		t.Fatalf("output from before the input was returned again: %q", out)
+	}
+	out, err = send.Execute(context.Background(), json.RawMessage(`{"id":1,"text":"again"}`))
+	if err != nil || !strings.Contains(out, "second again") || strings.Contains(out, "hello world") {
+		t.Fatalf("second answer: %q %v", out, err)
+	}
+	// Closing its input lets a program that reads to the end finish.
+	out, err = send.Execute(context.Background(), json.RawMessage(`{"id":1,"text":"last","newline":true,"end_input":true}`))
+	if err != nil || !strings.Contains(out, "last") || !strings.Contains(out, "closed") || !strings.Contains(out, "exited: ok") {
+		t.Fatalf("closing input: %q %v", out, err)
+	}
+	if _, err = send.Execute(context.Background(), json.RawMessage(`{"id":1,"text":"late"}`)); err == nil || !strings.Contains(err.Error(), "has exited") {
+		t.Fatalf("input to an exited process: %v", err)
+	}
+
+	// Without the opt-in a process has no standard input, as before.
+	if out, err = start.Execute(context.Background(), json.RawMessage(`{"command":"sleep 5"}`)); err != nil || strings.Contains(out, "send_input") {
+		t.Fatalf("plain start: %q %v", out, err)
+	}
+	if _, err = send.Execute(context.Background(), json.RawMessage(`{"id":2,"text":"y"}`)); err == nil || !strings.Contains(err.Error(), "stdin=true") {
+		t.Fatalf("input to a process without stdin should say how to get one: %v", err)
+	}
+	if _, err = send.Execute(context.Background(), json.RawMessage(`{"id":9,"text":"y"}`)); err == nil {
+		t.Fatal("input to a process that does not exist was accepted")
+	}
+}
+
+// A program started without the opt-in still sees no standard input, so one
+// that reads it gets end-of-input at once instead of waiting forever.
+func TestStartProcessWithoutStdinReadsEndOfInput(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a POSIX shell")
+	}
+	runner, err := NewRunCommandTool(t.TempDir(), nil, 64*1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager := NewProcessManager()
+	t.Cleanup(manager.StopAll)
+	p, err := manager.start(runner, "cat; echo reached-end", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-p.doneCh:
+	case <-time.After(5 * time.Second):
+		t.Fatal("a process started without stdin waited for input")
+	}
+	if !strings.Contains(p.snapshot(), "reached-end") {
+		t.Fatalf("output = %q", p.snapshot())
 	}
 }

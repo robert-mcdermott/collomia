@@ -67,6 +67,11 @@ an accurate one; their history is in the Git log and in
   command and approve it every time; it runs outside the sandbox as you;
   what you type goes to the program; and the model gets the output and exit
   status. Interactive sessions on macOS and Linux only.
+- **`send_input` answers a background program's questions.** Start a process
+  with `stdin: true` and the model can reply to "Proceed? [y/N]" with
+  `send_input`. Standard input stays closed unless asked for.
+- A session running on a machine reached over SSH tells the model so, with
+  the host name, in the per-message context block.
 - `collo work` starts the interactive session in the Work task profile in the
   current folder. It is `collo --mode work`.
 

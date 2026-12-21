@@ -80,7 +80,7 @@ func Builtins(workspace string, cfg appconfig.Config) (*Registry, *diffmodel.Tra
 		ValidateArtifactTool{Guard: guard},
 		ViewImageTool{Guard: guard},
 		StartProcessTool{Manager: procs, Runner: command}, ListProcessesTool{Manager: procs},
-		ProcessOutputTool{Manager: procs}, StopProcessTool{Manager: procs},
+		ProcessOutputTool{Manager: procs}, StopProcessTool{Manager: procs}, SendInputTool{Manager: procs, Runner: command},
 		SearchSymbolsTool{Index: index.New(guard.Workspace)},
 		DiagnosticsTool{Guard: guard, Servers: cfg.LSP},
 		FindDefinitionTool{Guard: guard, Servers: cfg.LSP},

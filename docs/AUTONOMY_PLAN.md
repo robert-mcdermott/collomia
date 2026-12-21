@@ -696,6 +696,14 @@ the model receives the output and exit status. It asks every time, in every
 mode, with no session grant. Interactive sessions on macOS and Linux; not
 headless, not Windows, not delegates.
 
+**Answering prompts.** `start_process` takes `stdin: true`, and `send_input`
+writes to such a process and returns what it printed next. Input stays closed
+by default because a pipe changes how some programs behave.
+
+**Remote machines.** A session running over SSH adds a `host:` line to the
+context block. `ssh`, `scp` and `rsync` targets were already scoped per host
+before this wave: each asks, in every mode, and can be granted per target.
+
 **Smaller items.** Each session's scratch directory is its own even when two
 start in the same second, and one nothing has written for 30 days is removed.
 The Work prompt says file-tool edits can be undone with `/undo` and command
@@ -747,10 +755,7 @@ the network and read outside the folder even when its writes are confined. In
 the TUI the dialog's `G` answer grants a program for the session, so a
 program asks once. The gate above was reworded to match.
 
-**Not built yet.** `send_input` for a running process (it needs the process
-to have an open standard input, and giving every command a pipe there changes
-how tools such as `rg` behave, so it wants its own opt-in); remote hosts;
-read-only delegates that can run commands. A delegate started from Work resolves outside paths but is asked
+**Not built yet.** Read-only delegates that can run commands. A delegate started from Work resolves outside paths but is asked
 about each one, because its permission manager is its own. The dialog's
 folder answer and the terminal hand-off have not been driven by hand: both
 need a person at the TUI.

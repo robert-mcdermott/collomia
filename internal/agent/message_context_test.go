@@ -103,3 +103,20 @@ func userMessages(messages []provider.Message) []provider.Message {
 	}
 	return out
 }
+
+// A session started over SSH says which machine it is on; a local one keeps
+// the host name to itself.
+func TestContextBlockSaysWhenTheSessionIsRemote(t *testing.T) {
+	fixClock(t)
+	options := Options{ProviderName: "fake", Model: "model", ProviderConfig: appconfig.Provider{MaxTokens: 100}, Workspace: t.TempDir(), Registry: tools.NewRegistry(), Permissions: permission.New(appconfig.Permissions{Mode: "ask"}, nil), Completion: completionpolicy.Auto}
+	t.Setenv("SSH_CONNECTION", "")
+	t.Setenv("SSH_TTY", "")
+	if got := New(options).messageContext(); strings.Contains(got, "host:") {
+		t.Fatalf("a local session named its host: %q", got)
+	}
+	t.Setenv("SSH_CONNECTION", "203.0.113.5 50000 10.0.0.8 22")
+	got := New(options).messageContext()
+	if !strings.Contains(got, "host: ") || !strings.Contains(got, "reached over SSH") {
+		t.Fatalf("a session over SSH did not say so: %q", got)
+	}
+}

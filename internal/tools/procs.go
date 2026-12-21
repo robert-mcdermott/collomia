@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os/exec"
 	"sort"
 	"strings"
@@ -38,6 +39,9 @@ type Process struct {
 	// sandboxWarning is returned when auto mode could apply only part of the
 	// requested policy or had to run without OS enforcement.
 	sandboxWarning string
+	// stdin is the write end of the process's standard input when it was
+	// started with stdin kept open, and nil otherwise. Guarded by mu.
+	stdin io.WriteCloser
 	// adopted marks a run_command that outlived its timeout and was handed
 	// to the manager. Its broker is then closed when it exits.
 	adopted bool
@@ -185,7 +189,7 @@ func (m *ProcessManager) adopt(p *Process) {
 // start launches a command detached from the tool call that created it.
 // The command config (denied patterns, sandbox, environment) mirrors
 // run_command exactly.
-func (m *ProcessManager) start(runner *RunCommandTool, command string) (*Process, error) {
+func (m *ProcessManager) start(runner *RunCommandTool, command string, keepStdin bool) (*Process, error) {
 	argv := shellArgv(command)
 	sandboxWarning := ""
 	// A background process must be brokered on the same terms as a foreground
@@ -234,6 +238,20 @@ func (m *ProcessManager) start(runner *RunCommandTool, command string) (*Process
 	p := &Process{Command: command, Started: time.Now(), output: &limitedBuffer{limit: procOutputCap}, cancel: cancel, doneCh: make(chan struct{}), sandboxWarning: sandboxWarning, broker: broker}
 	cmd.Stdout = syncWriter{p}
 	cmd.Stderr = syncWriter{p}
+	if keepStdin {
+		// Only when asked for. A program handed a pipe where it expected
+		// nothing can change what it does: ripgrep searches its standard
+		// input, a reader waits for an end that never comes.
+		stdin, err := cmd.StdinPipe()
+		if err != nil {
+			cancel()
+			if broker != nil {
+				_ = broker.Close()
+			}
+			return nil, err
+		}
+		p.stdin = stdin
+	}
 	if err := cmd.Start(); err != nil {
 		cancel()
 		if broker != nil {
@@ -256,6 +274,7 @@ func (m *ProcessManager) start(runner *RunCommandTool, command string) (*Process
 		p.done = true
 		p.exitErr = err
 		p.finished = time.Now()
+		p.stdin = nil // cmd.Wait closed it
 		p.mu.Unlock()
 		close(p.doneCh)
 	}()
@@ -281,7 +300,7 @@ type StartProcessTool struct {
 }
 
 func (t StartProcessTool) Definition() provider.ToolDefinition {
-	return provider.ToolDefinition{Name: "start_process", Description: "Start a long-running command (dev server, watcher, long test run) in the background and return its process id immediately. Use process_output to read its output, list_processes to see status, and stop_process to stop it. Background processes are killed when the session ends. For commands that finish quickly, use run_command instead.", InputSchema: schema(`{"type":"object","properties":{"command":{"type":"string"}},"required":["command"],"additionalProperties":false}`)}
+	return provider.ToolDefinition{Name: "start_process", Description: "Start a long-running command (dev server, watcher, long test run) in the background and return its process id immediately. Use process_output to read its output, list_processes to see status, and stop_process to stop it. Background processes are killed when the session ends. For commands that finish quickly, use run_command instead. Set stdin=true only for a program that will ask questions you intend to answer with send_input; without it the program has no standard input.", InputSchema: schema(`{"type":"object","properties":{"command":{"type":"string"},"stdin":{"type":"boolean","description":"Keep standard input open so send_input can answer the program's prompts"}},"required":["command"],"additionalProperties":false}`)}
 }
 
 func (t StartProcessTool) Assess(raw json.RawMessage) (Action, error) {
@@ -301,6 +320,7 @@ func (t StartProcessTool) Assess(raw json.RawMessage) (Action, error) {
 func (t StartProcessTool) Execute(_ context.Context, raw json.RawMessage) (string, error) {
 	var a struct {
 		Command string `json:"command"`
+		Stdin   bool   `json:"stdin"`
 	}
 	if err := json.Unmarshal(raw, &a); err != nil {
 		return "", err
@@ -308,11 +328,14 @@ func (t StartProcessTool) Execute(_ context.Context, raw json.RawMessage) (strin
 	if err := t.Runner.checkCommandSafety(a.Command); err != nil {
 		return "", err
 	}
-	p, err := t.Manager.start(t.Runner, a.Command)
+	p, err := t.Manager.start(t.Runner, a.Command, a.Stdin)
 	if err != nil {
 		return "", err
 	}
 	result := fmt.Sprintf("started background process %d: %s\nUse process_output with id %d to read its output; stop_process to stop it.", p.ID, a.Command, p.ID)
+	if a.Stdin {
+		result += fmt.Sprintf(" Its standard input is open: send_input with id %d answers its prompts.", p.ID)
+	}
 	if p.sandboxWarning != "" {
 		result += "\nSandbox warning: " + p.sandboxWarning
 	}
@@ -424,4 +447,110 @@ func (t StopProcessTool) Execute(_ context.Context, raw json.RawMessage) (string
 		}
 	}
 	return fmt.Sprintf("stopped process %d (%s)", a.ID, p.Command), nil
+}
+
+// SendInputTool writes to the standard input of a background process that
+// was started with it kept open. It is how a program's own question ("Proceed?
+// [y/N]", "Enter a name:") gets an answer without a terminal.
+//
+// It is not how a password is supplied. The model must never hold one; a
+// step that needs one goes to the person through the terminal hand-off.
+type SendInputTool struct {
+	Manager *ProcessManager
+	Runner  *RunCommandTool
+}
+
+func (t SendInputTool) Definition() provider.ToolDefinition {
+	return provider.ToolDefinition{Name: "send_input", Description: "Send text to the standard input of a background process started with start_process and stdin=true, to answer a question it asked. A newline is added unless newline=false. Returns the output the process produced in the next moment. Set end_input=true to close its input when it should read no more. Never send a password or other secret: use " + HandoffToolName + " for a step that needs one.", InputSchema: schema(`{"type":"object","properties":{"id":{"type":"integer","minimum":1},"text":{"type":"string"},"newline":{"type":"boolean","description":"Append a newline (default true)"},"end_input":{"type":"boolean","description":"Close standard input after sending"}},"required":["id","text"],"additionalProperties":false}`)}
+}
+
+type sendInput struct {
+	ID       int    `json:"id"`
+	Text     string `json:"text"`
+	Newline  *bool  `json:"newline"`
+	EndInput bool   `json:"end_input"`
+}
+
+// Assess reports the input as the command the process is running, built the
+// way every command action is. An answer of "y" to a program's confirmation
+// is that program acting, so the rules, credential and publication checks and
+// one-time confirmations that applied to starting it apply to feeding it.
+func (t SendInputTool) Assess(raw json.RawMessage) (Action, error) {
+	var a sendInput
+	if err := json.Unmarshal(raw, &a); err != nil {
+		return Action{}, err
+	}
+	p, err := t.Manager.get(a.ID)
+	if err != nil {
+		return Action{}, err
+	}
+	shown := strings.TrimSpace(a.Text)
+	if len(shown) > 80 {
+		shown = shown[:80] + "…"
+	}
+	if shown == "" {
+		shown = "(empty line)"
+	}
+	workspace := ""
+	if t.Runner != nil {
+		workspace = t.Runner.Workspace
+	}
+	action := ActionFromAnalysis(fmt.Sprintf("send input to background process %d (%s): %s", a.ID, p.Command, shown), p.Command, shell.AnalyzeInWorkspace(p.Command, workspace))
+	// Feeding a program is never the read-only use of it.
+	action.ReadOnly, action.ReadOnlyOutside = false, false
+	return action, nil
+}
+
+func (t SendInputTool) Execute(ctx context.Context, raw json.RawMessage) (string, error) {
+	var a sendInput
+	if err := json.Unmarshal(raw, &a); err != nil {
+		return "", err
+	}
+	p, err := t.Manager.get(a.ID)
+	if err != nil {
+		return "", err
+	}
+	text := a.Text
+	if a.Newline == nil || *a.Newline {
+		text += "\n"
+	}
+	p.mu.Lock()
+	stdin, done, before := p.stdin, p.done, p.output.Len()
+	p.mu.Unlock()
+	if done {
+		return "", fmt.Errorf("process %d has exited (%s); there is nothing to send input to", a.ID, p.status())
+	}
+	if stdin == nil {
+		return "", fmt.Errorf("process %d has no open standard input: start it with start_process and stdin=true to answer its prompts", a.ID)
+	}
+	if _, err := io.WriteString(stdin, text); err != nil {
+		return "", fmt.Errorf("send input to process %d: %w", a.ID, err)
+	}
+	if a.EndInput {
+		p.mu.Lock()
+		p.stdin = nil
+		p.mu.Unlock()
+		_ = stdin.Close()
+	}
+	// Give the program a moment to respond, so the answer usually comes
+	// back with the call that asked for it.
+	timer := time.NewTimer(700 * time.Millisecond)
+	defer timer.Stop()
+	select {
+	case <-p.doneCh:
+	case <-timer.C:
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+	p.mu.Lock()
+	out := p.output.String()
+	p.mu.Unlock()
+	if before <= len(out) {
+		out = out[before:]
+	}
+	status := p.status()
+	if strings.TrimSpace(out) == "" {
+		return fmt.Sprintf("[%d] %s — input sent; no new output yet (process_output shows more)", a.ID, status), nil
+	}
+	return fmt.Sprintf("[%d] %s — input sent; new output:\n%s", a.ID, status, strings.TrimRight(out, "\n")), nil
 }

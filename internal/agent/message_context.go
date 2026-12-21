@@ -37,6 +37,9 @@ func (a *Agent) messageContext() string {
 		"folder: " + a.workspace,
 		"platform: " + runtime.GOOS + "/" + runtime.GOARCH + shellName(),
 	}
+	if note := remoteNote(); note != "" {
+		lines = append(lines, "host: "+note)
+	}
 	if a.permissions != nil {
 		lines = append(lines, "autonomy: "+autonomyNote(a.permissions.Mode()))
 	}
@@ -52,6 +55,21 @@ func shellName() string {
 		return ""
 	}
 	return ", shell " + filepath.Base(shell)
+}
+
+// remoteNote says so when this session is itself running on a machine the
+// person reached over SSH. "The machine" then means that one: its files, its
+// services, its logs. Empty for an ordinary local session, where the host
+// name tells the model nothing it needs and is the person's to keep.
+func remoteNote() string {
+	if strings.TrimSpace(os.Getenv("SSH_CONNECTION")) == "" && strings.TrimSpace(os.Getenv("SSH_TTY")) == "" {
+		return ""
+	}
+	name, err := os.Hostname()
+	if err != nil || strings.TrimSpace(name) == "" {
+		name = "a remote machine"
+	}
+	return name + " (this session runs on a remote machine the user reached over SSH; files, services and logs are that machine's, not the user's own computer's)"
 }
 
 func autonomyNote(mode string) string {

@@ -349,8 +349,9 @@ are in [docs/AUTONOMY_PLAN.md](docs/AUTONOMY_PLAN.md).
   - Gate: the `autopilot` half passed on 2026-12-20 (five live tasks with no
     Git repository, no prompts). The `workspace` half needs a person at the
     dialog and has not been run.
-  - Not built: `send_input` for a running process, remote hosts, and
-    read-only delegates that can run commands.
+    Also `send_input` for a process started with `stdin: true`, and a
+    `host:` line in the context block for a session running over SSH.
+  - Not built: read-only delegates that can run commands.
   - Not driven by hand: the dialog's folder answer and the terminal
     hand-off.
   - The plan's [as-built section](docs/AUTONOMY_PLAN.md#wave-c-as-built-so-far)

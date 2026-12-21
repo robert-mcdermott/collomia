@@ -56,8 +56,11 @@ boundaries, and non-goals. These waves do not reopen completed milestones.
     directories are per session and pruned after 30 days; undo hint.
   - The gate's `autopilot` half passed: five live tasks, no prompts, 13 to
     55 seconds each. The `workspace` half needs a person at the dialog.
-  - Next in the wave: `send_input`, remote hosts, read-only delegates that
-    run commands (read the orchestration strategy first). Read-only delegates
+  - Sixth slice: `send_input` for processes started with `stdin: true`; a
+    `host:` line in the context block for sessions over SSH. `ssh` targets
+    were already scoped per host.
+  - Last item in the wave: read-only delegates that run commands. It touches
+    delegation, so read the orchestration strategy first. Read-only delegates
     that run commands touch delegation, so read the orchestration strategy
     first.
 - **Release (2026-12-18): v0.7.0 published.** The tag workflow passed, the

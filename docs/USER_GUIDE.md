@@ -3514,6 +3514,9 @@ sandbox: on (a command can write only the workspace, temporary and scratch direc
   state change what a sensible next step is.
 - It is saved with the message, so a resumed session sends the same text and
   the date in it is the date the message was sent.
+- When Collomia itself is running on a machine you reached over SSH, the
+  block adds a `host:` line saying so, so "this machine" is not mistaken for
+  your own computer. A local session does not send its host name.
 - It applies to Developer and Work. It is left out under
   `options.completion: "strict"` and for delegated agents.
 
@@ -4890,6 +4893,7 @@ question broker can make the model-visible subset smaller.
 | `process_output` | Read the retained last 64 KiB, optionally the last N lines. |
 | `read_tool_result` | Page a bounded range from an oversized result retained by the active durable session; never reruns the source tool. |
 | `stop_process` | Stop one background process and its process group. |
+| `send_input` | Send a line to the standard input of a background process started with `stdin: true`, to answer a question it asked. |
 | `search_symbols` | Incremental definition search for Go, Python, JS/TS, and Rust. |
 | `diagnostics` | Run a configured/auto-detected language server over up to 20 same-language files. |
 | `find_definition` | Resolve where a symbol is defined, using the language server's own type information. |
@@ -5126,6 +5130,30 @@ kills the process group so session-owned processes do not intentionally
 outlive Collomia. Shutdown waits for each tracked command to report completion
 after termination is requested, with a finite safety bound so a broken
 platform kill primitive cannot hang terminal restoration indefinitely.
+
+### Answering a program's questions
+
+A background process normally has no standard input, so a program that asks
+"Proceed? [y/N]" reads end-of-input and gives up. When the model expects
+questions it starts the process with `stdin: true`, reads the question with
+`process_output`, and answers with `send_input`:
+
+- `send_input` adds a newline unless told not to, and returns whatever the
+  program printed in the next moment.
+- `end_input: true` closes the program's input, for one that reads to the
+  end.
+- It is decided as the command the process is running, with the same rules
+  and one-time confirmations: `autopilot` lets an ordinary one through, and
+  `ask` and `workspace` show which process and what text.
+- It works only for a process started with `stdin: true`. A command that
+  outlived its timeout has no input to send to.
+- It is not for passwords. The tool's description says so, and a step that
+  needs one goes through
+  [`run_in_user_terminal`](#steps-that-need-your-password).
+
+Standard input is opt-in because a pipe changes what some programs do:
+ripgrep searches its standard input when it has one, and a program that reads
+it waits for an end that never comes.
 
 ### Commands that outlive their timeout
 
