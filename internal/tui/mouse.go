@@ -21,6 +21,14 @@ func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	// A dialog owns the screen. Scrolling what is behind it would move
 	// content the user cannot reach and cannot fully see.
 	if m.modalActive() {
+		if m.pending != nil && m.hunkReview == nil && m.approvalEntry == "" {
+			switch msg.Button {
+			case tea.MouseButtonWheelUp:
+				return m.scrollApproval(-mouseScrollLines), nil
+			case tea.MouseButtonWheelDown:
+				return m.scrollApproval(mouseScrollLines), nil
+			}
+		}
 		return m, nil
 	}
 	if msg.Action == tea.MouseActionPress && (msg.Button == tea.MouseButtonRight || msg.Button == tea.MouseButtonMiddle) {

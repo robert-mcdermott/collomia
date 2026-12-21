@@ -38,7 +38,9 @@ func TestBusyTurnCancellationRemainsInteractive(t *testing.T) {
 	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyCtrlC})
 	m = updated.(Model)
 	if cmd != nil {
-		t.Fatal("cancelling an active turn unexpectedly quit the TUI")
+		if _, quit := cmd().(tea.QuitMsg); quit {
+			t.Fatal("cancelling an active turn unexpectedly quit the TUI")
+		}
 	}
 	select {
 	case <-ctx.Done():

@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 	"time"
@@ -454,7 +455,7 @@ func (m *Model) blockPart(i int) selectablePart {
 				part.rows[r].start = ansi.StringWidth(toolGutter)
 			}
 		}
-		part.source = strings.Split(expandTabs(entry.block.content), "\n")
+		part.source = strings.Split(expandTabs(cmp.Or(entry.block.diff, entry.block.content)), "\n")
 	case "panel":
 		for r, row := range part.rows {
 			switch {

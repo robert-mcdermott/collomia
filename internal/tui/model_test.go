@@ -1035,8 +1035,8 @@ func TestToolOutputCollapses(t *testing.T) {
 	m := newTestModel(t)
 	long := strings.Repeat("output line\n", 20) + "final-marker"
 	m.busy = true
-	m.handleEvent(toolStartEvent("list_files", "list ."))
-	m.handleEvent(toolResultEvent("list_files", long))
+	m.handleEvent(toolStartEvent("run_command", "run: make"))
+	m.handleEvent(toolResultEvent("run_command", long))
 	if content := m.chatContent(); !strings.Contains(content, "final-marker") {
 		t.Fatal("the running tool's output should be shown in full")
 	}
@@ -1045,7 +1045,7 @@ func TestToolOutputCollapses(t *testing.T) {
 	if strings.Contains(content, "final-marker") {
 		t.Fatal("finished tool output should collapse once the agent moves on")
 	}
-	if !strings.Contains(content, "21 lines hidden") {
+	if !strings.Contains(content, "21 lines") {
 		t.Fatalf("collapsed output should summarize its size, got:\n%s", content)
 	}
 	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyCtrlO})

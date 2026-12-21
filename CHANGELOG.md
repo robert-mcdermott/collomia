@@ -67,6 +67,22 @@ not.
   64 MB, and says what it left out. `edit_file` and `apply_patch` say where the
   nearest match is and handle Windows line endings.
 - The model is told when a call has returned the same result three times.
+- **You can see what is happening.** The status line says whether the agent is
+  waiting for the model, thinking, preparing a file or running a command, and
+  for how long. The window title shows when a turn is running or needs you.
+- **The chat is easier to read.** A finished call takes one row with a short
+  path. An edit shows its change. Lists and long lines line up, inline code is
+  no longer red, and thinking takes one row once it is over.
+- **An approval shows everything.** The whole command and the whole diff can be
+  scrolled, the buttons fit in an 80x24 window, and the status line lists only
+  the answers this request allows.
+- The up arrow also recalls prompts from earlier sessions in the same folder.
+- `/mode`, `/autonomy` and `/completion` on their own open a menu, `/effort`
+  completes its levels, and `/theme save` keeps a theme.
+- There is a `collomia-light` theme, used without being asked for in a light
+  terminal, and code colors suit terminals without 24-bit color.
+- `home` and `end` move within a draft. A mark says when there is new output
+  below. On exit, Collomia says how to carry on.
 - `/security` shows what the session may read, write, run and reach.
 
 ### Security
@@ -81,6 +97,10 @@ not.
 
 ### Fixed
 
+- Typing an argument in full, such as `/model save`, could choose a different
+  one that contained the same letters.
+- Several lines pasted at once scrolled the first of them out of the prompt.
+- The `@` picker did not find files beyond the first 4,000.
 - Tool arguments that were not valid JSON ended the turn. The model now gets
   the error and corrects them.
 - `search_files` answered "no matches" for a pattern such as `**/*.go`, for

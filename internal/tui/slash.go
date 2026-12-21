@@ -42,15 +42,7 @@ func (m *Model) slash(line string) (bool, tea.Cmd) {
 		}
 		return false, m.startTurn(app.VerifyPrompt(strings.Join(args, " ")))
 	case "/help":
-		var lines []string
-		for _, cmd := range slashCommands {
-			label := cmd.name
-			if cmd.args != "" {
-				label += " " + cmd.args
-			}
-			lines = append(lines, fmt.Sprintf("%-26s %s", label, cmd.desc))
-		}
-		m.addPanel("Slash commands", strings.Join(lines, "\n")+"\n\nPress ctrl+t for the Session and Help tabs.")
+		m.switchTab(tabHelp)
 	case "/status":
 		m.addPanel("Status", m.runtime.Summary())
 	case "/models":
@@ -107,8 +99,7 @@ func (m *Model) slash(line string) (bool, tea.Cmd) {
 		m.addSystem(effortChangeMessage(status))
 	case "/mode":
 		if len(args) == 0 {
-			m.addPanel("Task mode", fmt.Sprintf("Current: %s\n\nDeveloper — software and repository work; prefers code-aware tools and runs the project's build or tests after changes.\n\nWork — general-purpose tasks in any folder: analysis, research, documents, system administration. Git is optional.\n\n/completion shows who decides a turn is finished in each mode.", m.runtime.TaskMode))
-			break
+			return false, m.openControl(controlMode)
 		}
 		if len(args) != 1 {
 			m.addError(fmt.Errorf("usage: /mode <developer|work>"))
@@ -133,9 +124,7 @@ func (m *Model) slash(line string) (bool, tea.Cmd) {
 		return false, m.openControl(controlMenu)
 	case "/completion":
 		if len(args) == 0 {
-			setting, effective := m.runtime.Completion()
-			m.addPanel("Completion", fmt.Sprintf("Setting: %s · next turn uses: %s\n\ntrust — the turn ends when the model stops calling tools. A one-line summary under the answer says what changed and whether anything checked it.\n\nnudge — the same, with one reminder per turn when source files changed and nothing ran afterwards.\n\nstrict — the answer is held until plan steps, file receipts, and failed tool calls are all accounted for.\n\nauto — nudge in Developer mode, trust in Work mode.\n\nAn Orchestrated Goal always runs strict. /completion <value> changes this session; options.completion sets the default.", setting, effective))
-			break
+			return false, m.openControl(controlCompletion)
 		}
 		if len(args) != 1 {
 			m.addError(fmt.Errorf("usage: /completion <trust|nudge|strict|auto>"))
@@ -465,8 +454,7 @@ func (m *Model) slash(line string) (bool, tea.Cmd) {
 		return false, m.startTurn(prompt)
 	case "/autonomy":
 		if len(args) == 0 {
-			m.addSystem("Autonomy mode: " + m.runtime.Permissions.Mode() + " (ask, workspace, autopilot)")
-			break
+			return false, m.openControl(controlAutonomy)
 		}
 		if err := m.runtime.Permissions.SetMode(strings.ToLower(args[0])); err != nil {
 			m.addError(err)
@@ -607,13 +595,16 @@ func (m *Model) slash(line string) (bool, tea.Cmd) {
 			m.openThemePicker()
 			break
 		}
+		if args[0] == "save" {
+			return false, m.saveTheme()
+		}
 		t, ok := themeByName(args[0])
 		if !ok {
 			m.addError(fmt.Errorf("unknown theme %q; use /theme to list themes", args[0]))
 			break
 		}
 		m.applyTheme(t)
-		m.addSystem("Theme switched to " + t.Name + ".")
+		m.addSystem("Theme switched to " + t.Name + ". /theme save keeps it for new sessions.")
 	case "/diff":
 		m.openDiffView()
 	case "/transcript":

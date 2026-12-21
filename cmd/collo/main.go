@@ -355,16 +355,22 @@ func run(args []string) error {
 	programOptions = append(programOptions, tea.WithContext(ctx), tea.WithOutput(output))
 	model := tui.NewWithOutput(ctx, runtime, broker, initial, output)
 	program := tea.NewProgram(model, programOptions...)
+	tui.KeepWindowTitle(output)
 	_, err = program.Run()
 	wasShutdown := shutdownRequested(err, ctx)
 	cancelUI()
 	model.WaitForRuns(5 * time.Second)
 	tui.ResetTerminalBackground(output)
+	tui.RestoreWindowTitle(output)
 	if outputErr := output.Err(); outputErr != nil {
 		return fmt.Errorf("%w: %v", tui.ErrTerminalOutputStalled, outputErr)
 	}
 	if wasShutdown {
 		return nil
+	}
+	if sess := runtime.Session; err == nil && sess != nil && sess.Meta.Turns > 0 {
+		// The conversation has just left the screen. Say that it is not lost.
+		fmt.Fprintf(output, "Session saved. Carry on with: collo --continue\n")
 	}
 	return err
 }

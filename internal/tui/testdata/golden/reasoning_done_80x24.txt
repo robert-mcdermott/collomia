@@ -9,8 +9,7 @@ type a prompt · / commands · ctrl+t tabs · ctrl+o tool output
  YOU
 Check the report totals.
 
-THINKING SUMMARY
-▸ ctrl+o to expand
+▸ thinking · ctrl+o to expand
 
  ✿ COLLOMIA
 The totals agree with the inputs.

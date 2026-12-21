@@ -121,7 +121,7 @@ func (m *Model) openThemePicker() {
 	m.picker = newPicker("Switch theme", items, func(m *Model, item pickerItem) tea.Cmd {
 		if t, ok := themeByName(item.id); ok {
 			m.applyTheme(t)
-			m.addSystem("Theme switched to " + t.Name + ". Set options.theme in the configuration to persist it.")
+			m.addSystem("Theme switched to " + t.Name + ". /theme save keeps it for new sessions.")
 		}
 		return nil
 	})
@@ -450,7 +450,9 @@ func (m *Model) serverTools(server string) []provider.ToolDefinition {
 	return out
 }
 
-const filePickerCap = 4000
+// filePickerCap bounds the walk. It is high enough for a large repository;
+// what lies beyond it cannot be found by typing its name.
+const filePickerCap = 30000
 
 // workspaceEntries lists workspace-relative paths for the @ mention and
 // prompt-file pickers, skipping VCS and dependency directories. Directories
@@ -465,7 +467,10 @@ func (m *Model) workspaceEntries(includeDirectories bool) []pickerItem {
 		}
 		name := d.Name()
 		if d.IsDir() {
-			if name == ".git" || name == "node_modules" || name == "vendor" || name == ".cache" || name == "__pycache__" || name == ".venv" {
+			// A generated folder can be mentioned, but what is in it would bury
+			// everything else. Those that begin with a dot are left out whole.
+			generated := path != root && (name == ".cache" || tools.GeneratedFolder(name))
+			if generated && (!includeDirectories || strings.HasPrefix(name, ".")) {
 				return filepath.SkipDir
 			}
 			if !includeDirectories || path == root {
@@ -479,6 +484,9 @@ func (m *Model) workspaceEntries(includeDirectories bool) []pickerItem {
 			items = append(items, pickerItem{id: rel, title: quoteComposerPath(rel), desc: "folder"})
 			if len(items) >= filePickerCap {
 				return fmt.Errorf("capped")
+			}
+			if generated {
+				return filepath.SkipDir
 			}
 			return nil
 		}

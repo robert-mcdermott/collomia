@@ -143,6 +143,10 @@ func (t ListFilesTool) Execute(_ context.Context, raw json.RawMessage) (string, 
 	return strings.Join(lines, "\n"), nil
 }
 
+// GeneratedFolder reports a folder that tools make and fill, which searches
+// and listings leave out.
+func GeneratedFolder(name string) bool { return skipGeneratedTree(name) }
+
 func skipGeneratedTree(name string) bool {
 	switch name {
 	case ".git", ".venv", "venv", ".uv-cache", ".pytest_cache", ".mypy_cache", ".ruff_cache", "__pycache__", "node_modules", "vendor", "dist", "build", "target":

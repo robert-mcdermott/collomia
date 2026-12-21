@@ -141,16 +141,18 @@ here and prove nothing about Collomia.
 
 ## 6. Appearance
 
-- [ ] Say what is happening: waiting for the model, thinking, preparing a
+- [x] Say what is happening: waiting for the model, thinking, preparing a
   file, running a command and for how long.
-- [ ] An edit shows its change in the chat, with `+12 −3`.
-- [ ] One row for a finished tool call, with short relative paths.
-- [ ] The approval dialog shows the whole command and scrolls a long diff.
-- [ ] Work mode wording in Work mode.
-- [ ] Answers line up; code colours suit the terminal; a light terminal gets a
+- [x] An edit shows its change in the chat, with `+12 −3`.
+- [x] One row for a finished tool call, with short relative paths.
+- [x] The approval dialog shows the whole command and scrolls a long diff.
+- [x] Work mode wording in Work mode.
+- [x] Answers line up; code colours suit the terminal; a light terminal gets a
   light theme.
-- [ ] Help fits the window.
+- [x] Help fits the window.
 - [x] Long sessions stay quick: only the text that changed is laid out again.
+- [x] Prompts from earlier sessions are recalled; bare `/mode`, `/autonomy` and
+  `/completion` open menus; `/theme save` keeps a theme.
 
 ## Not in this release
 

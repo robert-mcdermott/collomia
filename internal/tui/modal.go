@@ -26,6 +26,7 @@ func (m Model) modalActive() bool {
 func (m Model) renderComposer() string {
 	box := m.styles.inputBox.Width(max(1, m.width-2))
 	if !m.modalActive() {
+		m.input.Placeholder = m.placeholder()
 		rendered := box.Render(m.input.View())
 		if hint := m.continuationHint(); hint != "" {
 			rendered += "\n" + fitLine(" "+m.styles.muted.Render(ansi.Truncate(hint, max(1, m.width-2), "…")), max(1, m.width))
@@ -47,62 +48,8 @@ func (m Model) renderComposer() string {
 	return box.Height(m.input.Height()).Render(m.styles.muted.Render("  " + message + "…"))
 }
 
-func (m Model) renderApproval() string {
-	req := m.pending.request
-	inner := m.modalInnerWidth(approvalModalMaxWidth)
-	var body strings.Builder
-	// A credential approval is a different kind of decision from "may this
-	// command run", so it does not wear the same chrome. Reading a key is not
-	// reversible by declining the next prompt.
-	header, accent := "Permission required", m.theme.Warning
-	// Publishing gets its own header for the same reason a credential does:
-	// "this leaves the machine" is a different question from "may I run a
-	// command", and a reader who sees the ordinary chrome answers the ordinary
-	// question. Credential access keeps precedence when an action is both.
-	if publicationCapability(req.Capabilities) != nil {
-		header, accent = "Publishing outside this machine", m.theme.Error
-	}
-	if credentialCapability(req.Capabilities) != nil {
-		header, accent = "Credential access", m.theme.Error
-	}
-	body.WriteString(m.modalHeader("⚠", header, accent, inner))
-	body.WriteString("\n\n")
-	body.WriteString(m.styles.muted.Render("Tool    ") + m.styles.accent.Render(ansi.Truncate(req.Tool, max(1, inner-8), "…")) + "\n")
-	body.WriteString(m.styles.muted.Render("Action  ") + wrapAndLimit(req.Action.Summary, max(1, inner-8), 3))
-	if req.Reason != "" {
-		body.WriteString("\n" + m.styles.warning.Render(wrapAndLimit(req.Reason, inner, 2)))
-	}
-	if req.Action.Preview != "" {
-		lines := strings.Split(strings.TrimRight(req.Action.Preview, "\n"), "\n")
-		maxPreview := min(14, max(2, m.height-17))
-		hidden := 0
-		if len(lines) > maxPreview {
-			hidden = len(lines) - maxPreview
-			lines = lines[:maxPreview]
-		}
-		body.WriteString("\n\n")
-		if looksLikeDiff(lines) {
-			lines = m.renderDiffPreview(lines, approvalPreviewPath(req), inner)
-		} else {
-			for i, line := range lines {
-				lines[i] = m.styles.muted.Render(ansi.Truncate(expandTabs(line), inner, "…"))
-			}
-		}
-		for i, line := range lines {
-			body.WriteString(line)
-			if i < len(lines)-1 || hidden > 0 {
-				body.WriteByte('\n')
-			}
-		}
-		if hidden > 0 {
-			body.WriteString(m.styles.muted.Render(fmt.Sprintf("… %d more diff lines", hidden)))
-		}
-	}
-	body.WriteString(m.renderCapabilities(req.Capabilities, inner))
-	if m.approvalEntry != "" {
-		body.WriteString(m.renderApprovalEntry(inner, accent))
-		return m.modalFrame(body.String(), accent, approvalModalMaxWidth)
-	}
+// approvalButtons are the answers this request can be given.
+func (m Model) approvalButtons(req permission.Request) []string {
 	buttons := []string{badge("Y  Approve", m.theme.Success)}
 	// Whether a tool-wide "always" is available is the permission layer's
 	// answer, not a rule restated here. Restating it is how this dialog came
@@ -123,9 +70,7 @@ func (m Model) renderApproval() string {
 			buttons = append(buttons, badge(fmt.Sprintf("H  Review %d hunks", len(hunks)), m.theme.Accent))
 		}
 	}
-	body.WriteString("\n\n" + wrapBadges(buttons, inner))
-	body.WriteString(m.renderDurableHint(req, inner))
-	return m.modalFrame(body.String(), accent, approvalModalMaxWidth)
+	return buttons
 }
 
 // wrapBadges lays buttons out in rows without ever breaking one in two. A

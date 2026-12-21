@@ -4,11 +4,22 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/muesli/termenv"
 )
 
-func TestMarkdownCodeFenceUsesSyntaxColors(t *testing.T) {
+// inTrueColor draws as in a terminal with 24-bit colour.
+func inTrueColor(t *testing.T) {
+	t.Helper()
 	t.Setenv("NO_COLOR", "")
+	before := lipgloss.ColorProfile()
+	lipgloss.SetColorProfile(termenv.TrueColor)
+	t.Cleanup(func() { lipgloss.SetColorProfile(before) })
+}
+
+func TestMarkdownCodeFenceUsesSyntaxColors(t *testing.T) {
+	inTrueColor(t)
 	m := newTestModel(t)
 	got := m.renderMarkdown("```go\npackage main\n\nfunc main() { println(\"hello\") }\n```")
 	if !strings.Contains(got, "\x1b[38;2;") {
@@ -21,7 +32,7 @@ func TestMarkdownCodeFenceUsesSyntaxColors(t *testing.T) {
 }
 
 func TestReadFileToolResultUsesFilenameLexer(t *testing.T) {
-	t.Setenv("NO_COLOR", "")
+	inTrueColor(t)
 	m := newTestModel(t)
 	m.blocks = append(m.blocks, block{
 		role:    "tool-result",
@@ -39,7 +50,7 @@ func TestReadFileToolResultUsesFilenameLexer(t *testing.T) {
 }
 
 func TestSyntaxColorsFollowRuntimeThemeSwitch(t *testing.T) {
-	t.Setenv("NO_COLOR", "")
+	inTrueColor(t)
 	m := newTestModel(t)
 	matrix, _ := themeByName("matrix")
 	m.applyTheme(matrix)

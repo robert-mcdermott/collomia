@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -35,13 +36,14 @@ func (t SearchFilesTool) Definition() provider.ToolDefinition {
 
 func (t SearchFilesTool) Assess(raw json.RawMessage) (Action, error) {
 	var a struct {
-		Path string `json:"path"`
+		Pattern string `json:"pattern"`
+		Path    string `json:"path"`
 	}
 	if err := json.Unmarshal(raw, &a); err != nil {
 		return Action{}, err
 	}
 	p, o, e := t.Guard.ResolveRead(a.Path)
-	return Action{Risk: RiskRead, Summary: "search " + p, Outside: o, Paths: []string{p}}, e
+	return Action{Risk: RiskRead, Summary: "search " + p + " for " + clipPattern(a.Pattern), Outside: o, Paths: []string{p}}, e
 }
 
 // fileSearch is one search and what it had to leave out. An answer of "no
@@ -269,4 +271,12 @@ func someOf(names []string) string {
 		return strings.Join(names, ", ")
 	}
 	return fmt.Sprintf("%s and %d more", strings.Join(names[:show], ", "), len(names)-show)
+}
+
+// clipPattern is a pattern as a summary shows it.
+func clipPattern(pattern string) string {
+	if runes := []rune(pattern); len(runes) > 80 {
+		pattern = string(runes[:80]) + "…"
+	}
+	return strconv.Quote(pattern)
 }

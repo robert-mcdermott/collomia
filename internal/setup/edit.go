@@ -57,6 +57,24 @@ func SetDefault(path, name, model string) error {
 	})
 }
 
+// SaveTheme makes a theme what sessions start with.
+func SaveTheme(path, name string) error {
+	return editConfigFile(path, func(document, _ map[string]json.RawMessage) error {
+		options := map[string]json.RawMessage{}
+		if raw, ok := document["options"]; ok {
+			if err := json.Unmarshal(raw, &options); err != nil {
+				return fmt.Errorf("options in %s is not an object: %w", path, err)
+			}
+		}
+		var err error
+		if options["theme"], err = json.Marshal(name); err != nil {
+			return err
+		}
+		document["options"], err = json.Marshal(options)
+		return err
+	})
+}
+
 // SaveModel makes a model of a configured provider what sessions start with.
 // The provider's own model has to change too, because it outranks
 // default_model. No request is made to try it: the session already has.

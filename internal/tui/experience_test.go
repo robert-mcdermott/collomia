@@ -88,18 +88,16 @@ func TestModeCommandSwitchesAndExplainsTaskProfile(t *testing.T) {
 		t.Fatalf("switch notice=%q", got)
 	}
 	(&m).slash("/mode")
-	last := m.blocks[len(m.blocks)-1]
-	if last.role != "panel" || last.title != "Task mode" || !strings.Contains(last.content, "Developer") || !strings.Contains(last.content, "Work") {
-		t.Fatalf("mode panel=%+v", last)
+	if m.picker == nil || m.picker.title != "Task mode" || len(m.picker.matches) != 2 || m.picker.sel != 1 {
+		t.Fatalf("mode picker=%+v", m.picker)
 	}
 }
 
 func TestCompletionCommandShowsAndChangesThePolicy(t *testing.T) {
 	m := newTestModel(t)
 	(&m).slash("/completion")
-	last := m.blocks[len(m.blocks)-1]
-	if last.role != "panel" || last.title != "Completion" || !strings.Contains(last.content, "trust") || !strings.Contains(last.content, "strict") {
-		t.Fatalf("completion panel=%+v", last)
+	if m.picker == nil || !strings.HasPrefix(m.picker.title, "Completion") || len(m.picker.matches) != 4 {
+		t.Fatalf("completion picker=%+v", m.picker)
 	}
 	(&m).slash("/completion strict")
 	if setting, effective := m.runtime.Completion(); setting != "strict" || effective != "strict" {

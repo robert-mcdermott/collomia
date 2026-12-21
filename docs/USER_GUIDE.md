@@ -1475,7 +1475,7 @@ with the brackets removed: `http://[2001:db8::1]/x` declares `2001:db8::1`.
 | `orchestration_max_active_wall_seconds` | Active execution seconds one approved Orchestrated Goal may use before it stops and asks you; defaults to `1800`, and `0` keeps that default. Only attached, runnable execution counts — a reached pause, a terminal state, and time between sessions do not. |
 | `disabled_tools` | Tool names hidden from the model. This is separate from permission denial. |
 | `transcript_directory` | Reserved configuration field. The current durable session store does not use it; sessions remain under the global `.collomia/sessions` directory. |
-| `theme` | Persistent TUI theme name; defaults to `collomia`. |
+| `theme` | Persistent TUI theme name. Without one it is `collomia`, or `collomia-light` in a terminal with a light background. |
 | `alternate_screen` | Whether the TUI uses the terminal's clean alternate buffer; defaults to `true`. Set `false` to keep the final frame in native terminal scrollback. |
 | `mouse` | Whether Collomia reads the mouse, for selecting and copying text, pasting, wheel scrolling, and clicks on tabs, status-bar controls and menu rows; defaults to `true`. Set it to `false` to leave the mouse to your terminal. This is only the starting state: `alt+m` releases and reclaims the mouse at any point in a session. |
 | `reduced_motion` | Optional static working indicator. Defaults to `false`, so animations remain enabled; it never changes input, commands, cancellation, or other controls. |
@@ -3190,8 +3190,25 @@ providers, tools, skills, MCP servers, themes, and keybindings.
 
 Markdown is rendered in the active theme. Fenced source code, expanded
 `read_file` output, Git diffs, and approval previews are syntax-highlighted.
-Tool output is initially compact and can be expanded without leaving the
-conversation.
+Code colors use what the terminal has: 24-bit, 256 or 16.
+
+A finished tool call is one row: what it did, how long its output is, and how
+long it took. A call that changed a file shows the change under its row, up to
+14 lines, with a count such as `+12 −3`. A failed call keeps its last lines,
+and short command output stays. `ctrl+o` shows everything, including the whole
+of a long command. When a saved session is reopened, changes are not shown
+again; `/diff` has them.
+
+While a turn runs, the status line says what it is doing and for how long:
+waiting for the model, thinking, preparing a file, running a command,
+answering, or counting down to the next try after a provider failure. With
+`options.reduced_motion` it is updated once a second and nothing spins. The
+window title carries the folder's name, with `●` while a turn runs and `?`
+while it waits for an answer from you; the earlier title comes back on exit.
+
+An approval shows the whole command and the whole change. When they do not fit,
+`up`/`down`, `page up`/`page down` or the wheel scroll them, and the dialog says
+which lines are on screen.
 
 `/activity` opens the bounded in-memory operator timeline retained for the
 current session: turns, completed tool events, permission decisions, file
@@ -3215,8 +3232,8 @@ The layout adapts to narrow terminals: below 44 columns the header shows only
 the active tab, status content is truncated rather than wrapping into the
 composer, and full-screen transcript/activity/diff views use the available
 rows. The 80x24 layout is a supported baseline. Resizing preserves a manually scrolled
-chat position; new streaming output no longer pulls you to the bottom. Press
-`end` to resume live follow.
+chat position, and new output does not pull you to the bottom: a mark in the
+corner says that there is some. Press `end` to resume live follow.
 
 ### Steering a running turn
 
@@ -3248,7 +3265,8 @@ Delegated agents are steered separately with `/agents steer` and `alt+a`.
 
 When a provider emits readable reasoning, the Chat tab shows it in a separate
 **THINKING SUMMARY** block. The live preview shows the latest six wrapped lines;
-finished summaries collapse when the agent moves on to tools or an answer.
+finished summaries collapse to one row when the agent moves on to tools or an
+answer.
 Press `ctrl+o` to expand or collapse summaries and tool output together. The
 control follows your configured `toggle_tool_output` binding.
 
@@ -3299,7 +3317,7 @@ reasoning is tracked as W2b3 in the [improvement plan](IMPROVEMENT_PLAN.md).
 | `alt+e` | Edit the current draft in `$EDITOR`, then return it to the composer. |
 | `/` | Open/filter the slash-command palette. |
 | `@` | Fuzzy-pick a workspace file or folder and insert its safely quoted path. |
-| `up` / `down` | Move in palettes/pickers; at the first or last composer line, navigate this session's prompt history. Multiline input retains normal cursor movement. |
+| `up` / `down` | Move in palettes/pickers; at the first or last composer line, navigate the prompts of this session and, before them, those of earlier sessions in this folder. Multiline input retains normal cursor movement. |
 | `tab` | Complete the selected command/palette value. |
 | `ctrl+t` | Cycle Chat, Session, and Help. |
 | `alt+s` | Open the saved-session picker without replacing the current draft. |
@@ -3318,12 +3336,12 @@ reasoning is tracked as W2b3 in the [improvement plan](IMPROVEMENT_PLAN.md).
 | `y` in Activity | Copy the selected failure ID, or the activity text when no ID is present. |
 | `r` in Session | Refresh the asynchronous Git workspace summary. |
 | `page up` / `page down` | Scroll the transcript. |
-| `home` / `end` | Jump to the top or bottom; `end` resumes live follow. |
+| `home` / `end` | Jump to the top or bottom; `end` resumes live follow. While there is a draft they move within its line; `ctrl+home` and `ctrl+end` always scroll. |
 | `esc` | Dismiss a palette/picker or cancel the active turn. |
 | `ctrl+c` | Cancel the active turn; press again to quit. |
 
 Typing `/` filters commands by prefix and substring. Known first arguments for
-`/theme`, `/autonomy`, `/mode`, `/plan`, `/orchestrate`, `/model`, and `/agent` are
+`/theme`, `/autonomy`, `/mode`, `/effort`, `/plan`, `/orchestrate`, `/model`, and `/agent` are
 completed fuzzily. These menus remain beside the composer; approvals and
 questions open as centered, theme-aware transient dialogs.
 
@@ -3373,13 +3391,13 @@ it, turn the wheel to move, and click anywhere outside to close it.
 
 | Command | Purpose |
 | --- | --- |
-| `/help` | Show slash commands and keybindings. |
+| `/help` | Open the Help tab: slash commands and keybindings. |
 | `/status` | Show workspace, provider/model, capabilities, health, context, plan, autonomy, and configuration/trust state. |
 | `/model [provider[/model]]` | Pick or switch the model for this session. A bare provider selects its configured model. |
 | `/model save` | Start new sessions with the model in use. |
 | `/agent [name]` | Pick or switch a primary profile. `default` restores the ordinary primary; context and cumulative accounting are preserved. |
-| `/mode [developer\|work]` | Show or switch the task profile. The choice is persisted with the session and changes neither provider nor permissions. |
-| `/completion [trust\|nudge\|strict\|auto]` | Show or set who decides that a turn is finished, for this session. See [Who decides a turn is finished](COMPLETION.md#who-decides-a-turn-is-finished). |
+| `/mode [developer\|work]` | Pick or switch the task profile. The choice is persisted with the session and changes neither provider nor permissions. |
+| `/completion [trust\|nudge\|strict\|auto]` | Pick or set who decides that a turn is finished, for this session. See [Who decides a turn is finished](COMPLETION.md#who-decides-a-turn-is-finished). |
 | `/controls` | Open the [session controls](#session-controls) menu: model, task mode, autonomy, reasoning effort, plan mode, completion, and mouse. |
 | `/providers [name\|save-ceiling]` (alias `/setup`) | Run provider setup inside the session. Add a provider, or open a configured one's menu to re-verify, make it the default, switch or add a model, edit its connection, temperature, or headers, rename it, or remove it. Changes are saved to your user configuration and applied to this session from the next turn, without a restart. `save-ceiling` saves an output ceiling a provider stated when it rejected `max_tokens`. Unavailable while a turn is running. |
 | `/effort [level\|default\|reset]` | Show the reasoning effort the next request carries, which setting decided it, and the levels the model accepts; or change it for the rest of this session. `default` sends no effort, `reset` returns to configuration. A level the model is known not to accept is refused. Never written to configuration. See [Reasoning effort](#reasoning-effort). |
@@ -3389,8 +3407,9 @@ it, turn the wheel to move, and click anywhere outside to close it.
 | `/plan [on\|off]` | Toggle the read-only plan tool surface. |
 | `/orchestrate [goal\|approve\|status [node]\|pause\|resume\|retry node\|extend\|integrate node\|verify\|waive reason\|reconcile\|discard node [confirm]\|done\|cancel]` | Propose, approve, inspect, cooperatively pause/resume, safely retry an eligible blocked node, grant an exhausted graph another bounded envelope, publish a verified candidate into your workspace, verify the combined result or waive it, observe what is left in each retained worktree, discard one you no longer want, release a graph that has finished (`done`, also spelled `release`), or cancel Orchestrated Goal. |
 | `/tasks` | Show the structured plan. |
-| `/autonomy [mode]` | Show or set `ask`, `workspace`, or `autopilot`. |
+| `/autonomy [mode]` | Pick or set `ask`, `workspace`, or `autopilot`. |
 | `/theme [name]` | Pick or switch themes for this process. |
+| `/theme save` | Start new sessions with the theme in use. |
 | `/skills` | Pick a skill and prefill a prompt that asks the agent to use it. |
 | `/skills list` | List active and disabled skills. |
 | `/agents` | Search and inspect current or persisted delegated tasks. |
@@ -4580,10 +4599,12 @@ cyberpunk-2077-violet    catppuccin-mocha        gruvbox-dark
 rose-pine-moon           kanagawa-wave           matrix
 monokai                  dracula                 nord
 tokyo-night              fredhutch-dark          fredhutch-light
-plain
+collomia-light           plain
 ```
 
-Persist one:
+With no theme configured, Collomia starts with `collomia`, or with
+`collomia-light` when the terminal reports a light background. `/theme save`
+keeps the one in use, which writes this:
 
 ```json
 {

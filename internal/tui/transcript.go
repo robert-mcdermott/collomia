@@ -109,6 +109,9 @@ func rawBlockText(entry block) string {
 		_, summary, _ := strings.Cut(entry.content, "\x00")
 		return summary
 	}
+	if entry.diff != "" {
+		return entry.content + "\n\n" + entry.diff
+	}
 	return entry.content
 }
 

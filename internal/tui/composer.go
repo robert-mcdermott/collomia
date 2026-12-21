@@ -118,6 +118,14 @@ func (m *Model) syncComposerHeight() bool {
 		return false
 	}
 	m.input.SetHeight(rows)
+	if m.composerRows() <= rows {
+		// The editor scrolled to the cursor while it was still short, as when
+		// several lines are pasted at once, and stays there now that all of
+		// them fit. The wheel is the one way it offers to scroll back.
+		for range composerMaxRows {
+			m.input, _ = m.input.Update(tea.MouseMsg{Button: tea.MouseButtonWheelUp, Action: tea.MouseActionPress})
+		}
+	}
 	return true
 }
 

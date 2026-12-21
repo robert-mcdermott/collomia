@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
@@ -32,7 +33,7 @@ var slashCommands = []commandInfo{
 	{name: "/plan", args: "[on|off]", desc: "toggle read-only planning mode"},
 	{name: "/orchestrate", args: "[goal|approve|status [node]|pause|resume|retry node|extend|integrate node|verify|waive reason|reconcile|discard node [confirm]|done|cancel]", desc: "explicit experimental goal proposal and execution"},
 	{name: "/autonomy", args: "[mode]", desc: "set ask, workspace, or autopilot"},
-	{name: "/theme", args: "[name]", desc: "list or switch color themes"},
+	{name: "/theme", args: "[name|save]", desc: "list, switch or keep a color theme"},
 	{name: "/skills", args: "[list]", desc: "pick a skill to use (list prints them instead)"},
 	{name: "/agents", args: "[stop|steer|verify|compare|apply …]", desc: "inspect, guide, verify, compare, stop, or integrate delegated agents"},
 	{name: "/prompt", args: "[workspace-file]", desc: "load a UTF-8 text file into the composer"},
@@ -99,6 +100,12 @@ func (m *Model) argumentMatches(command, partial string) []commandInfo {
 			}
 			candidates = append(candidates, candidate{t.Name, desc})
 		}
+		candidates = append(candidates, candidate{"save", "start new sessions with the theme in use"})
+	case "/effort":
+		for _, level := range m.runtime.EffortStatus().Support.Levels {
+			candidates = append(candidates, candidate{level, "reasoning effort for this session"})
+		}
+		candidates = append(candidates, candidate{"default", "leave it to the provider"}, candidate{"reset", "back to the configured value"})
 	case "/autonomy":
 		candidates = []candidate{
 			{"ask", "confirm every write, command, and MCP call"},
@@ -157,6 +164,18 @@ func (m *Model) argumentMatches(command, partial string) []commandInfo {
 	default:
 		return nil
 	}
+	// What was typed in full comes first, then what it begins. Enter takes the
+	// first, and "save" also matches the letters of "synthwave".
+	rank := func(c candidate) int {
+		switch {
+		case strings.EqualFold(c.value, partial):
+			return 0
+		case strings.HasPrefix(strings.ToLower(c.value), strings.ToLower(partial)):
+			return 1
+		}
+		return 2
+	}
+	slices.SortStableFunc(candidates, func(a, b candidate) int { return rank(a) - rank(b) })
 	var out []commandInfo
 	for _, c := range candidates {
 		if _, ok := fuzzyScore(partial, c.value); ok {

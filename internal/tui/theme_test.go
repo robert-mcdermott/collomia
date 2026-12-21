@@ -32,6 +32,7 @@ func TestThemeByName(t *testing.T) {
 		"tokyo-night",
 		"fredhutch-dark",
 		"fredhutch-light",
+		"collomia-light",
 		"plain",
 	}
 	if len(themes) != len(expected) {
