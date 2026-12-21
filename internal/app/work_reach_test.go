@@ -53,13 +53,24 @@ func TestWorkProfileTurnsOnReachAndScratch(t *testing.T) {
 		t.Fatalf("an outside write got %q", decision)
 	}
 
+	// A real file in another folder, named by a path that is absolute on
+	// every platform: "/etc/hosts" has no drive letter on Windows, so there
+	// it is a path inside the workspace.
+	elsewhere := filepath.Join(allowed, "elsewhere.txt")
+	if err := os.WriteFile(elsewhere, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if read, err := runtime.Registry.Assess("read_file", []byte(`{"path":`+quote(elsewhere)+`}`)); err != nil || !read.Outside {
+		t.Fatalf("Work should resolve an outside read and mark it outside: outside=%v err=%v", read.Outside, err)
+	}
+
 	if err := runtime.SetTaskMode("developer"); err != nil {
 		t.Fatal(err)
 	}
 	if runtime.ReadsAnywhere() || guard.ReadsAnywhere() || runtime.Permissions.OutsideReads() {
 		t.Fatal("Developer reads outside its workspace")
 	}
-	if _, err := runtime.Registry.Assess("read_file", []byte(`{"path":"/etc/hosts"}`)); err == nil {
+	if _, err := runtime.Registry.Assess("read_file", []byte(`{"path":`+quote(elsewhere)+`}`)); err == nil {
 		t.Fatal("Developer resolved a path outside the workspace")
 	}
 	if err := runtime.SetTaskMode("work"); err != nil {
