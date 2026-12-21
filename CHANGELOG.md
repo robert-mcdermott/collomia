@@ -5,6 +5,32 @@ reconstructing them after the fact would produce a plausible account rather than
 an accurate one; their history is in the Git log and in
 [docs/ROADMAP_HISTORY.md](docs/ROADMAP_HISTORY.md).
 
+## v0.9.0 (unreleased)
+
+The [plan for this release](docs/V0_9_PLAN.md) lists what is done and what is
+not.
+
+### Changed
+
+- **Far fewer prompts for commands that only read.** The check now follows
+  whole scripts: loops, `if`, `cd`, variables, `$(…)`, `find -exec` and
+  `xargs`. It also knows that an absolute path back into the workspace is
+  inside it, and recognizes system facts such as `ps`, `top -l 1`, `lsof` and
+  `sysctl`. Over 569 commands from real sessions, the number that run without
+  asking went from 67 to 122; the rest write, build, use the network, or run
+  a program the check cannot vouch for.
+
+### Fixed
+
+- **Commands that ran without asking and should not have.** Some spellings of
+  a flag that writes or runs something were missed: `sort -ro out in`,
+  `sort --outp=out in`, `sed --in-pl`, `tree -ao`, `git diff --outp`,
+  `fd -Hx rm`, `ag --pager`, `rg --hostname-bin`, `go list -toolexec`. So were
+  wildcards that match a file named like a flag (`sort *`), `uniq *` (its
+  second operand is overwritten), `printf -v PATH`, awk's `ARGV`, a bare `cd`,
+  and `launchctl print`. The command sandbox, on by default, already kept
+  their writes inside the workspace.
+
 ## v0.8.0
 
 This release makes Work a general-purpose agent for the machine it runs on,

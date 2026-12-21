@@ -3,37 +3,39 @@ package shell
 import (
 	"path/filepath"
 	"strings"
-
-	"github.com/robert-mcdermott/collomia/internal/secrets"
 )
 
 // A read-only command is one whose whole effect is to print something: it
-// writes no file, starts no other program, changes no setting, and names
-// nothing outside the directory it was started in. `ls`, `grep -rn TODO .`,
-// `git status`, `git log | head -20`.
+// writes no file, starts no program that is not itself on the list, changes no
+// setting, and names nothing outside the workspace. `ls`, `grep -rn TODO .`,
+// `git log | head -20`, `for f in *.csv; do wc -l "$f"; done`.
 //
 // The permission layer runs these without asking, for the same reason it has
 // always run read_file and list_files without asking: a prompt that is
 // approved every time carries no information, and reading a workspace is what
 // the person started the session for.
 //
-// The classification is a closed list, and everything about it leans toward
-// "not read-only", because that answer only costs a prompt:
+// The command is parsed by script.go and walked by scripteval.go, which know
+// what every argument will be; this file is the closed list of programs and
+// what may be asked of each. Everything about it leans toward "not
+// read-only", because that answer only costs a prompt:
 //
-//   - A program is on the list by name, and only when written as a bare name.
-//     `./ls` is a file in the workspace, not the system's ls.
+//   - A program is on the list by name, and only when written as a bare name
+//     or as the system's own copy. `./ls` is a file in the workspace.
 //   - A flag that makes a listed program write or run something (`find
-//     -exec`, `sort -o`, `rg --pre`, `git -c`) takes it off the list.
-//   - Any argument that could name a path outside the starting directory
-//     takes the command off the list: an absolute path, `~`, a `..`
-//     component, a variable. The analysis cannot see what a variable expands
-//     to.
-//   - A leading assignment (`PAGER=x git log`) takes it off the list, because
-//     environment variables are how a reader is told to run something else.
+//     -delete`, `sort -o`, `rg --pre`, `git -c`) takes it off the list, in
+//     every spelling the program accepts: alone, attached to its value,
+//     bundled with other short flags, or as an abbreviated long flag.
+//   - `find -exec` and `xargs` are as readable as what they run.
+//   - An argument that names a path outside the workspace takes the command
+//     off the list, and so does one nobody can work out: an environment
+//     variable, or the output of another command used as a file name.
+//   - A script may set variables of its own. One that is already in the
+//     environment, or that the shell gives a meaning, may not be touched:
+//     setting PATH decides what the next command runs.
 //   - A redirection to anything but /dev/null takes it off the list.
-//   - Programs that print the environment (`env`, `printenv`, `set`) or the
-//     process table with its environment (`ps`) are not on it. The
-//     environment is where credentials live.
+//   - Programs that print the environment (`env`, `printenv`, `set`) are not
+//     on it. The environment is where credentials live.
 //   - A command the analysis treats as using the network is never read-only,
 //     which leaves out `kubectl get`, `git ls-remote` and `curl`. Reading a
 //     remote system with the user's credentials is a different question from
@@ -43,50 +45,10 @@ import (
 // outside it is followed, as it is by any command. And the list describes
 // Unix tools; on Windows nothing is classified as read-only.
 
-// readOnlySegment reports whether one simple command is read-only.
-func readOnlySegment(tokens []string, reach *reach) bool {
-	if len(tokens) == 0 {
-		return true
-	}
-	for depth := 0; depth < 4; depth++ {
-		if len(tokens) == 0 || isAssignment(tokens[0]) {
-			return false
-		}
-		word := tokens[0]
-		if word != "[" && strings.ContainsAny(word, `/\$*?[`) {
-			return false
-		}
-		name, args := strings.ToLower(word), tokens[1:]
-		switch name {
-		case "time", "command", "nice", "nohup", "timeout", "stdbuf":
-			if name == "command" && len(args) > 0 && (args[0] == "-v" || args[0] == "-V") {
-				// `command -v go` asks where a program is; it runs nothing.
-				for _, arg := range args[1:] {
-					if leavesWorkspace(arg) {
-						return false
-					}
-				}
-				return true
-			}
-			// Transparent wrappers: what matters is the command they run.
-			next, _, uncertain := wrapperTarget(name, args)
-			if uncertain != "" || next < 0 || next >= len(args) {
-				return false
-			}
-			tokens = args[next:]
-			continue
-		}
-		return readOnlyInvocation(name, args, reach)
-	}
-	return false
-}
-
 // reach describes a session that may read outside its workspace. A nil reach
 // is the ordinary case, where any argument that leaves the workspace takes a
 // command off the list.
 type reach struct {
-	// workspace resolves a relative argument such as ../notes.
-	workspace string
 	// used records that some argument did leave the workspace, which is what
 	// separates "reads the workspace" from "reads somewhere else".
 	used bool
@@ -96,9 +58,9 @@ type reach struct {
 // in them. Pointed at a home directory they show names and sizes; a program
 // that prints contents would show what the credential stores in it hold.
 var namesOnly = map[string]bool{
-	"ls": true, "stat": true, "du": true, "df": true, "basename": true, "dirname": true,
+	"ls": true, "stat": true, "du": true, "df": true,
 	"realpath": true, "readlink": true, "eza": true, "exa": true, "file": true, "tree": true,
-	"find": true, "fd": true, "test": true, "[": true,
+	"find": true, "fd": true, "test": true, "[": true, "[[": true,
 }
 
 // printsContents lists the programs that print what is in the files they are
@@ -112,47 +74,6 @@ var printsContents = map[string]bool{
 	"md5": true, "md5sum": true, "shasum": true, "sha1sum": true, "sha256sum": true, "sha512sum": true, "cksum": true,
 	"grep": true, "egrep": true, "fgrep": true, "ag": true, "rg": true, "bat": true,
 	"sort": true, "uniq": true, "sed": true, "awk": true, "jq": true,
-}
-
-// allows reports whether an argument that leaves the workspace is one a
-// session with reach may read without asking.
-//
-// It is narrower than "anything outside". The credential analysis reads
-// whole arguments as written, so the forms it cannot see are refused here: a
-// path behind `--flag=`, a pattern the shell would expand into names nobody
-// has read, and a directory that holds a credential store when the program
-// prints what it finds there.
-func (r *reach) allows(name, arg string) bool {
-	if r == nil || !(namesOnly[name] || printsContents[name]) || strings.Contains(arg, `\`) || expands(arg) {
-		return false
-	}
-	for _, piece := range strings.FieldsFunc(arg, func(r rune) bool { return r == '=' || r == '{' || r == '}' || r == ',' || r == ':' }) {
-		if strings.HasPrefix(piece, "-") {
-			at := strings.IndexAny(piece, "/~.")
-			if at < 0 {
-				continue
-			}
-			piece = piece[at:]
-		}
-		if piece == "/dev/null" || !outsidePath(piece) {
-			continue
-		}
-		if strings.HasPrefix(piece, "~") && piece != "~" && !strings.HasPrefix(piece, "~/") {
-			// ~other is another user's home; nothing here resolves it.
-			return false
-		}
-		if secrets.ClassifyArgument(piece, r.workspace) != "" {
-			return false
-		}
-		if namesOnly[name] {
-			continue
-		}
-		if strings.ContainsAny(piece, "*?[") || secrets.EnclosesArgument(piece, r.workspace) != "" {
-			return false
-		}
-	}
-	r.used = true
-	return true
 }
 
 // outsidePath reports one piece of an argument that names a path outside the
@@ -169,81 +90,16 @@ func outsidePath(piece string) bool {
 	return false
 }
 
-func readOnlyInvocation(name string, args []string, reach *reach) bool {
-	check, known := readOnlyPrograms[name]
-	if !known {
-		if versionProbes[name] {
-			return isVersionProbe(args)
-		}
-		return false
-	}
-	if opensNoFiles[name] {
-		// Their arguments are not paths, but `echo $AWS_SECRET_ACCESS_KEY`
-		// prints the environment as surely as printenv does.
-		for _, arg := range args {
-			if expands(arg) {
-				return false
-			}
-		}
-		return true
-	}
-	scripts := scriptArguments(name, args)
-	for i, arg := range args {
-		if scripts[i] {
-			continue
-		}
-		if leavesWorkspace(arg) && !reach.allows(name, arg) {
-			return false
-		}
-	}
-	return check == nil || check(args)
-}
-
-// leavesWorkspace reports an argument that names, or could expand to, a path
-// outside the directory the command starts in.
-func leavesWorkspace(arg string) bool {
-	if strings.Contains(arg, `\`) || expands(arg) {
-		return true
-	}
-	// A path can hide behind `--flag=`, inside braces, or after a colon, so
-	// every piece is checked rather than the argument as a whole.
-	for _, piece := range strings.FieldsFunc(arg, func(r rune) bool { return r == '=' || r == '{' || r == '}' || r == ',' || r == ':' }) {
-		if strings.HasPrefix(piece, "-") {
-			// A value attached to a short flag: -f/etc/passwd, -I../x.
-			at := strings.IndexAny(piece, "/~.")
-			if at < 0 {
-				continue
-			}
-			piece = piece[at:]
-		}
-		if piece == "/dev/null" {
-			continue
-		}
-		if outsidePath(piece) {
-			return true
-		}
-	}
-	return false
-}
-
-// expands reports an argument the shell would rewrite before the program
-// sees it: $HOME, ${X}, $(…), a backquote. The text does not show the result.
-// A trailing or isolated $ is a regular-expression anchor and is left alone.
-func expands(arg string) bool {
-	if strings.Contains(arg, "`") {
-		return true
-	}
-	for i := 0; i < len(arg)-1; i++ {
-		if arg[i] != '$' {
-			continue
-		}
-		next := arg[i+1]
-		if next == '{' || next == '(' || next == '_' || next == '?' || next == '@' || next == '*' || next == '#' || next == '!' ||
-			next >= '0' && next <= '9' || next >= 'a' && next <= 'z' || next >= 'A' && next <= 'Z' {
-			return true
-		}
-	}
-	return false
+// machineFacts are programs that report on this machine. Their arguments are
+// names and settings rather than files, and they do not care which folder they
+// are started in.
+var machineFacts = map[string]bool{
+	"whoami": true, "id": true, "groups": true, "uname": true, "uptime": true, "arch": true, "nproc": true,
+	"sw_vers": true, "locale": true, "tty": true, "getconf": true, "free": true, "vm_stat": true, "lscpu": true, "lsblk": true,
+	"pgrep": true, "hostname": true, "date": true, "which": true, "whereis": true, "type": true, "ps": true, "top": true,
+	"lsof": true, "sysctl": true, "system_profiler": true, "diskutil": true, "ipconfig": true, "scutil": true, "pmset": true,
+	"networksetup": true, "ifconfig": true, "netstat": true, "ss": true, "who": true, "w": true, "last": true, "cal": true,
+	"systemctl": true, "launchctl": true, "crontab": true,
 }
 
 // scriptArguments marks the arguments that are a pattern or a program in the
@@ -269,7 +125,7 @@ func scriptArguments(name string, args []string) map[int]bool {
 	// short flags, so that an unusual spelling cannot exempt a path.
 	byFlag := false
 	for i, arg := range args {
-		if valueFlags[arg] && i+1 < len(args) {
+		if (valueFlags[arg] || name == "sed" && sedScriptBundle(arg)) && i+1 < len(args) {
 			scripts[i+1] = true
 		}
 		if len(valueFlags) > 0 && strings.HasPrefix(arg, "-") {
@@ -382,7 +238,10 @@ func oneOf(value string, options ...string) bool {
 
 // opensNoFiles are programs whose arguments are text, never a path they
 // open, so an argument that looks like an outside path is only a string.
-var opensNoFiles = map[string]bool{"echo": true, "printf": true, "true": true, "false": true, "seq": true, "expr": true, "sleep": true}
+var opensNoFiles = map[string]bool{
+	"echo": true, "printf": true, "true": true, "false": true, "seq": true, "expr": true, "sleep": true,
+	"basename": true, "dirname": true,
+}
 
 // versionProbes are programs that are only read-only when asked for their
 // version or help: everything else they do runs code or changes something.
@@ -398,8 +257,44 @@ func isVersionProbe(args []string) bool {
 	return len(args) == 1 && oneOf(args[0], "--version", "-V", "-version", "version", "--help", "-h")
 }
 
+// bundled reports whether a short flag is present in any spelling: alone, with
+// its value attached, or among others (`-ro out`). A letter that takes a value
+// ends the bundle, because the rest is that value.
+func bundled(args []string, wanted, takeValue string) bool {
+	for _, arg := range args {
+		if len(arg) < 2 || arg[0] != '-' || arg[1] == '-' {
+			continue
+		}
+		for _, letter := range arg[1:] {
+			if strings.ContainsRune(wanted, letter) {
+				return true
+			}
+			if strings.ContainsRune(takeValue, letter) {
+				break
+			}
+		}
+	}
+	return false
+}
+
+// endsAtFirstOperand is for programs whose second operand is a file they
+// write. BSD versions stop reading flags at the first operand, so in `uniq a
+// -o` the output file is called -o.
+func endsAtFirstOperand(args []string) bool {
+	for i, arg := range args {
+		if arg == "--" {
+			return len(args)-i <= 2
+		}
+		if arg == "-" || !strings.HasPrefix(arg, "-") {
+			return i == len(args)-1
+		}
+	}
+	return true
+}
+
 // readOnlyPrograms is the closed list. A nil check means every use of the
-// program is read-only once its arguments have passed leavesWorkspace.
+// program is read-only once its arguments have been checked as paths. A check
+// that is not nil must also be known to takesActingFlags.
 var readOnlyPrograms = map[string]func(args []string) bool{
 	// Listing and reading files.
 	"ls": nil, "pwd": nil, "cat": nil, "head": nil, "wc": nil, "stat": nil, "du": nil, "df": nil,
@@ -407,26 +302,28 @@ var readOnlyPrograms = map[string]func(args []string) bool{
 	"join": nil, "comm": nil, "diff": nil, "cmp": nil, "strings": nil, "hexdump": nil, "od": nil,
 	"basename": nil, "dirname": nil, "realpath": nil, "readlink": nil, "eza": nil, "exa": nil,
 	"md5": nil, "md5sum": nil, "shasum": nil, "sha1sum": nil, "sha256sum": nil, "sha512sum": nil, "cksum": nil,
-	"grep": nil, "egrep": nil, "fgrep": nil, "ag": nil,
+	"grep": nil, "egrep": nil, "fgrep": nil,
+	"ag": func(args []string) bool { return !hasPrefixAny(args, "--pag") },
 	"tail": func(args []string) bool {
-		return !hasAny(args, "-f", "-F", "--follow") && !hasPrefixAny(args, "--follow=")
+		return !bundled(args, "fF", "nc") && !hasPrefixAny(args, "--f")
 	},
-	"file": func(args []string) bool { return !hasAny(args, "-C", "--compile") },
-	"tree": func(args []string) bool { return !hasAny(args, "-o") },
-	"bat":  func(args []string) bool { return !hasPrefixAny(args, "--pager") },
+	"file": func(args []string) bool { return !bundled(args, "C", "eFfmP") && !hasPrefixAny(args, "--com") },
+	"tree": func(args []string) bool { return !bundled(args, "o", "") && !hasPrefixAny(args, "--ou") },
+	"bat":  func(args []string) bool { return !hasPrefixAny(args, "--pager") && !hasAny(args, "cache") },
 	"sort": func(args []string) bool {
-		return !hasAny(args, "-o") && !hasPrefixAny(args, "--output", "--compress-program", "-o")
+		return !bundled(args, "o", "ktST") && !hasPrefixAny(args, "--o", "--co")
 	},
 	// uniq and xxd take an output file as their second operand.
-	"uniq": func(args []string) bool { return len(positionals(args)) <= 1 },
+	"uniq": endsAtFirstOperand,
 	"xxd": func(args []string) bool {
-		return len(positionals(args)) <= 1 && !hasAny(args, "-r", "-revert")
+		return endsAtFirstOperand(args) && !hasPrefixAny(args, "-r", "-p")
 	},
-	"rg": func(args []string) bool { return !hasPrefixAny(args, "--pre") },
+	"rg": func(args []string) bool { return !hasPrefixAny(args, "--pre", "--hostname-bin") },
 	"fd": func(args []string) bool {
-		return !hasAny(args, "-x", "-X", "--exec", "--exec-batch")
+		return !bundled(args, "xX", "eEtdSjco") && !hasPrefixAny(args, "--exec")
 	},
 	"find": func(args []string) bool {
+		// The -exec clauses have been checked and removed by findExec.
 		return !hasAny(args, "-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprint0", "-fprintf", "-fls")
 	},
 	"sed": readOnlySed,
@@ -434,7 +331,8 @@ var readOnlyPrograms = map[string]func(args []string) bool{
 	"jq": func(args []string) bool {
 		// `env` and `$ENV` are jq's view of the environment.
 		for _, arg := range args {
-			if strings.Contains(arg, "env") || strings.Contains(arg, "$ENV") || strings.Contains(arg, "input_filename") {
+			if strings.Contains(arg, "env") || strings.Contains(arg, "$ENV") || strings.Contains(arg, "input_filename") ||
+				strings.Contains(arg, "import") || strings.Contains(arg, "include") {
 				return false
 			}
 		}
@@ -444,33 +342,57 @@ var readOnlyPrograms = map[string]func(args []string) bool{
 	},
 
 	// Shell built-ins and small utilities with no effect outside the shell.
-	"echo": nil, "printf": nil, "true": nil, "false": nil, "test": nil, "[": nil, "cd": nil,
+	"echo": nil, "true": nil, "false": nil, "test": nil, "[": nil, "[[": nil,
+	// printf -v sets a variable, and the variable can be PATH.
+	"printf": func(args []string) bool {
+		return len(args) > 0 && (args[0] == "--" || !strings.HasPrefix(args[0], "-"))
+	},
 	"seq": nil, "expr": nil, "sleep": nil, "which": nil, "whereis": nil, "type": nil,
 
 	// Facts about the machine and the user.
 	"whoami": nil, "id": nil, "groups": nil, "uname": nil, "uptime": nil, "arch": nil, "nproc": nil,
 	"sw_vers": nil, "locale": nil, "tty": nil, "getconf": nil, "free": nil, "vm_stat": nil,
-	"lscpu": nil, "lsblk": nil, "pgrep": nil,
-	"hostname": func(args []string) bool { return len(positionals(args)) == 0 },
-	"date": func(args []string) bool {
-		if hasAny(args, "-s") || hasPrefixAny(args, "--set") {
-			return false
-		}
-		for _, operand := range positionals(args) {
-			if !strings.HasPrefix(operand, "+") {
+	"lscpu": nil, "lsblk": nil, "pgrep": nil, "who": nil, "w": nil, "last": nil, "cal": nil,
+	"system_profiler": nil, "netstat": nil, "lsof": nil,
+	"hostname": func(args []string) bool {
+		return len(args) == 0 || len(args) == 1 && oneOf(args[0], "-f", "-s", "-d", "-i", "-I", "-A", "--fqdn", "--short")
+	},
+	"ps":  readOnlyPS,
+	"top": func(args []string) bool { return len(args) > 0 && oneOf(args[0], "-l", "-l1", "-b", "-bn1", "-b1") },
+	"ss": func(args []string) bool {
+		return !bundled(args, "KDF", "") && !hasPrefixAny(args, "--k", "--di", "--f")
+	},
+	"sysctl": func(args []string) bool {
+		for _, arg := range args {
+			if strings.Contains(arg, "=") {
 				return false
 			}
 		}
-		return true
+		return len(args) > 0 && !bundled(args, "wfp", "") && !hasPrefixAny(args, "--")
 	},
-	"crontab": func(args []string) bool { return len(args) == 1 && args[0] == "-l" },
+	"diskutil": func(args []string) bool {
+		return len(args) > 0 && (oneOf(args[0], "list", "info", "activity") || len(args) > 1 && args[0] == "apfs" && args[1] == "list")
+	},
+	"ipconfig": func(args []string) bool { return len(args) > 0 && strings.HasPrefix(args[0], "get") },
+	"scutil":   func(args []string) bool { return len(args) > 0 && oneOf(args[0], "--nwi", "--dns", "--proxy", "--get") },
+	"pmset":    func(args []string) bool { return len(args) > 0 && args[0] == "-g" },
+	"networksetup": func(args []string) bool {
+		return len(args) > 0 && (strings.HasPrefix(args[0], "-get") || strings.HasPrefix(args[0], "-list"))
+	},
+	"ifconfig": func(args []string) bool { return len(positionals(args)) <= 1 },
+	"date":     readOnlyDate,
+	"crontab":  func(args []string) bool { return len(args) == 1 && args[0] == "-l" },
 	"systemctl": func(args []string) bool {
+		if bundled(args, "HM", "tpnos") || hasPrefixAny(args, "--h", "--mac") {
+			return false
+		}
 		verb, _ := subcommand(args)
 		return oneOf(verb, "status", "is-active", "is-enabled", "is-failed", "list-units", "list-unit-files", "list-timers", "show", "cat")
 	},
 	"launchctl": func(args []string) bool {
 		verb, _ := subcommand(args)
-		return oneOf(verb, "list", "print", "blame", "print-disabled")
+		// print shows the environment set for the login session.
+		return oneOf(verb, "list", "blame", "print-disabled")
 	},
 
 	// Developer tools, by subcommand.
@@ -478,7 +400,15 @@ var readOnlyPrograms = map[string]func(args []string) bool{
 	"go": func(args []string) bool {
 		verb, rest := subcommand(args)
 		switch verb {
-		case "version", "doc", "list":
+		case "version", "doc":
+			return true
+		case "list":
+			// These compile, or run a program of the caller's choosing.
+			for _, arg := range rest {
+				if hasPrefixAny([]string{"-" + strings.TrimLeft(arg, "-")}, "-export", "-compiled", "-toolexec", "-exec", "-overlay", "-mod") && strings.HasPrefix(arg, "-") {
+					return false
+				}
+			}
 			return true
 		case "env":
 			return !hasAny(rest, "-w", "-u")
@@ -496,7 +426,8 @@ var readOnlyPrograms = map[string]func(args []string) bool{
 		if verb == "pip" {
 			return readOnlyPip(rest)
 		}
-		return verb == "tree" || isVersionProbe(args)
+		// `uv tree` may otherwise update the lock file.
+		return verb == "tree" && hasAny(rest, "--frozen", "--locked") || isVersionProbe(args)
 	},
 	"brew": func(args []string) bool {
 		verb, _ := subcommand(args)
@@ -508,6 +439,9 @@ var readOnlyPrograms = map[string]func(args []string) bool{
 }
 
 func readOnlyPip(args []string) bool {
+	if hasPrefixAny(args, "--lo", "--py", "--cache", "--index", "--extra", "--prox") {
+		return false
+	}
 	verb, _ := subcommand(args)
 	return oneOf(verb, "list", "show", "freeze", "check") || isVersionProbe(args)
 }
@@ -515,7 +449,7 @@ func readOnlyPip(args []string) bool {
 // readOnlyContainers allows listings and version facts. `inspect` and `logs`
 // are left out: a container's configuration is where its secrets are.
 func readOnlyContainers(args []string) bool {
-	if hasAny(args, "-H", "--host", "--context", "--config") {
+	if bundled(args, "Hc", "") || hasPrefixAny(args, "--host", "--context", "--config") {
 		return false
 	}
 	verb, rest := subcommand(args)
@@ -547,7 +481,13 @@ func readOnlyGit(args []string) bool {
 		return len(args) > 0 && args[len(args)-1] == "--version"
 	}
 	verb, rest := args[i], args[i+1:]
-	if hasPrefixAny(rest, "--output", "--ext-diff", "--open-files-in-pager", "-O", "--exec", "--upload-pack", "--receive-pack") {
+	for _, arg := range rest {
+		// --ext-diff, which git also accepts cut short.
+		if strings.HasPrefix(arg, "--ext") && !strings.HasPrefix(arg, "--exte") {
+			return false
+		}
+	}
+	if hasPrefixAny(rest, "--ou", "--op", "-O", "--exec", "--upload-pack", "--receive-pack") || verb == "grep" && bundled(rest, "O", "efABCm") {
 		return false
 	}
 	operands := positionals(rest)
@@ -559,12 +499,36 @@ func readOnlyGit(args []string) bool {
 	case "reflog":
 		return len(operands) == 0 || operands[0] == "show"
 	case "branch":
-		if hasAny(rest, "-d", "-D", "-m", "-M", "-c", "-C", "-u", "--delete", "--move", "--copy", "--set-upstream-to", "--unset-upstream", "--edit-description", "-f", "--force") {
-			return false
+		// Anything not known to list is taken to change something.
+		listing := false
+		for _, arg := range rest {
+			switch {
+			case oneOf(arg, "-l", "--list", "--contains", "--no-contains", "--merged", "--no-merged", "--points-at", "--show-current"):
+				listing = true
+			case strings.HasPrefix(arg, "--"):
+				if !oneOf(arg, "--all", "--remotes", "--verbose", "--no-color") && !hasPrefixAny([]string{arg}, "--sort", "--format=", "--color", "--abbrev", "--column", "--contains=", "--merged=", "--points-at=") {
+					return false
+				}
+			case strings.HasPrefix(arg, "-") && strings.Trim(arg[1:], "arvi") != "":
+				return false
+			}
 		}
-		return len(operands) == 0 || hasAny(rest, "-l", "--list", "--contains", "--merged", "--no-merged", "--show-current")
+		return len(operands) == 0 || listing
 	case "tag":
-		return len(operands) == 0 || hasAny(rest, "-l", "--list")
+		listing := false
+		for _, arg := range rest {
+			switch {
+			case oneOf(arg, "-l", "--list", "--contains", "--no-contains", "--merged", "--no-merged", "--points-at"):
+				listing = true
+			case strings.HasPrefix(arg, "--"):
+				if !hasPrefixAny([]string{arg}, "--sort", "--format=", "--color", "--column", "--contains=", "--merged=", "--points-at=") {
+					return false
+				}
+			case strings.HasPrefix(arg, "-") && strings.Trim(arg[1:], "lni0123456789") != "":
+				return false
+			}
+		}
+		return len(operands) == 0 || listing
 	case "remote":
 		return len(operands) == 0 || operands[0] == "get-url"
 	case "stash":
@@ -579,191 +543,152 @@ func readOnlyGit(args []string) bool {
 	return false
 }
 
-// readOnlySed allows the forms that only print: a line-range or pattern
-// address with p, d or q, and a single substitution with ordinary flags.
-// sed's w command and the s///w and s///e flags write files and run commands.
-func readOnlySed(args []string) bool {
-	if hasAny(args, "-i", "-f", "--in-place", "--file") || hasPrefixAny(args, "-i", "--in-place", "--file") {
+// readOnlyPS accepts the listings and refuses the forms that add each
+// process's environment: a bare e among BSD-style letters, and -E on macOS.
+func readOnlyPS(args []string) bool {
+	for i, arg := range args {
+		if strings.Contains(arg, "env") {
+			return false
+		}
+		if i > 0 && len(args[i-1]) > 1 && args[i-1][0] == '-' && strings.ContainsRune("oOuUpCgGtks", rune(args[i-1][len(args[i-1])-1])) {
+			continue
+		}
+		if strings.HasPrefix(arg, "--") {
+			continue
+		}
+		if strings.HasPrefix(arg, "-") {
+			if bundled([]string{arg}, "E", "oOuUpCgGtk") {
+				return false
+			}
+			continue
+		}
+		if strings.Contains(arg, "e") {
+			return false
+		}
+	}
+	return true
+}
+
+// readOnlyDate accepts printing the date, or another one. Without -j, macOS
+// date given a plain operand sets the clock.
+func readOnlyDate(args []string) bool {
+	parseOnly := hasAny(args, "-j", "-jn", "-ju", "-uj")
+	if bundled(args, "s", "dfrvI") || hasPrefixAny(args, "--s", "--fi") {
 		return false
 	}
+	for i := 0; i < len(args); i++ {
+		switch arg := args[i]; {
+		case arg == "-d" || arg == "-r" || arg == "-v":
+			i++
+		case arg == "-f" && parseOnly:
+			i++
+		case bundled([]string{arg}, "f", "drvI") && !parseOnly:
+			return false
+		case strings.HasPrefix(arg, "-") || strings.HasPrefix(arg, "+") || parseOnly:
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// sedScriptBundle reports short flags ending in e, whose next argument is the
+// program: -e, -ne, -nEe.
+func sedScriptBundle(arg string) bool {
+	return len(arg) > 1 && arg[0] == '-' && arg[len(arg)-1] == 'e' && strings.Trim(arg[1:len(arg)-1], "nEr") == ""
+}
+
+func readOnlySed(args []string) bool {
 	scripts := scriptArguments("sed", args)
 	if len(scripts) == 0 {
 		return false
 	}
-	for index := range scripts {
-		for _, command := range strings.Split(args[index], ";") {
-			if !readOnlySedCommand(strings.TrimSpace(command)) {
+	for i, arg := range args {
+		if scripts[i] {
+			if !sedOnlyPrints(arg) {
 				return false
 			}
+			continue
+		}
+		// Known flags only: -i edits in place, and long flags may be cut
+		// short.
+		if strings.HasPrefix(arg, "-") && arg != "-" && !sedScriptBundle(arg) && strings.Trim(arg[1:], "nErlsuz") != "" &&
+			!oneOf(arg, "--quiet", "--silent", "--regexp-extended", "--expression", "--posix", "--unbuffered", "--null-data", "--separate") {
+			return false
 		}
 	}
 	return true
 }
 
-func readOnlySedCommand(command string) bool {
-	if command == "" {
-		return true
-	}
-	if command[0] == 's' && len(command) > 3 {
-		delimiter := command[1]
-		parts := strings.Split(command[2:], string(delimiter))
-		if len(parts) != 3 || strings.Contains(command, `\`+string(delimiter)) {
-			return false
-		}
-		return strings.Trim(parts[2], "gpiI0123456789") == ""
-	}
-	// An address, then one of p, d, q or =. The address may be line numbers,
-	// $ or /patterns/, so only the final command letter is examined, and the
-	// address must not itself contain a command that takes a file name.
-	last := command[len(command)-1]
-	if !strings.ContainsRune("pdq=", rune(last)) {
-		return false
-	}
-	address := command[:len(command)-1]
-	inPattern := false
-	for _, r := range address {
-		if r == '/' {
-			inPattern = !inPattern
-			continue
-		}
-		if inPattern {
-			continue
-		}
-		if !strings.ContainsRune("0123456789,$!+~ ", r) {
-			return false
-		}
-	}
-	return !inPattern
-}
-
-// readOnlyAwk refuses any program that could write a file or run a command.
-// `>` is also awk's comparison operator, so `$3 > 5` is refused too; that
-// only costs a prompt.
 func readOnlyAwk(args []string) bool {
-	// No long options at all: --source, --file, --include, --load and --exec
-	// each bring in a program from somewhere else.
-	if hasAny(args, "-f", "-i", "-l", "-E") || hasPrefixAny(args, "--") {
-		return false
-	}
 	scripts := scriptArguments("awk", args)
 	if len(scripts) == 0 {
 		return false
 	}
-	for index := range scripts {
-		program := args[index]
-		for _, unsafe := range []string{">", "|", "system", "getline", "close", "fflush", "ENVIRON", "PROCINFO", "@"} {
-			if strings.Contains(program, unsafe) {
-				return false
-			}
+	for i := 0; i < len(args); i++ {
+		if scripts[i] {
+			// What follows the program is files and assignments.
+			return awkOnlyPrints(args[i])
+		}
+		switch arg := args[i]; {
+		case arg == "-F":
+			i++
+		case strings.HasPrefix(arg, "-F"):
+		case arg == "-v" && i+1 < len(args) && awkAssignment(args[i+1]):
+			i++
+		case strings.HasPrefix(arg, "-v") && awkAssignment(arg[2:]):
+		default:
+			// -f, -i and the long flags bring in a program from elsewhere.
+			return false
 		}
 	}
-	// -v and -F values and file operands were checked by leavesWorkspace.
-	return true
+	return false
 }
 
-// readOnlyRedirections reports whether every redirection in the command is
-// harmless: a duplicated descriptor (2>&1), output to /dev/null, or input
-// from a file inside the workspace. Quoted text is skipped. A here-document
-// is refused; nothing on the list needs one.
-func readOnlyRedirections(command string) bool {
-	runes := []rune(command)
-	for i := 0; i < len(runes); i++ {
-		switch runes[i] {
-		case '\\':
-			i++
-		case '\'':
-			for i++; i < len(runes) && runes[i] != '\''; i++ {
-			}
-		case '"':
-			for i++; i < len(runes) && runes[i] != '"'; i++ {
-				if runes[i] == '\\' {
-					i++
-				}
-			}
-		case '>', '<':
-			input := runes[i] == '<'
-			i++
-			if input && i < len(runes) && (runes[i] == '<' || runes[i] == '(' || runes[i] == '>') {
-				return false
-			}
-			for i < len(runes) && (runes[i] == '>' || runes[i] == '|') {
-				i++
-			}
-			if i < len(runes) && runes[i] == '&' {
-				// >&2, 2>&1, >&- duplicate or close a descriptor.
-				i++
-				start := i
-				for i < len(runes) && (runes[i] >= '0' && runes[i] <= '9' || runes[i] == '-') {
-					i++
-				}
-				if i == start || (i < len(runes) && !strings.ContainsRune(" \t\n;|&)", runes[i])) {
-					return false
-				}
-				i--
-				continue
-			}
-			for i < len(runes) && (runes[i] == ' ' || runes[i] == '\t') {
-				i++
-			}
-			start := i
-			for i < len(runes) && !strings.ContainsRune(" \t\n;|&()<>", runes[i]) {
-				i++
-			}
-			target := strings.Trim(string(runes[start:i]), `"'`)
-			i--
-			if target == "/dev/null" {
-				continue
-			}
-			if !input || target == "" || leavesWorkspace(target) {
-				return false
-			}
-		}
-	}
-	return true
-}
-
-// readOnlyCommand is the whole-command answer. It is computed only for a
-// command the analysis could read in full and found nothing to confirm in.
-//
-// The second result is the answer for a session that may read outside its
-// workspace: true when the command is read-only but for naming such a path.
-// The two are never both true.
 // ClassifiesReadOnly reports whether this platform's commands are classified
 // as read-only at all. The classification reads POSIX shell text and POSIX
 // paths, so on Windows no command is ever marked read-only.
 func ClassifiesReadOnly() bool { return filepath.Separator == '/' }
 
-func readOnlyCommand(a *Analysis, segments []parsedSegment, workspace string) (inside, outside bool) {
-	if !a.Inspectable || len(a.HardDenyReasons) > 0 || len(a.ConfirmReasons) > 0 ||
-		len(a.PublicationTargets) > 0 || a.NetworkCommand || len(segments) == 0 {
-		return false, false
+// classifyReadOnly is the whole-command answer. ReadOnly means the command
+// only reads the workspace; ReadOnlyOutside means it only reads, but reads
+// somewhere else too, and names no credential store. They are never both set.
+//
+// A command proven to only read has been understood completely, so whatever
+// made the general analysis give up on it, such as a command substitution, no
+// longer applies.
+func classifyReadOnly(a *Analysis, workspace string) {
+	if !ClassifiesReadOnly() || len(a.HardDenyReasons) > 0 || len(a.ConfirmReasons) > 0 ||
+		len(a.PublicationTargets) > 0 || a.NetworkCommand {
+		return
 	}
-	if !ClassifiesReadOnly() {
-		return false, false
+	script, err := parseScript(a.Raw)
+	if err != nil {
+		return
 	}
-	if !readOnlyRedirections(a.Raw) {
-		return false, false
+	reader := &scriptReader{workspace: workspace, credentials: a}
+	if reader.readsOnly(script) {
+		a.ReadOnly = true
+	} else {
+		if len(a.CredentialTargets) > 0 {
+			return
+		}
+		wider := &reach{}
+		reader = &scriptReader{workspace: workspace, reach: wider, credentials: a}
+		if !reader.readsOnly(script) || !wider.used || len(a.CredentialTargets) > 0 {
+			return
+		}
+		a.ReadOnlyOutside = true
 	}
-	// A group or subshell is still a list of simple commands, each checked
-	// here. A keyword such as `for` or `if` is not on the list.
-	inside = true
-	for _, segment := range segments {
-		if !readOnlySegment(segment.tokens, nil) {
-			inside = false
-			break
+	a.Inspectable, a.Reasons = true, nil
+	for _, program := range reader.programs {
+		if !contains(a.Executables, program) {
+			a.Executables = append(a.Executables, program)
 		}
 	}
-	if inside {
-		return true, false
-	}
-	if len(a.CredentialTargets) > 0 {
-		return false, false
-	}
-	wider := &reach{workspace: workspace}
-	for _, segment := range segments {
-		if !readOnlySegment(segment.tokens, wider) {
-			return false, false
+	for _, operation := range reader.operations {
+		if !contains(a.Operations, operation) {
+			a.Operations = append(a.Operations, operation)
 		}
 	}
-	return false, wider.used
 }

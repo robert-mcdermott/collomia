@@ -144,26 +144,53 @@ The reasoning is the one behind the implicit read of workspace files: `ls` and
 `git status` were approved every time they were asked about, and a prompt that
 is always approved trains its reader to stop reading. The risk it has to
 answer is different from a file read, though, because a shell command is text
-that a program interprets. So the classification is a closed list, and each
-rule exists to stop a reader being turned into something else:
+that a program interprets. So the command is parsed, walked the way the shell
+would walk it, and every program in it is checked against a closed list with
+the arguments it will really get. Anything the parser does not follow
+completely is not read-only:
 
-- **Named programs only, by bare name.** `./ls` is a file in the workspace.
-- **No flag that writes or executes.** `find -exec` and `-delete`, `sort -o`,
-  `sed -i` and sed's `w` and `e`, awk's `system`, pipes and redirections,
-  `rg --pre`, `bat --pager`, `git -c` (several configuration keys name a
-  program), `git grep -O`, `git diff --output` and `--ext-diff`.
-- **No leading assignment.** `PAGER`, `GIT_EXTERNAL_DIFF` and `LD_PRELOAD` are
-  how a reader is told to run something.
-- **No path outside the workspace.** Any argument that is absolute, starts
-  with `~`, has a `..` component, or contains a variable takes the command off
-  the list, including behind `--flag=`, inside braces, and attached to a short
-  flag. A pattern given to `grep`, `sed`, `awk` or `jq` is not a path and is
-  exempt, but only when the tool would actually read it as the pattern.
-- **No environment.** `env`, `printenv`, `set`, `ps`, `echo $NAME`, jq's `env`
-  and awk's `ENVIRON` are excluded. The environment is where credentials are.
+- **What it follows.** Quoting, pipelines, `&&`, `||` and `;`, groups, `for`,
+  `while` and `if`, `cd`, variables the script sets itself, arithmetic, and
+  `$(…)` around commands that also only read. A here-document, a function,
+  `case`, a backquote, `eval`, `source`, `export` and any other expansion are
+  not followed.
+- **Every way it could go.** A variable is tracked with every value it may
+  hold, and a `cd` with every folder it may leave the script in, including
+  the one where it failed.
+- **Named programs only, by bare name** or as the system's own copy
+  (`/usr/bin/grep`). `./ls` is a file in the workspace.
+- **No flag that writes or executes**, however it is spelled: alone, attached
+  to its value, inside a bundle (`sort -ro out`), or cut short
+  (`sort --outp=out`). This covers `find -delete`, `sort -o`, `sed -i` and
+  sed's `w` and `e`, awk's `system`, pipes and files, `rg --pre`,
+  `bat --pager`, `git -c`, `git grep -O`, `git diff --output` and
+  `--ext-diff`, and `go list -toolexec`.
+- **No file name that could be a flag.** `sort *` asks, because a file in a
+  cloned repository can be named `-o`. `sort ./*` does not.
+- **`find -exec` and `xargs`** are as safe as the program they run, and only
+  programs that print names or contents qualify. `xargs` must be fed by a
+  search over files the session may read.
+- **No assignment that changes what runs.** A script may set variables of its
+  own. It may not set one that is already in the environment, or `PATH`,
+  `IFS`, `LD_*`, `GIT_*` and the like. Before a command, only names that
+  change formatting are accepted: `TZ`, `LC_*`, `NO_COLOR`, `PAGER=cat`.
+- **No path outside the workspace**, resolved the way the system will,
+  symlinks included. An absolute path that leads back into the workspace is
+  inside it. A path made from text nobody can know, such as an environment
+  variable or a command's output, takes the command off the list.
+- **No environment.** `env`, `printenv`, `set`, `echo $NAME`, `ps e`, jq's
+  `env` and awk's `ENVIRON` are excluded. The environment is where
+  credentials are. `$HOME`, `$USER`, `$PWD` and a few others are not secret
+  and are allowed, and a condition may ask whether a variable is empty.
 - **No redirection to a file**, and no here-document.
 - **No network.** A command the analysis treats as network-bearing is never
   read-only, so `kubectl get` and `git ls-remote` still ask.
+
+Two tests hold this together beyond the lists of examples. Every approved
+example is run, in several shells, in a folder whose file names are flags and
+commands. And a generator combines the dangerous pieces at random, runs what
+the classification approves, and checks that nothing on disk changed and that
+no text from outside the workspace or from the environment was printed.
 
 It is evaluated last. A deny or prompt rule, credential protection (`cat .env`
 still prompts), the one-time confirmation, and the `allowlist` posture are all
@@ -193,8 +220,9 @@ terms are stated exactly:
   store.** `grep -r` on the home directory, `/`, `~/.config` or `~/.ssh`
   asks. Programs that print names (`ls`, `find`, `du`, `stat`, `tree`) may.
 - **What the credential analysis cannot read is refused.** A path behind
-  `--flag=`, a wildcard given to a program that prints contents, a variable,
-  `~user`, and a backslash each take the command off the list.
+  `--flag=` that names a store, an environment variable other than `$HOME`,
+  `~user`, and a backslash each take the command off the list. A wildcard in
+  the last part of a path is looked up, and refused if it matches a store.
 - **A closed set of programs.** Only programs that read the files they are
   given. `git`, `go`, package managers and container tools stay inside the
   workspace, because pointing them at another directory makes them read

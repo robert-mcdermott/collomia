@@ -101,7 +101,7 @@ func TestAssessCarriesCommandAnalysis(t *testing.T) {
 	if !strings.Contains(joined, "go") || !strings.Contains(joined, "tee") {
 		t.Fatalf("executables=%v", action.Executables)
 	}
-	action, err = tool.Assess(json.RawMessage(`{"command":"echo $(whoami)"}`))
+	action, err = tool.Assess(json.RawMessage(`{"command":"echo $(./tool)"}`))
 	if err != nil {
 		t.Fatal(err)
 	}

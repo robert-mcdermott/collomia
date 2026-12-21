@@ -2603,24 +2603,34 @@ autonomy mode, the way `read_file` and `list_files` do:
     `grep`, `rg`, `find`, `fd`, `sort`, `uniq`, `cut`, `jq`, `sed -n`, `awk`;
   - Git: `status`, `log`, `diff`, `show`, `blame`, `branch` and `tag` as
     listings, `remote -v`, `stash list`, `rev-parse`, `ls-files`;
-  - the machine: `pwd`, `date`, `whoami`, `uname`, `hostname`, `which`, `df`;
+  - the machine: `pwd`, `date`, `whoami`, `uname`, `hostname`, `which`, `df`,
+    `ps`, `top -l 1`, `lsof`, `sysctl`, `system_profiler`, `diskutil list`,
+    `ifconfig`, `pmset -g`;
   - tools: `go version|env|list|doc`, `npm ls`, `pip list|show|freeze`,
     `brew list|info`, `docker ps|images`, `systemctl status`,
     `launchctl list`, `crontab -l`, and `--version` for common programs.
-- **Pipelines and lists count** when every part is on the list:
-  `git log --oneline | head -20`, `cd internal && ls`.
+- **Whole scripts count** when every part is on the list: pipelines, `&&` and
+  `;`, `for`, `while`, `if`, `cd`, your own variables, and `$(…)`.
+  - `cd internal && ls`
+  - `for f in *.csv; do echo "$f: $(wc -l < "$f")"; done`
+  - `find . -name '*.go' | xargs wc -l`
 - **What takes a command off the list.**
-  - A flag that writes or runs something: `find -exec`, `find -delete`,
-    `sort -o`, `sed -i`, `rg --pre`, `git -c`, `git diff --output`.
-  - A path that is or could be outside the workspace: an absolute path, `~`,
-    a `..` component, or a variable such as `$HOME`.
-  - A leading assignment (`PAGER=x git log`) or a program named by path
-    (`./ls`).
+  - A flag that writes or runs something: `find -delete`, `sort -o`,
+    `sed -i`, `rg --pre`, `git -c`, `git diff --output`. So does a wildcard
+    that could turn into one: `sort *` asks and `sort ./*` does not.
+  - A path that is or could be outside the workspace: `/etc/hosts`, `~`, a
+    `..` that leaves it, or an environment variable. An absolute path back
+    into the workspace is fine. Work may read outside; see
+    [work mode](WORK_MODE.md).
+  - Setting a variable that decides what runs (`PATH=x`, `PAGER=x git log`),
+    or a program named by path (`./ls`).
   - A redirection to a file. `2>&1` and `>/dev/null` are fine.
   - The network: `git ls-remote`, `kubectl get`, `curl`.
+  - Shell features the check does not follow: a here-document, a function,
+    `case`, backquotes, `eval`.
 - **What is never on it.** Anything that prints the environment (`env`,
-  `printenv`, `echo $SECRET`, `ps`), `docker inspect` and `docker logs`, and
-  Git configuration other than the repository's own.
+  `printenv`, `echo $SECRET`), `docker inspect` and `docker logs`, and Git
+  configuration other than the repository's own.
 - **What still asks first.** A credential store, so `cat .env` prompts as
   before. A `prompt` or `deny` rule. `"commands": "allowlist"`.
 - **Withheld while a rule guards a path.** If any rule asks or denies by
