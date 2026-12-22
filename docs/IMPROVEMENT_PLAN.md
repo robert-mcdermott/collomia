@@ -28,10 +28,13 @@ boundaries, and non-goals. These waves do not reopen completed milestones.
   [v0.9.0 plan](V0_9_PLAN.md) merged in pull request 42, tried and accepted by
   the user.
   - CI on `main` at `4b5b3da` failed once on macOS, in a test of the browser
-    terminal. The cause was a real and older defect: on macOS a process cannot
-    finish exiting while output it wrote to its terminal is unread, so
-    `collo --web` stayed running after its tab was closed in 13 of 20 tries.
-    Fixed on the release branch; 0 of 20 after.
+    terminal. The cause is an older defect: on macOS a process cannot finish
+    exiting while output it wrote to its terminal is unread. A small program
+    that prints twice as it stops outlived a closed tab in 13 of 20 tries, and
+    in 0 of 20 after the fix on the release branch. The real `collo --web` was
+    then tried 16 times each on v0.8.0, on `4b5b3da` and with the fix, and
+    always ended within 2 seconds, so users were not affected as far as is
+    known.
   - `VERSION` is v0.9.0. The changelog, README, beta notes, features summary,
     security guide and user guide are updated. The User-Agent was refreshed on
     2026-12-17 and is unchanged.

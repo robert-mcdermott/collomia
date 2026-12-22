@@ -114,7 +114,9 @@ preset asks already.
 
 ### Fixed
 
-- On macOS, `collo --web` often stayed running after its browser tab was closed.
+- On macOS, a program in the `collo --web` terminal could fail to exit after the
+  tab was closed, if its last output was never read. That output is now read
+  to the end. Collomia itself was not seen to hang.
 - Asking for more delegated tasks than one call runs is refused with the limit.
   The extra ones used to be dropped without a word.
 - A failed tool call is marked as failed for Claude, on Anthropic and Bedrock.
