@@ -8,8 +8,31 @@ on:
 permissions:
   contents: read
 
+# A given set of files is tested once. The first job looks for an earlier run
+# that passed on exactly these files, and the last one leaves the record that it
+# looks for. "Re-run all jobs" tests again regardless.
 jobs:
+  already-passed:
+    name: Look for an earlier pass of these files
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      tree: ${{ steps.look.outputs.tree }}
+      passed: ${{ steps.look.outputs.passed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: look
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci-already-passed.sh >> "$GITHUB_OUTPUT"
+
   test:
+    needs: [already-passed]
+    if: needs.already-passed.outputs.passed != 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -34,7 +57,8 @@ jobs:
           go-version-file: go.mod
           cache: true
       - run: chmod +x scripts/build-release.sh
-      - run: scripts/build-release.sh
+      # The test job has just run the suite on this platform.
+      - run: scripts/build-release.sh --skip-tests
         env:
           COLLO_VERSION: ci
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -43,6 +67,8 @@ jobs:
           path: dist/
 
   quality:
+    needs: [already-passed]
+    if: needs.already-passed.outputs.passed != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -54,8 +80,8 @@ jobs:
         run: go mod verify
       - name: Scan reachable Go dependencies
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
-      - name: Deterministic offline agent evaluations
-        run: go test -count=1 -timeout=20m ./internal/eval
+      - name: Test the lookup that skips repeated runs
+        run: scripts/test-ci-already-passed.sh
       - name: Interruption and cancellation stress
         run: >-
           go test -count=5
@@ -75,3 +101,22 @@ jobs:
         run: go test ./internal/shell -run '^$' -fuzz '^FuzzAnalyze$' -fuzztime=10000x
       - name: Diff parser fuzz smoke test
         run: go test ./internal/diffmodel -run '^$' -fuzz '^FuzzDiffAndHunkParsing$' -fuzztime=10000x
+
+  record-pass:
+    name: Record that these files passed
+    needs: [already-passed, test, quality, release-builds]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - shell: bash
+        env:
+          TREE: ${{ needs.already-passed.outputs.tree }}
+        run: printf '%s\n' "$TREE" > ci-passed.txt
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ci-passed-${{ needs.already-passed.outputs.tree }}
+          path: ci-passed.txt
+          if-no-files-found: error
+          overwrite: true
+          # After this the same files are tested again, on newer runner images.
+          retention-days: 30

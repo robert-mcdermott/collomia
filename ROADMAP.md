@@ -366,10 +366,9 @@ are in [docs/AUTONOMY_PLAN.md](docs/AUTONOMY_PLAN.md).
     workspace, so the write fails. Fixed in v0.9.0.
   - The plan's [as-built section](docs/AUTONOMY_PLAN.md#wave-c-as-built-so-far)
     has the detail.
-- **Release: v0.9.0 is prepared on `release-v0.9.0`.** The work merged in pull
-  request 42 on 2026-12-21, tried and accepted by the user. Merging the release
-  PR, tagging and publishing the draft are the user's steps, per
-  [docs/RELEASING.md](docs/RELEASING.md).
+- **Release: v0.9.0 was published on 2026-12-21.** The work merged in pull
+  request 42, tried and accepted by the user, and the release in pull request
+  43.
   [docs/V0_9_PLAN.md](docs/V0_9_PLAN.md) lists every item: read-only scripts
   run without a prompt, the mouse selects, copies and pastes, setup and `/model` are simpler, a turn survives a dropped
   connection or a full context, fewer tools are described on each request,

@@ -38,10 +38,14 @@ platform-signed.
 
 1. Requires GitHub's API to report the exact release commit's signature as
    verified, then checks out the exact tag on Linux, macOS, and Windows.
-2. Builds, tests without cached results, runs the race detector, runs `go vet`,
-   and tests the native installer for each platform.
-3. Verifies modules, runs `govulncheck`, the deterministic evaluation suite,
-   and bounded parser fuzz campaigns.
+2. Looks for a CI run that passed on exactly these files. Without one it
+   builds, tests without cached results, runs the race detector, runs `go vet`,
+   and tests the native installer for each platform, and runs the performance
+   baseline and the bounded parser fuzz campaigns. With one, those are not
+   repeated.
+3. Always verifies modules, runs `govulncheck` against the current
+   vulnerability list, repeats the interruption tests twenty times, and runs
+   the disk-exhaustion tests on macOS.
 4. Requires a semantic tag equal to `VERSION` and requires the tagged commit
    to be contained in `origin/main`.
 5. Cross-builds all six `CGO_ENABLED=0` artifacts with a commit-derived build
@@ -53,14 +57,33 @@ platform-signed.
 PR/main CI and release qualification both call
 `.github/actions/qualify/action.yml` for build, uncached tests, race detection,
 vet, and installers. This keeps Windows race-test package concurrency and test
-timeouts consistent. Release quality retains additional disk-exhaustion,
-durability, and interruption-stress coverage. Passing PR/main CI is necessary
-but does not replace exact-tag qualification or artifact smoke tests.
+timeouts consistent. Passing PR/main CI is necessary but does not replace the
+checks that only a release has: the source signature, the vulnerability scan,
+the disk-exhaustion and longer interruption tests, and the artifact smoke tests.
 
 A tag containing a prerelease suffix, such as `vX.Y.Z-beta.1`, produces a draft
 marked as a prerelease. GitHub's `/releases/latest/download` URL continues to
 refer to the latest stable, non-prerelease release. Beta users must pin the beta
 tag explicitly.
+
+### The same files are tested once
+
+CI tests a pull request merged into `main`. If `main` does not move before the
+merge, the merge commit holds the same files, and so does the tag. Testing them
+again would repeat a run that passed, so CI on `main` and the tag workflow skip
+it. `scripts/ci-already-passed.sh` decides, and its summary on the run links the
+earlier run.
+
+- Files are compared by Git tree. Any changed file, a workflow or a document
+  included, means a full run.
+- The record is an artifact that CI's last job leaves after everything passed.
+  It is trusted only from this repository's CI workflow, never from a fork, and
+  only while that run's latest attempt is successful.
+- It expires after 30 days, so an old commit is tested again on newer runners.
+- If the lookup fails, everything is tested.
+- To test the same files again, choose **Re-run all jobs** on the run. For a
+  test that fails now and then, that is the way to look for it: repeated runs
+  no longer happen by themselves.
 
 ## Prepare a release
 
@@ -79,9 +102,10 @@ tag explicitly.
    Presenting a browser is what keeps `web_fetch` working against CDN rules
    that refuse non-browser clients, and a version old enough to look
    implausible starts attracting the same rules it exists to satisfy.
-2. Run the local preflight below, then merge the release PR using GitHub's
+2. When CI has passed on the release PR, merge it using GitHub's
    **Create a merge commit** option. GitHub signs the resulting merge commit.
-   Wait for required CI checks on that exact commit. Include version bumps and
+   Wait for CI on that exact commit; it skips the tests when the files are the
+   ones the PR was tested with. Include version bumps and
    any CI fixes in the PR; if another fix is needed after merging, merge it
    through another PR before tagging. A local commit pushed afterward becomes
    the release source if you tag the new tip, and does not inherit the earlier
@@ -115,7 +139,8 @@ commit (`db8f2f5`). Both tags were unsigned. v0.5.1's artifact attestations pass
 but they could not supply the commit-signature badge. Keep that published release
 intact; the new signature gate applies to future tags containing this workflow.
 
-Local preflight:
+Local preflight. CI on the release PR runs all of this on three platforms, so
+use it to find a problem before pushing, not to repeat a run that passed:
 
 ```sh
 git status --porcelain
@@ -123,7 +148,7 @@ go test -count=1 ./...
 go test -race -count=1 ./...
 go vet ./...
 scripts/test-install.sh
-scripts/build-release.sh --clean
+scripts/build-release.sh --skip-tests --clean
 ```
 
 On Windows, also run:

@@ -2,7 +2,7 @@
 
 **Status:** built on `wave44-v0.9.0`, started 2026-12-21 from v0.8.0
 (`c206f76`), and merged in pull request 42. The maintainer tried it and
-accepted it. Being released as v0.9.0 from `release-v0.9.0`. This plan covers
+accepted it. Published as v0.9.0 on 2026-12-21. This plan covers
 one release. The longer direction stays in
 [AUTONOMY_PLAN.md](AUTONOMY_PLAN.md); items below that finish part of its waves
 D and E say so. The [orchestration strategy](ORCHESTRATION_STRATEGY.md) is
