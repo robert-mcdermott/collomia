@@ -411,11 +411,14 @@ verifies downloaded modules, runs pinned `govulncheck`, and performs short fuzz
 campaigns. It also runs one iteration of the diagnostic performance baseline
 without a timing threshold. Release builds wait for both jobs.
 
-The same files are tested once. When everything has passed, CI records the Git
-tree it tested, and a later run on that tree, such as `main` after a merge or a
-release tag, skips the tests. [Releasing](RELEASING.md#the-same-files-are-tested-once)
-has the rules and how to test again anyway. `scripts/test-ci-already-passed.sh`
-tests the lookup.
+The same code is tested once. When everything has passed, CI records what it
+tested, and a later run on the same files, such as `main` after a merge or a
+release tag, skips the tests. A change to documents alone runs only
+`scripts/test-documents.sh`, the tests that read them. A new test that reads a
+document belongs in `cmd/collo`, or has to be added to that script; otherwise a
+change to the document alone would not run it.
+[Releasing](RELEASING.md#the-same-code-is-tested-once) has the rules and how to
+test again anyway. `scripts/test-ci-already-passed.sh` tests the lookup.
 
 Run installer regressions locally with:
 
@@ -437,7 +440,7 @@ workflow additionally downloads and executes the actual Windows release
 artifact on a native runner.
 
 On a version tag, the dedicated release workflow runs the complete
-cross-platform qualification unless CI already passed on the same files. It
+cross-platform qualification unless CI already passed on the same code. It
 always runs the vulnerability scan, the longer interruption tests and the macOS
 disk-exhaustion tests, checks tag/`VERSION` equality and main-branch
 ancestry, generates all artifacts plus the CycloneDX SBOM, and executes the

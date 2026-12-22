@@ -24,11 +24,14 @@ boundaries, and non-goals. These waves do not reopen completed milestones.
   default) merged in pull request 37. All of it awaits user testing. The
   plan's status table and its "as built" sections say what is left and which
   decisions are open.
-- **CI (2026-12-21): the same files are tested once, on `ci-test-once`.** The
+- **CI (2026-12-21): the same code is tested once, in pull request 44.** The
   user asked why code that passed on a pull request is tested again after the
-  merge and again on the tag. CI now records the Git tree that passed, and
-  later runs on that tree skip the tests;
-  [Releasing](RELEASING.md#the-same-files-are-tested-once) has the rules.
+  merge and again on the tag, and whether changes to documents alone can skip
+  CI. CI now records what passed. Later runs on the same files skip the tests,
+  and a change to documents alone runs only the tests that read them;
+  [Releasing](RELEASING.md#the-same-code-is-tested-once) has the rules.
+  - Deleting every document showed which tests read them: 15 in `cmd/collo` and
+    one in `internal/eval`. They take seconds.
   - Also removed as repeats: a second full run on Linux in `release-builds`,
     the evaluation package on its own in both quality jobs, and the release's
     durability sweep, which the ordinary suite already contains.

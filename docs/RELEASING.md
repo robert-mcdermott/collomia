@@ -38,7 +38,7 @@ platform-signed.
 
 1. Requires GitHub's API to report the exact release commit's signature as
    verified, then checks out the exact tag on Linux, macOS, and Windows.
-2. Looks for a CI run that passed on exactly these files. Without one it
+2. Looks for a CI run that passed on this code. Without one it
    builds, tests without cached results, runs the race detector, runs `go vet`,
    and tests the native installer for each platform, and runs the performance
    baseline and the bounded parser fuzz campaigns. With one, those are not
@@ -66,7 +66,7 @@ marked as a prerelease. GitHub's `/releases/latest/download` URL continues to
 refer to the latest stable, non-prerelease release. Beta users must pin the beta
 tag explicitly.
 
-### The same files are tested once
+### The same code is tested once
 
 CI tests a pull request merged into `main`. If `main` does not move before the
 merge, the merge commit holds the same files, and so does the tag. Testing them
@@ -74,14 +74,23 @@ again would repeat a run that passed, so CI on `main` and the tag workflow skip
 it. `scripts/ci-already-passed.sh` decides, and its summary on the run links the
 earlier run.
 
-- Files are compared by Git tree. Any changed file, a workflow or a document
-  included, means a full run.
-- The record is an artifact that CI's last job leaves after everything passed.
-  It is trusted only from this repository's CI workflow, never from a fork, and
-  only while that run's latest attempt is successful.
-- It expires after 30 days, so an old commit is tested again on newer runners.
+| Compared with files that passed CI | What runs |
+| --- | --- |
+| The same files | Nothing again |
+| Only documents differ | The tests that read them, `scripts/test-documents.sh` |
+| Anything else differs | Everything |
+
+The documents are the Markdown files at the top of the repository and the
+Markdown and PNG files under `docs/`. Markdown anywhere else is code: the
+prompts in `internal/prompts/templates/` are compiled into the program.
+
+- Files are compared by content, not by commit.
+- The records are artifacts that CI's last job leaves after everything passed.
+  They are trusted only from this repository's CI workflow, never from a fork,
+  and only while that run's latest attempt is successful.
+- They expire after 30 days, so old code is tested again on newer runners.
 - If the lookup fails, everything is tested.
-- To test the same files again, choose **Re-run all jobs** on the run. For a
+- To test the same code again, choose **Re-run all jobs** on the run. For a
   test that fails now and then, that is the way to look for it: repeated runs
   no longer happen by themselves.
 

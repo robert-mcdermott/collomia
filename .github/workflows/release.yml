@@ -33,7 +33,7 @@ jobs:
           fi
 
   already-passed:
-    name: Look for a CI pass of these files
+    name: Look for a CI pass of this code
     needs: [verify-source]
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -41,11 +41,12 @@ jobs:
       contents: read
       actions: read
     outputs:
-      passed: ${{ steps.look.outputs.passed }}
+      tests: ${{ steps.look.outputs.tests }}
+      documents: ${{ steps.look.outputs.documents }}
     steps:
       - name: Check out tagged source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Look for a CI pass of these files
+      - name: Look for a CI pass of this code
         id: look
         shell: bash
         env:
@@ -68,13 +69,13 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up Go
         # The disk test below is the only other step here that needs Go.
-        if: needs.already-passed.outputs.passed != 'true' || runner.os == 'macOS'
+        if: needs.already-passed.outputs.tests != 'passed' || runner.os == 'macOS'
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
           cache: true
       - name: Qualify tagged source
-        if: needs.already-passed.outputs.passed != 'true'
+        if: needs.already-passed.outputs.tests != 'passed'
         uses: ./.github/actions/qualify
       - name: Filesystem exhaustion campaign
         # macOS only: hdiutil builds and mounts a small filesystem without
@@ -111,24 +112,28 @@ jobs:
           go test -count=20 -timeout 30m
           -run '^(TestSessionAbruptProcessDeathLeavesRecoverableInterruptedTool|TestAtomicReplacementSurvivesAbruptProcessDeath|TestPersistenceFailure.*|TestTeamCancellationRaceCannotReviveTask|TestRuntimeCloseWaitsForBackgroundProcesses|TestExclusiveDurableBlobFailuresRemovePartialFile|TestStopAllKillsEverything|TestHangupStopsBackgroundProcessesInsteadOfOrphaningThem|TestSyncFailureIsLatchedLikeAWriteFailure|TestCompletedTurnIsFlushedToDisk)$'
           ./internal/session ./internal/safefile ./internal/agent ./internal/app ./internal/tools
+      - name: Tests that read the documents
+        # Without an earlier pass, qualification includes these.
+        if: needs.already-passed.outputs.tests == 'passed' && needs.already-passed.outputs.documents != 'passed'
+        run: scripts/test-documents.sh
       - name: Performance baseline smoke
-        if: needs.already-passed.outputs.passed != 'true'
+        if: needs.already-passed.outputs.tests != 'passed'
         run: >-
           go test -run '^$'
           -bench '^(BenchmarkRuntimeStartup|BenchmarkProjectLargeSession|BenchmarkIndexLargeWorkspaceQuery|BenchmarkIndexWarmRefresh|BenchmarkLoadLongSession|BenchmarkActivityView500Items|BenchmarkChatViewLongTranscript)$'
           -benchtime=1x -benchmem
           ./internal/app ./internal/activity ./internal/index ./internal/session ./internal/tui
       - name: Replay parser fuzz smoke test
-        if: needs.already-passed.outputs.passed != 'true'
+        if: needs.already-passed.outputs.tests != 'passed'
         run: go test ./internal/replay -run '^$' -fuzz '^FuzzRead$' -fuzztime=10000x
       - name: Configuration validation fuzz smoke test
-        if: needs.already-passed.outputs.passed != 'true'
+        if: needs.already-passed.outputs.tests != 'passed'
         run: go test ./internal/config -run '^$' -fuzz '^FuzzConfigValidation$' -fuzztime=10000x
       - name: Shell analysis fuzz smoke test
-        if: needs.already-passed.outputs.passed != 'true'
+        if: needs.already-passed.outputs.tests != 'passed'
         run: go test ./internal/shell -run '^$' -fuzz '^FuzzAnalyze$' -fuzztime=10000x
       - name: Diff parser fuzz smoke test
-        if: needs.already-passed.outputs.passed != 'true'
+        if: needs.already-passed.outputs.tests != 'passed'
         run: go test ./internal/diffmodel -run '^$' -fuzz '^FuzzDiffAndHunkParsing$' -fuzztime=10000x
 
   build-release:
