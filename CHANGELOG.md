@@ -97,6 +97,7 @@ not.
 
 ### Fixed
 
+- On macOS, `collo --web` often stayed running after its browser tab was closed.
 - Asking for more delegated tasks than one call runs is refused with the limit.
   The extra ones used to be dropped without a word.
 - A failed tool call is marked as failed for Claude, on Anthropic and Bedrock.
