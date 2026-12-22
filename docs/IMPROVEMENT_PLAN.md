@@ -1,6 +1,6 @@
 # Agent improvement plan
 
-Updated: 2026-12-20. Source: [project review](PROJECT_REVIEW_2026-09-04.md).
+Updated: 2026-12-21. Source: [project review](PROJECT_REVIEW_2026-09-04.md).
 
 This is the durable implementation and user-testing plan for the September
 review. It supplements the [roadmap](../ROADMAP.md). The existing
@@ -24,7 +24,26 @@ boundaries, and non-goals. These waves do not reopen completed milestones.
   default) merged in pull request 37. All of it awaits user testing. The
   plan's status table and its "as built" sections say what is left and which
   decisions are open.
-- **Release (2026-12-20): v0.8.0 preparation, on `release-v0.8.0`.** Wave C
+- **Release (2026-12-21): v0.9.0 preparation, on `release-v0.9.0`.** The
+  [v0.9.0 plan](V0_9_PLAN.md) merged in pull request 42, tried and accepted by
+  the user.
+  - CI on `main` at `4b5b3da` failed once on macOS, in a test of the browser
+    terminal. The cause was a real and older defect: on macOS a process cannot
+    finish exiting while output it wrote to its terminal is unread, so
+    `collo --web` stayed running after its tab was closed in 13 of 20 tries.
+    Fixed on the release branch; 0 of 20 after.
+  - `VERSION` is v0.9.0. The changelog, README, beta notes, features summary,
+    security guide and user guide are updated. The User-Agent was refreshed on
+    2026-12-17 and is unchanged.
+  - Corrected in the same pass: the security guide said a link that leads out
+    of the workspace takes a command off the read-only list. It does not, and
+    has not in any release; the guide's own limits say so. Three guides still
+    said a folder outside the workspace must already exist.
+  - Next, per [Releasing](RELEASING.md): merge the release PR with GitHub's
+    merge commit; wait for CI on that commit; from a clean checkout confirm
+    the verified signature; tag; then review the draft, verify the downloads
+    and publish.
+- **Release (2026-12-20): v0.8.0, published 2026-12-21.** Wave C
   merged in pull request 39 and a worktree removal race in pull request 40;
   CI on `main` at `67087d5` is green on all three platforms.
   - The user ran three hands-on checks of Wave C in the terminal UI on macOS
@@ -2485,6 +2504,7 @@ completes W10.**
 | 2026-09-30 | MCP upgrade acceptance | User: "manual testing passed" (`/mcp status`, ping, and a `time` tool call on both configured servers). | Accepted; no wave active. |
 | 2026-12-17 | Autonomy plan and v0.7.0 release preparation | After a gap since 2026-09-30, the user asked for a more autonomous, less gated Collomia; the plan and its record are in [AUTONOMY_PLAN.md](AUTONOMY_PLAN.md). Waves A, G and B merged in pull requests 36 and 37 with CI green on all three platforms. The user then chose a stable v0.7.0. `VERSION`, changelog, README, beta notes, features summary and User-Agent were updated on `release-v0.7.0`. | Waves A, G and B await user testing. Release PR prepared; merge, tag and publication are the user's steps. |
 | 2026-12-20 | Wave C acceptance checks and v0.8.0 release preparation | The user ran three hands-on checks in the terminal UI on macOS in `workspace` mode (terminal hand-off with `sudo -v`; folder grant; one prompt per program) and reported "With the directory in place, all the tests passed". A missing outside folder is not created by the file tools; asked whether to fix it first, the user said "Release without it". | Wave C's hands-on checks passed. v0.8.0 release PR prepared with the limitation documented; merge, tag and publication are the user's steps. |
+| 2026-12-21 | v0.9.0 work, acceptance and release preparation | The user asked for a branch, a full review, a plan and its implementation for v0.9.0; the items are in [V0_9_PLAN.md](V0_9_PLAN.md). After trying the build the user said "I've tested it an it's great". Merged in pull request 42 with CI green on all three platforms. A macOS failure on `main` afterwards led to the browser-terminal fix on the release branch. | v0.9.0 release prepared; merge, tag and publication are the user's steps. |
 
 Record the exact test command and result, test-build path, material limitations,
 and user acceptance or requested revisions here at each handoff.

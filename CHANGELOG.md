@@ -5,10 +5,27 @@ reconstructing them after the fact would produce a plausible account rather than
 an accurate one; their history is in the Git log and in
 [docs/ROADMAP_HISTORY.md](docs/ROADMAP_HISTORY.md).
 
-## v0.9.0 (unreleased)
+## v0.9.0
 
-The [plan for this release](docs/V0_9_PLAN.md) lists what is done and what is
-not.
+This release makes Collomia ask less, stop less, and be easier to use. It
+came out of a review of the whole program; the
+[plan](docs/V0_9_PLAN.md) lists every item and what was left out.
+
+- Whole scripts that only read run without asking.
+- The mouse selects, copies and pastes.
+- Setup says what is wrong, and `/model` takes one step.
+- A turn survives an overloaded provider, a dropped connection and a full
+  context.
+- The chat says what is happening and shows what changed.
+
+**It fixes security problems in v0.8.0, so upgrading is recommended.** On macOS
+a sandboxed command could change which folder the next one may write, and some
+commands that write a file or start a program ran without asking. See Security
+and the last entry under Fixed.
+
+**One default is looser than in v0.8.0.** More commands count as only reading.
+The upgrade notes below say how to be asked about all of them. The `hardened`
+preset asks already.
 
 ### Changed
 
@@ -152,6 +169,24 @@ not.
   second operand is overwritten), `printf -v PATH`, awk's `ARGV`, a bare `cd`,
   and `launchctl print`. The command sandbox, on by default, already kept
   their writes inside the workspace.
+
+### Upgrade notes
+
+- To be asked about every command, also the ones that only read, set
+  `"permissions": {"read_only_commands": "prompt"}`.
+- A few commands that ran without asking now ask, such as `sort *`. Writing
+  `sort ./*` avoids it.
+- Dragging now selects in Collomia. To give the mouse back to the terminal,
+  press `alt+m`, or set `"options": {"mouse": false}`.
+- In a terminal with a light background and no theme configured, Collomia
+  starts with `collomia-light`. To keep the dark one, set
+  `"options": {"theme": "collomia"}`.
+- With text in the prompt, `ctrl+c` asks for a second press before it quits,
+  and `home` and `end` move within the text. `ctrl+home` and `ctrl+end` always
+  scroll.
+- Tools with nothing to act on are not described to the model until they have
+  something. To have one described from the start, name it in an agent
+  profile's `tools`.
 
 ## v0.8.0
 

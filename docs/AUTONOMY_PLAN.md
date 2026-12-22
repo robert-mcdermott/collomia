@@ -4,7 +4,8 @@
 first part of B from `wave41-autonomy` (pull request 36), and the second part
 of B from `wave42-permissions` (pull request 37). They shipped in v0.7.0 on
 2026-12-18. Wave C merged from `wave43-work-agent` (pull request 39) on
-2026-12-20 and ships in v0.8.0. You ran three hands-on checks of Wave C that
+2026-12-20 and shipped in v0.8.0. Most of Wave D and part of Wave E ship in
+v0.9.0. You ran three hands-on checks of Wave C that
 day and all passed; Waves A, G and B have not had your hands-on testing.
 
 | Wave | State |

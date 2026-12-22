@@ -1,7 +1,40 @@
 # Collomia beta status and known limitations
 
-v0.8.0 makes Work a general-purpose agent for the machine it runs on. It is
-the fourth wave of the [autonomy plan](AUTONOMY_PLAN.md).
+v0.9.0 asks less often, keeps a turn going through failures, and makes the
+terminal easier to use. The [plan](V0_9_PLAN.md) lists every item.
+
+- Whole scripts that only read run without a prompt, on macOS and Linux.
+- The mouse selects, copies and pastes.
+- Setup reports what is wrong, and `/model` lists every configured model.
+- A turn waits out an overloaded provider or a dropped connection, and shortens
+  a conversation that is too long for the model.
+- The status line says what is happening, and edits show their change.
+
+It also fixes security problems in v0.8.0: a macOS sandbox escape, and commands
+that ran without asking and should not have. The
+[changelog](../CHANGELOG.md) describes them.
+
+**How v0.9.0 was checked.**
+
+- It passed the automated suite on macOS, Linux and Windows, with the race
+  detector.
+- Two live runs in a terminal on macOS with `deepseek-v4.1-flash:cloud` through
+  Ollama: a Developer bug fix and a Work data question. Selecting, copying and
+  pasting were checked with mouse sequences sent to a real terminal session.
+- On 2026-12-21 the user tried a build by hand and accepted it. Which parts were
+  tried was not recorded.
+- Not run: live sessions on Linux or Windows; any provider other than Ollama,
+  so the changes for Anthropic and Bedrock have automated tests only; the gates
+  of autonomy-plan waves D and E. Whether tasks finish faster or succeed more
+  often was not measured.
+
+**One default is looser than in v0.8.0**: more commands count as only reading.
+`read_only_commands: "prompt"` asks about all of them, and the `hardened` preset
+sets it.
+
+v0.8.0, the release before, made Work a general-purpose agent for the machine it
+runs on. It was the fourth wave of the [autonomy plan](AUTONOMY_PLAN.md), and
+what follows about it still holds.
 
 - Work's read-only tools, and shell commands that only print, read outside
   the workspace without a prompt. Credential stores still ask.
@@ -34,7 +67,7 @@ read-only delegate may run. `work_reach: "workspace"` keeps Work in its
 folder, and the `hardened` preset sets it. See the upgrade notes in the
 [changelog](../CHANGELOG.md).
 
-v0.7.0, the release before, changed who decides that a turn is finished and
+v0.7.0 changed who decides that a turn is finished and
 how often Collomia stops to ask. That was the first three waves of the plan,
 and what follows about it still holds.
 
@@ -131,11 +164,10 @@ when evaluating new providers, MCP servers, hooks, skills, or agent profiles.
 - Read-only command approval is a judgement about a command's text, on macOS
   and Linux only. Since v0.9.0 it follows whole scripts: loops, `cd`,
   variables, `$(…)`, `find -exec` and `xargs`. The list is closed and
-  conservative, but a symlink inside
-  the workspace that points outside it is followed, and what the command
-  prints goes to the model provider like any tool result. It is withheld
-  while any rule asks or denies by path. Set `read_only_commands: "prompt"`
-  to be asked as before.
+  conservative, but a symlink inside the workspace that points outside it is
+  followed, and what the command prints goes to the model provider like any
+  tool result. It is withheld while any rule asks or denies by path. Set
+  `read_only_commands: "prompt"` to be asked about every command.
 - Since v0.8.0, Work reads outside its workspace without a prompt. Credential stores are recognized by location and file
   name, so a secret kept in an ordinary file is read like any other file, and
   a symlink to a credential file is followed. What Work reads is sent to the
