@@ -3540,9 +3540,7 @@ Work writes its own folder as before. Two other places are new:
   - sandboxed commands can write there too;
   - `/security` lists it under "may write".
 
-  The folder has to exist already. Collomia creates missing folders inside
-  the workspace, but not outside it: a write into a missing outside folder
-  fails with "no such file or directory". Create the folder first.
+  A folder that does not exist yet is created once the write is approved.
 - **What is never offered as a folder.** Your home directory itself, a
   filesystem root, and any folder that holds a credential store, such as
   `~/.ssh` or `~/.config`. A write there can be approved once, and is asked

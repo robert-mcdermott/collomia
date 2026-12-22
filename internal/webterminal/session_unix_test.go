@@ -41,6 +41,54 @@ func TestPTYProcessStopsOnContextCancellation(t *testing.T) {
 	}
 }
 
+// lastWords is a program that prints more than once after it is told to stop.
+// Collomia does: it restores the terminal, then says how to carry on.
+var lastWords = []string{"-c", "trap 'echo restored; sleep 0.3; echo goodbye; exit 0' TERM; echo ready; while :; do sleep 1; done"}
+
+func TestPTYProcessStopsWithOutputNobodyReads(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	proc, err := startPTY(ctx, processSpec{Executable: "/bin/sh", Args: lastWords, Dir: t.TempDir(), Cols: 80, Rows: 24})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer proc.Close()
+	if line, err := bufio.NewReader(proc).ReadString('\n'); err != nil || !strings.Contains(line, "ready") {
+		t.Fatalf("PTY did not become ready: line=%q err=%v", line, err)
+	}
+	waitDone := make(chan struct{})
+	go func() { _, _ = proc.Wait(); close(waitDone) }()
+	cancel()
+	select {
+	case <-waitDone:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the process cannot exit while its last output is unread")
+	}
+}
+
+func TestClosingTheBrowserEndsTheTerminal(t *testing.T) {
+	h := newServerHarness(t)
+	h.server.start = startPTY
+	h.server.spec = processSpec{Executable: "/bin/sh", Args: lastWords, Dir: t.TempDir(), Cols: 80, Rows: 24}
+	conn, _, err := h.dial(h.httpServer.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	authenticate(t, conn, "test-token")
+	for seen := ""; !strings.Contains(seen, "ready"); {
+		_, data, err := conn.Read(t.Context())
+		if err != nil {
+			t.Fatalf("after %q: %v", seen, err)
+		}
+		seen += string(data)
+	}
+	_ = conn.CloseNow()
+	select {
+	case <-h.server.done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the terminal outlived the browser")
+	}
+}
+
 func TestPTYProcessForwardsInterruptSignal(t *testing.T) {
 	ctx, cancel := context.WithCancelCause(context.Background())
 	proc, err := startPTY(ctx, processSpec{

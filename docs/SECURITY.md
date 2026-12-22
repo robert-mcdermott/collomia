@@ -174,9 +174,11 @@ completely is not read-only:
   own. It may not set one that is already in the environment, or `PATH`,
   `IFS`, `LD_*`, `GIT_*` and the like. Before a command, only names that
   change formatting are accepted: `TZ`, `LC_*`, `NO_COLOR`, `PAGER=cat`.
-- **No path outside the workspace**, resolved the way the system will,
-  symlinks included. An absolute path that leads back into the workspace is
-  inside it. A path made from text nobody can know, such as an environment
+- **No path that names something outside the workspace.** `..` is resolved the
+  way the system will, so `link/..` is the folder above where the link leads.
+  An absolute path that leads back into the workspace is inside it. A link
+  inside the workspace that points out of it is followed; see the limits
+  below. A path made from text nobody can know, such as an environment
   variable or a command's output, takes the command off the list.
 - **No environment.** `env`, `printenv`, `set`, `echo $NAME`, `ps e`, jq's
   `env` and awk's `ENVIRON` are excluded. The environment is where
@@ -295,9 +297,9 @@ What a folder grant does, exactly:
 - It is not offered at all without reach, so Developer and a session using
   `allow_outside_workspace` keep the prompt they have always had.
 - It ends with the process. Nothing is written to configuration.
-- The folder must already exist. An outside write is anchored to the file's
-  parent folder, and a missing parent makes the write fail after it was
-  approved; nothing is created.
+- Since v0.9.0 the folder need not exist. Approving a file in a missing folder
+  approves making the folder; the write is anchored to the nearest folder
+  that does exist.
 
 Its limits: a grant is as wide as the folder, so allowing `~/Documents`
 allows every file in it; and an allowed folder is writable by any sandboxed

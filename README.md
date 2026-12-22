@@ -60,14 +60,22 @@ completion controller of earlier releases is one setting away
   changed and whether a build or test passed afterwards. When you want a hard
   rule, `options.completion: "strict"` restores the evidence-checking
   controller, and a `stop` hook can send a finished turn back to work.
-- **Fewer interruptions.** Commands that only read run without a prompt in
-  every mode. In `autopilot`, the OS sandbox answers for commands the analyzer
-  cannot read. The approval dialog can deny with guidance the model receives,
-  run a command you edited, or approve a whole MCP server for the session.
+- **Fewer interruptions.** Commands that only read, whole scripts included, run
+  without a prompt in every mode. In `autopilot`, the OS sandbox answers for
+  commands the analyzer cannot read. The approval dialog can deny with guidance
+  the model receives, run a command you edited, or approve a whole MCP server
+  for the session.
   A step that needs your password, such as `sudo`, can be handed to your own
   terminal: you see the exact command and approve it each time.
-  With the mouse on, the status-bar badges are controls. Each loosened default
-  can be turned back; the [changelog](CHANGELOG.md) lists how.
+  Each loosened default can be turned back; the [changelog](CHANGELOG.md)
+  lists how.
+- **A terminal that works with the mouse.** Drag to select and copy, click with
+  the right button to paste, and click the status bar to change the model or
+  autonomy. The status line says what the agent is doing and for how long,
+  edits show their change in the chat, and there are light and dark themes.
+- **Turns that keep going.** An overloaded provider or a dropped connection is
+  waited out and tried again, and a conversation too long for the model is
+  shortened, where either used to end the turn.
 - **General-purpose Work mode.** `collo work`, `--mode work` or `/mode work`
   selects a profile for tasks that are not a code change: system
   administration, data analysis, research, documents. Git becomes optional

@@ -5,6 +5,7 @@ package webterminal
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"sync"
@@ -94,6 +95,10 @@ func (p *ptyProcess) watchCancellation(ctx context.Context) {
 		if forwarded, ok := terminationSignal(ctx); ok {
 			signal = forwarded
 		}
+		// On macOS a process cannot finish exiting, even when it is killed,
+		// while output it wrote to its terminal is unread. Whoever was
+		// reading may have stopped, as when the browser has gone.
+		go func() { _, _ = io.Copy(io.Discard, p.master) }()
 		p.terminate(signal)
 	case <-p.done:
 		return

@@ -5,7 +5,7 @@ reports what it observed in one line under the answer. The evidence-checking
 completion controller of earlier releases is `options.completion: "strict"`;
 an Orchestrated Goal always uses it. See [Completion](COMPLETION.md).
 
-_Updated for v0.8.0 release preparation, 2026-12-20; source reviewed at `67087d5`.
+_Updated for v0.9.0 release preparation, 2026-12-21; source reviewed at `9812e13`.
 Features are implemented unless identified
 as experimental or unsupported; the generated
 [capability matrix](CAPABILITIES.md) is the canonical current status._
@@ -105,7 +105,7 @@ as experimental or unsupported; the generated
 
   - Workspace-rooted file reading, directory listing, and text search.
   - In the Work profile, the read-only file tools resolve any path (`permissions.work_reach`, `anywhere` by default). Credential stores are ruled on first, and a search started outside the workspace skips them and says how many it skipped.
-  - In the Work profile, a file tool can write outside the workspace: the write asks in every autonomy mode, and one answer allows that folder for the session, for the file tools and for sandboxed commands. The home directory, a filesystem root, and a folder holding a credential store are never offered as a grant. The folder must already exist.
+  - In the Work profile, a file tool can write outside the workspace: the write asks in every autonomy mode, and one answer allows that folder for the session, for the file tools and for sandboxed commands. The home directory, a filesystem root, and a folder holding a credential store are never offered as a grant. A folder that does not exist yet is created once the write is approved.
   - A Work session has a private scratch directory under `~/.collomia/scratch/`, removed at the end of the session if empty and otherwise after 30 days without a write.
   - Atomic file creation and replacement with mode preservation and undo support.
   - Exact-match editing and multi-file patch application.
@@ -187,7 +187,7 @@ as experimental or unsupported; the generated
   - Per-capability approvals separate file access, command execution, network endpoints, and credential access.
   - A session grant covers only the exact declared capability; all required dimensions must be independently authorized.
   - Blanket tool approval and autopilot do not implicitly authorize protected credential access.
-  - Read-only commands run without a prompt in every mode (`read_only_commands`, `allow` by default). Rules, credential protection, one-time confirmations, and the `allowlist` posture are evaluated first, and the approval is withheld while any rule asks or denies by path.
+  - Read-only commands run without a prompt in every mode (`read_only_commands`, `allow` by default). Whole scripts are followed: loops, `if`, `cd`, variables, `$(…)`, `find -exec` and `xargs`; anything that cannot be followed asks. Rules, credential protection, one-time confirmations, and the `allowlist` posture are evaluated first, and the approval is withheld while any rule asks or denies by path.
   - In `autopilot`, a command the analyzer cannot read (`python3 -c`, `bash -c`, `$(…)`) runs without a prompt when the OS sandbox will confine it (`unanalyzed_commands`). A credential store, a publishing operation, or a destructive operation named in it still prompts, and with the sandbox off or unavailable it prompts as before.
   - In the Work profile, the read-only file tools and print-only commands read outside the workspace without a prompt in every mode (`work_reach`); a credential store still prompts, and so does a program that prints file contents when pointed at a folder holding one. It requires `sandbox_allow_read_outside_workspace`.
   - `autopilot` approves the built-in `web_search` and `web_fetch`; MCP calls and other external actions still need a rule, a session grant, or a person.
