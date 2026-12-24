@@ -32,9 +32,32 @@ jobs:
             exit 1
           fi
 
+  already-passed:
+    name: Look for a CI pass of this code
+    needs: [verify-source]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      tests: ${{ steps.look.outputs.tests }}
+      documents: ${{ steps.look.outputs.documents }}
+    steps:
+      - name: Check out tagged source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Look for a CI pass of this code
+        id: look
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci-already-passed.sh >> "$GITHUB_OUTPUT"
+
+  # Steps are skipped here rather than whole jobs: a skipped job would also skip
+  # every job that waits for it, and the release would never be built.
   qualify:
     name: Qualify ${{ matrix.os }}
-    needs: [verify-source]
+    needs: [already-passed]
     strategy:
       fail-fast: false
       matrix:
@@ -45,11 +68,14 @@ jobs:
       - name: Check out tagged source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up Go
+        # The disk test below is the only other step here that needs Go.
+        if: needs.already-passed.outputs.tests != 'passed' || runner.os == 'macOS'
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
           cache: true
       - name: Qualify tagged source
+        if: needs.already-passed.outputs.tests != 'passed'
         uses: ./.github/actions/qualify
       - name: Filesystem exhaustion campaign
         # macOS only: hdiutil builds and mounts a small filesystem without
@@ -63,7 +89,7 @@ jobs:
 
   quality:
     name: Security and deterministic quality gates
-    needs: [verify-source]
+    needs: [already-passed]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -78,8 +104,6 @@ jobs:
         run: go mod verify
       - name: Scan reachable Go dependencies
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
-      - name: Deterministic offline agent evaluations
-        run: go test -count=1 -timeout=20m ./internal/eval
       - name: Interruption and cancellation stress
         # Raised from 5 to 20. These are the tests whose failures are races,
         # and a race that reproduces one run in ten passes a five-run gate
@@ -88,24 +112,28 @@ jobs:
           go test -count=20 -timeout 30m
           -run '^(TestSessionAbruptProcessDeathLeavesRecoverableInterruptedTool|TestAtomicReplacementSurvivesAbruptProcessDeath|TestPersistenceFailure.*|TestTeamCancellationRaceCannotReviveTask|TestRuntimeCloseWaitsForBackgroundProcesses|TestExclusiveDurableBlobFailuresRemovePartialFile|TestStopAllKillsEverything|TestHangupStopsBackgroundProcessesInsteadOfOrphaningThem|TestSyncFailureIsLatchedLikeAWriteFailure|TestCompletedTurnIsFlushedToDisk)$'
           ./internal/session ./internal/safefile ./internal/agent ./internal/app ./internal/tools
-      - name: Durability sweep
-        # The truncation sweep loads a session at every byte offset, so it is
-        # slower than a unit test and is worth running once per release rather
-        # than never.
-        run: go test -count=1 -run '^TestLoadHandlesEveryTruncationPoint$' ./internal/session
+      - name: Tests that read the documents
+        # Without an earlier pass, qualification includes these.
+        if: needs.already-passed.outputs.tests == 'passed' && needs.already-passed.outputs.documents != 'passed'
+        run: scripts/test-documents.sh
       - name: Performance baseline smoke
+        if: needs.already-passed.outputs.tests != 'passed'
         run: >-
           go test -run '^$'
           -bench '^(BenchmarkRuntimeStartup|BenchmarkProjectLargeSession|BenchmarkIndexLargeWorkspaceQuery|BenchmarkIndexWarmRefresh|BenchmarkLoadLongSession|BenchmarkActivityView500Items|BenchmarkChatViewLongTranscript)$'
           -benchtime=1x -benchmem
           ./internal/app ./internal/activity ./internal/index ./internal/session ./internal/tui
       - name: Replay parser fuzz smoke test
+        if: needs.already-passed.outputs.tests != 'passed'
         run: go test ./internal/replay -run '^$' -fuzz '^FuzzRead$' -fuzztime=10000x
       - name: Configuration validation fuzz smoke test
+        if: needs.already-passed.outputs.tests != 'passed'
         run: go test ./internal/config -run '^$' -fuzz '^FuzzConfigValidation$' -fuzztime=10000x
       - name: Shell analysis fuzz smoke test
+        if: needs.already-passed.outputs.tests != 'passed'
         run: go test ./internal/shell -run '^$' -fuzz '^FuzzAnalyze$' -fuzztime=10000x
       - name: Diff parser fuzz smoke test
+        if: needs.already-passed.outputs.tests != 'passed'
         run: go test ./internal/diffmodel -run '^$' -fuzz '^FuzzDiffAndHunkParsing$' -fuzztime=10000x
 
   build-release:

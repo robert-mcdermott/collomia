@@ -8,8 +8,34 @@ on:
 permissions:
   contents: read
 
+# The same code is tested once. The first job looks for an earlier run that
+# passed on it, and the last one leaves the records that it looks for. A change
+# to documents alone runs only the tests that read them. "Re-run all jobs" tests
+# everything regardless.
 jobs:
+  already-passed:
+    name: Look for an earlier pass of this code
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      tree: ${{ steps.look.outputs.tree }}
+      code: ${{ steps.look.outputs.code }}
+      tests: ${{ steps.look.outputs.tests }}
+      documents: ${{ steps.look.outputs.documents }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: look
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci-already-passed.sh >> "$GITHUB_OUTPUT"
+
   test:
+    needs: [already-passed]
+    if: needs.already-passed.outputs.tests != 'passed'
     strategy:
       fail-fast: false
       matrix:
@@ -34,7 +60,8 @@ jobs:
           go-version-file: go.mod
           cache: true
       - run: chmod +x scripts/build-release.sh
-      - run: scripts/build-release.sh
+      # The test job has just run the suite on this platform.
+      - run: scripts/build-release.sh --skip-tests
         env:
           COLLO_VERSION: ci
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -43,6 +70,8 @@ jobs:
           path: dist/
 
   quality:
+    needs: [already-passed]
+    if: needs.already-passed.outputs.tests != 'passed'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -54,8 +83,8 @@ jobs:
         run: go mod verify
       - name: Scan reachable Go dependencies
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
-      - name: Deterministic offline agent evaluations
-        run: go test -count=1 -timeout=20m ./internal/eval
+      - name: Test the lookup that skips repeated runs
+        run: scripts/test-ci-already-passed.sh
       - name: Interruption and cancellation stress
         run: >-
           go test -count=5
@@ -75,3 +104,54 @@ jobs:
         run: go test ./internal/shell -run '^$' -fuzz '^FuzzAnalyze$' -fuzztime=10000x
       - name: Diff parser fuzz smoke test
         run: go test ./internal/diffmodel -run '^$' -fuzz '^FuzzDiffAndHunkParsing$' -fuzztime=10000x
+
+  documents:
+    name: Tests that read the documents
+    needs: [already-passed]
+    # Only when the code already passed; otherwise the test job includes these.
+    if: >-
+      needs.already-passed.outputs.tests == 'passed' &&
+      needs.already-passed.outputs.documents != 'passed'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - run: scripts/test-documents.sh
+
+  record-pass:
+    name: Record what passed
+    needs: [already-passed, test, quality, release-builds, documents]
+    # release-builds runs only after test and quality passed, and documents only
+    # when the code had passed before, so either one means everything has passed.
+    if: >-
+      !cancelled() &&
+      (needs.release-builds.result == 'success' || needs.documents.result == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - shell: bash
+        env:
+          TREE: ${{ needs.already-passed.outputs.tree }}
+          CODE: ${{ needs.already-passed.outputs.code }}
+        run: printf 'tree=%s\ncode=%s\n' "$TREE" "$CODE" > ci-passed.txt
+      # The records expire so that old code is tested again on newer runners. A
+      # run that tested only documents does not renew the one for the code.
+      - if: needs.release-builds.result == 'success'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ci-passed-code-${{ needs.already-passed.outputs.code }}
+          path: ci-passed.txt
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 30
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ci-passed-tree-${{ needs.already-passed.outputs.tree }}
+          path: ci-passed.txt
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 30

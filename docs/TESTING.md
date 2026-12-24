@@ -407,11 +407,18 @@ numbers remain diagnostic until a stable same-hardware baseline exists.
 The main test matrix runs build, fresh (`-count=1`) unit/integration/evaluation
 tests, fresh race detection, `go vet`, and the native shell or PowerShell
 installer tests on Ubuntu, macOS, and Windows. A separate Ubuntu quality job
-verifies downloaded modules, runs pinned `govulncheck`, runs the offline
-evaluation package once without cache reuse, and performs short fuzz
+verifies downloaded modules, runs pinned `govulncheck`, and performs short fuzz
 campaigns. It also runs one iteration of the diagnostic performance baseline
-without a timing threshold. Release builds wait for both jobs, and tagged
-release qualification repeats the same quality baseline.
+without a timing threshold. Release builds wait for both jobs.
+
+The same code is tested once. When everything has passed, CI records what it
+tested, and a later run on the same files, such as `main` after a merge or a
+release tag, skips the tests. A change to documents alone runs only
+`scripts/test-documents.sh`, the tests that read them. A new test that reads a
+document belongs in `cmd/collo`, or has to be added to that script; otherwise a
+change to the document alone would not run it.
+[Releasing](RELEASING.md#the-same-code-is-tested-once) has the rules and how to
+test again anyway. `scripts/test-ci-already-passed.sh` tests the lookup.
 
 Run installer regressions locally with:
 
@@ -432,9 +439,10 @@ architecture/version selection and strict checksum parsing. The release
 workflow additionally downloads and executes the actual Windows release
 artifact on a native runner.
 
-On a version tag, the dedicated release workflow repeats the complete
-cross-platform qualification against the tagged commit, runs the security and
-deterministic quality gates, checks tag/`VERSION` equality and main-branch
+On a version tag, the dedicated release workflow runs the complete
+cross-platform qualification unless CI already passed on the same code. It
+always runs the vulnerability scan, the longer interruption tests and the macOS
+disk-exhaustion tests, checks tag/`VERSION` equality and main-branch
 ancestry, generates all artifacts plus the CycloneDX SBOM, and executes the
 produced binary on all three operating systems. Only then can it attest the
 artifacts and create a draft release.
